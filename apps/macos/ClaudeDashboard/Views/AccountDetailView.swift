@@ -282,6 +282,7 @@ struct AccountDetailView: View {
                 }
             }
             .chartXScale(domain: range.lowerBound...range.upperBound)
+            .clipsToPlotArea()
             .chartXAxis {
                 let marks = axisMarkDates(for: range)
                 AxisMarks(values: marks) { value in

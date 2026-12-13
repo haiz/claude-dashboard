@@ -99,6 +99,7 @@ struct OverviewSpeedChart: View {
                 }
             }
             .chartXScale(domain: range.lowerBound...range.upperBound)
+            .clipsToPlotArea()
             .chartXAxis {
                 AxisMarks(values: OverviewChartView.axisMarkDates(for: range)) { value in
                     AxisGridLine()
