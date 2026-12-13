@@ -57,9 +57,9 @@ enum SettingsTips {
         example: "At 99%, an account at 5h 20% but 7d 99% still moves Claude Code away.",
         topic: .autoSwitch)
     static let menuBarToggle = SettingTip(
-        summary: "Show the auto switch toggle in the menu bar popover near a limit.",
-        detail: "When auto switch is off, the popover footer shows its toggle once the active account comes close to a threshold, so you can turn it on in time.",
-        example: "Auto switch off, thresholds 95/99: at 5h 80% the toggle appears in the popover footer.",
+        summary: "Show the auto switch toggle in the menu bar popover footer.",
+        detail: "When on, the popover footer always shows the auto switch toggle, dimmed while the active account is not near a threshold, so you can turn auto switch back on without opening Settings. When off, the toggle shows only while auto switch is on.",
+        example: "Auto switch off: the toggle stays in the popover footer, dimmed until 5h nears 95%.",
         topic: .autoSwitch)
     static let criticalPace = SettingTip(
         summary: "Assumed use per 5h window, outside quiet hours, for the critical check.",

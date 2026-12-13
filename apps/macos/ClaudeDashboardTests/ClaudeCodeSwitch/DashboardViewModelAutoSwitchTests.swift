@@ -234,6 +234,22 @@ final class DashboardViewModelAutoSwitchTests: XCTestCase {
         XCTAssertTrue(h.vm.isAutoSwitchNearLimit)
     }
 
+    func testFooterToggleStaysVisibleWhenOff() async throws {
+        let h = try await makeHarness(captureBackend: true)
+        h.settings.isEnabled = false
+        h.settings.showWidgetToggle = true
+        try setUsage(h.vm, h.frontend.id, five: 3, seven: 10)
+        XCTAssertTrue(h.vm.showsAutoSwitchToggle, "an off toggle stays reachable")
+        XCTAssertFalse(h.vm.isAutoSwitchNearLimit, "and is dimmed far from a limit")
+
+        h.settings.showWidgetToggle = false
+        try setUsage(h.vm, h.frontend.id, five: 99, seven: 99)
+        XCTAssertFalse(h.vm.showsAutoSwitchToggle, "the setting hides it even near a limit")
+
+        h.settings.isEnabled = true
+        XCTAssertTrue(h.vm.showsAutoSwitchToggle, "an on toggle always shows")
+    }
+
     func testUnknownClaudeCodeLoginStaysPut() async throws {
         let h = try await makeHarness(captureBackend: true)
         try setUsage(h.vm, h.frontend.id, five: 99, seven: 40)

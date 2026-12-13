@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// The popover's bottom row: Quit on the left, the auto switch toggle on the right. The toggle
-/// shows only while `showsAutoSwitchToggle` (on, or near a limit with the widget toggle
-/// allowed), dimmed while the active account is not near a limit. The app version sits at the
+/// shows while `showsAutoSwitchToggle` (on, or off with the widget toggle allowed), dimmed
+/// while the active account is not near a limit. The app version sits at the
 /// exact center: both sides take equal halves of the rest. Switch events live in the Switch Log.
 ///
 ///     PopoverFooter(viewModel: viewModel, onQuit: { confirmingQuit = true })

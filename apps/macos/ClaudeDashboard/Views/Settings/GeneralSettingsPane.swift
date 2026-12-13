@@ -62,7 +62,7 @@ struct GeneralSettingsPane: View {
                                 in: AutoSwitchSettings.sevenDayRange)
                     } label: { tipLabel("Switch at 7d usage", SettingsTips.sevenDayThreshold) }
                     Toggle(isOn: switchBinding(\.showWidgetToggle)) {
-                        tipLabel("Show toggle in menu bar when near limit", SettingsTips.menuBarToggle)
+                        tipLabel("Show toggle in menu bar popover", SettingsTips.menuBarToggle)
                     }
                 } header: {
                     Text("Auto Switch")

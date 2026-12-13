@@ -17,10 +17,11 @@ extension DashboardViewModel {
         }
     }
 
-    /// The popover footer shows the toggle while auto switch is on, and near a limit when
-    /// the user lets it (`showWidgetToggle`).
+    /// The popover footer shows the toggle while auto switch is on, and also while it is off
+    /// when the user lets it (`showWidgetToggle`), so it can be turned back on from there.
+    /// Outside the toggle zone the footer dims it (`isAutoSwitchNearLimit`).
     var showsAutoSwitchToggle: Bool {
-        autoSwitchSettings.isEnabled || (autoSwitchSettings.showWidgetToggle && isAutoSwitchNearLimit)
+        autoSwitchSettings.isEnabled || autoSwitchSettings.showWidgetToggle
     }
 
     /// The active account is in the toggle zone. Outside it the footer dims an on toggle.
