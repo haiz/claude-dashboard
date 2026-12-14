@@ -1606,11 +1606,11 @@ final class DashboardViewModelTests: XCTestCase {
             switch item {
             case .account: return false
             case .dashboard, .overview, .pingLog, .switchLog, .help,
-                 .settingsAccounts, .settingsGeneral: return true
+                 .settingsProfiles, .settingsAccounts, .settingsGeneral: return true
             }
         }
         let expected: [SidebarItem] = [.dashboard, .overview, .pingLog, .switchLog, .help,
-                                       .settingsAccounts, .settingsGeneral]
+                                       .settingsProfiles, .settingsAccounts, .settingsGeneral]
         XCTAssertTrue(expected.allSatisfy(isStatic))
         let listed = SidebarItem.usageItems + SidebarItem.toolItems + SidebarItem.settingsItems
 

@@ -47,6 +47,7 @@ struct MainWindow: View {
         .buttonStyle(HoverBorderedButtonStyle())
         .onAppear {
             if showSetupOnAppear { showingSetup = true }
+            offerExistingFolders()
         }
         .sheet(isPresented: $showingSetup) {
             SetupView(viewModel: viewModel) {
@@ -54,6 +55,18 @@ struct MainWindow: View {
             }
             .buttonStyle(HoverBorderedButtonStyle())
         }
+    }
+
+    /// Once: when `~/.claude-*` folders can be adopted and none were ever offered, open
+    /// Settings > Profiles, which lists them. Not under XCTest (it would scan the real home).
+    private func offerExistingFolders() {
+        let store = viewModel.profileStore
+        guard !AppDefaults.isRunningTests(), !store.foldersOffered else { return }
+        let found = ExistingFolderScanner(home: URL(fileURLWithPath: NSHomeDirectory()))
+            .candidates(excluding: Set(store.profiles.compactMap(\.configDir)), declined: store.declinedFolders)
+        guard !found.isEmpty else { return }
+        store.markFoldersOffered()
+        viewModel.selection = .settingsProfiles
     }
 
     @ViewBuilder private var pane: some View {
@@ -73,6 +86,8 @@ struct MainWindow: View {
             AutoSwitchLogView(viewModel: switchLogViewModel)
         case .help:
             HelpView(focus: $viewModel.helpFocus)
+        case .settingsProfiles:
+            ProfilesSettingsPane(viewModel: viewModel, profileStore: viewModel.profileStore)
         case .settingsAccounts:
             AccountsSettingsPane(viewModel: viewModel, onAddAccount: { showingSetup = true })
         case .settingsGeneral:

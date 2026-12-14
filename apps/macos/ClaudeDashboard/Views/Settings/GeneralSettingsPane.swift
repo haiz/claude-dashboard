@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 /// Settings > General: app identity (icon, name, version), Startup (Open at login), auto refresh
-/// (on/off plus a 1-60 minute interval), Display (burn-rate animals), Auto Ping (on/off), Claude Desktop switch (two toggles), auto switch (on/off, 5h and 7d thresholds, menu bar toggle),
+/// (on/off plus a 1-60 minute interval), Display (burn-rate animals), Auto Ping (on/off), Claude Desktop switch (two toggles), a pointer to the per-profile Auto Switch settings,
 /// Critical Accounts (paces, quiet hours, time zone), updates (daily toggle plus the manual check)
 /// and Reset All Settings (asks first, then `resetSettingsToDefaults`).
 /// Every setting carries an `InfoTip` (hover summary, click for detail and example, link to Help).
@@ -45,30 +45,8 @@ struct GeneralSettingsPane: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                Section {
-                    Toggle(isOn: Binding(
-                        get: { viewModel.autoSwitchSettings.isEnabled },
-                        set: { viewModel.setAutoSwitchEnabled($0) })) {
-                        tipLabel("Enable auto switch", SettingsTips.autoSwitch)
-                    }
-                    LabeledContent {
-                        Stepper("\(viewModel.autoSwitchSettings.fiveHourThreshold)%",
-                                value: switchBinding(\.fiveHourThreshold),
-                                in: AutoSwitchSettings.fiveHourRange)
-                    } label: { tipLabel("Switch at 5h usage", SettingsTips.fiveHourThreshold) }
-                    LabeledContent {
-                        Stepper("\(viewModel.autoSwitchSettings.sevenDayThreshold)%",
-                                value: switchBinding(\.sevenDayThreshold),
-                                in: AutoSwitchSettings.sevenDayRange)
-                    } label: { tipLabel("Switch at 7d usage", SettingsTips.sevenDayThreshold) }
-                    Toggle(isOn: switchBinding(\.showWidgetToggle)) {
-                        tipLabel("Show toggle in menu bar popover", SettingsTips.menuBarToggle)
-                    }
-                } header: {
-                    Text("Auto Switch")
-                } footer: {
-                    Text("Moves Claude Code to the account whose weekly quota is closest to expiring unused. Only accounts already signed in to Claude Code are used; no browser opens.")
-                        .font(.caption)
+                Section("Auto Switch") {
+                    Text("Auto Switch is set per profile. Open a profile to change it.")
                         .foregroundStyle(.secondary)
                 }
                 Section {
@@ -144,12 +122,6 @@ struct GeneralSettingsPane: View {
             Text(title)
             InfoTip(tip) { openHelp(tip.topic) }
         }
-    }
-
-    /// `autoSwitchSettings` is a `let` on the view model, so `$viewModel...` cannot reach it.
-    private func switchBinding<Value>(_ keyPath: ReferenceWritableKeyPath<AutoSwitchSettings, Value>) -> Binding<Value> {
-        Binding(get: { viewModel.autoSwitchSettings[keyPath: keyPath] },
-                set: { viewModel.autoSwitchSettings[keyPath: keyPath] = $0 })
     }
 
     private var about: some View {

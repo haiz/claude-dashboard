@@ -21,6 +21,7 @@ final class ProfileStore: ObservableObject {
     static let selectedKey = "claude-dashboard.selectedProfileId"
     static let vaultKeysKey = "claude-dashboard.profileVaultKeys"
     static let declinedFoldersKey = "claude-dashboard.declinedProfileFolders"
+    static let foldersOfferedKey = "claude-dashboard.profileFoldersOffered"
 
     /// Default first, then creation order.
     @Published private(set) var profiles: [Profile] {
@@ -67,21 +68,26 @@ final class ProfileStore: ObservableObject {
     /// Name is trimmed; the path is made canonical. A new profile has no accounts.
     @discardableResult
     func add(name: String, rawPath: String) throws -> Profile {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { throw ProfileStoreError.emptyName }
-        guard let path = ConfigDirectory.canonical(rawPath, home: home) else {
-            throw ProfileStoreError.invalidPath
-        }
-        guard path != ConfigDirectory.canonical("~/.claude", home: home) else {
-            throw ProfileStoreError.reservedPath
-        }
-        guard !profiles.contains(where: { $0.configDir == path }) else {
-            throw ProfileStoreError.duplicatePath
-        }
+        let (trimmed, path) = try checked(name: name, rawPath: rawPath).get()
         let profile = Profile(id: UUID(), name: trimmed, configDir: path,
                               accountIds: [], autoSwitch: ProfileAutoSwitchSettings())
         profiles.append(profile)
         return profile
+    }
+
+    /// The error `add` would throw for these inputs, without adding anything; nil when valid.
+    func validate(name: String, rawPath: String) -> ProfileStoreError? {
+        if case .failure(let error) = checked(name: name, rawPath: rawPath) { return error }
+        return nil
+    }
+
+    private func checked(name: String, rawPath: String) -> Result<(name: String, path: String), ProfileStoreError> {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return .failure(.emptyName) }
+        guard let path = ConfigDirectory.canonical(rawPath, home: home) else { return .failure(.invalidPath) }
+        guard path != ConfigDirectory.canonical("~/.claude", home: home) else { return .failure(.reservedPath) }
+        guard !profiles.contains(where: { $0.configDir == path }) else { return .failure(.duplicatePath) }
+        return .success((trimmed, path))
     }
 
     func rename(_ id: UUID, to name: String) throws {
@@ -191,6 +197,11 @@ final class ProfileStore: ObservableObject {
     func decline(folder: String) {
         defaults.set(declinedFolders.union([folder]).sorted(), forKey: Self.declinedFoldersKey)
     }
+
+    /// True once Settings > Profiles was opened by itself to show found folders (once only).
+    var foldersOffered: Bool { defaults.bool(forKey: Self.foldersOfferedKey) }
+
+    func markFoldersOffered() { defaults.set(true, forKey: Self.foldersOfferedKey) }
 
     // MARK: - Persistence
 
