@@ -309,6 +309,10 @@ final class DashboardViewModel: ObservableObject {
             .sink { [weak self] _ in self?.reselectIfProfileGone() }
             .store(in: &cancellables)
         // Views observe this model only; forward the nested objects' changes to them.
+        // The selected profile drives the menu bar label and the popover.
+        profiles.objectWillChange
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
         switchSettings.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
@@ -1379,12 +1383,18 @@ final class DashboardViewModel: ObservableObject {
     /// Refreshes in a row that must fail before the menu bar shows a sync error.
     static let menuBarSyncFailureThreshold = 3
 
-    /// The account the menu bar stands for: the pinned one with usage, else the first with
-    /// usage; with no usage anywhere, the pinned one, else the first.
+    /// The account the menu bar stands for, among the SELECTED profile's members: the pinned one
+    /// with usage, else the profile's active account with usage, else its first (burn-rate order)
+    /// with usage; with no usage anywhere, the same order without the usage condition. A pinned
+    /// account outside the profile is ignored; a profile with no members has none.
     var menuBarState: AccountUsageState? {
-        let pinned = accountStates.first { $0.account.isPinned }
+        let selectedId = profileStore.selectedId
+        let members = accountStates(in: selectedId)
+        let pinned = members.first { $0.account.isPinned }
+        let active = members.first { isActive($0, in: selectedId) }
         if let pinned, pinned.usage != nil { return pinned }
-        return accountStates.first { $0.usage != nil } ?? pinned ?? accountStates.first
+        if let active, active.usage != nil { return active }
+        return members.first { $0.usage != nil } ?? pinned ?? active ?? members.first
     }
 
     /// True when the menu bar account's usage cannot be synced: its last

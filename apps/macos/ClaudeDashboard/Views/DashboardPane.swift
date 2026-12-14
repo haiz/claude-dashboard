@@ -27,8 +27,7 @@ struct DashboardPane: View {
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
-                        AccountCardGrid(viewModel: viewModel, states: viewModel.accountStates,
-                                        profileId: Profile.defaultId)
+                        AccountCardGrid(viewModel: viewModel, states: viewModel.accountStates, profileId: nil)
                         .padding(.horizontal, 20)
                         .padding(.bottom, 20)
                         .id(Self.scrollTopID)
@@ -65,15 +64,18 @@ struct DashboardPane: View {
     }
 }
 
-/// The grid of account cards, for the general dashboard and for a profile page. Switch, the
-/// home tick and the active dot act on `profileId`; the general dashboard passes Default.
+/// The grid of account cards, for the general dashboard (`profileId` nil) and for a profile page.
+/// On a profile page Switch, the home tick and the active dot act on that profile. On the general
+/// dashboard the active dot becomes one chip per profile where the account is active, Switch acts
+/// on the profile that contains the account (a menu when there are several), and the home tick
+/// stays Default's.
 ///
 ///     AccountCardGrid(viewModel: vm, states: vm.accountStates(in: profile.id), profileId: profile.id,
 ///                     onRemove: { state in ... })
 struct AccountCardGrid: View {
     @ObservedObject var viewModel: DashboardViewModel
     let states: [AccountUsageState]
-    let profileId: UUID
+    let profileId: UUID?
     /// Non-nil on a profile page: the card menu gets Exclude from Auto Switch (bound to that
     /// profile) and Remove from profile.
     var onRemove: ((AccountUsageState) -> Void)? = nil
@@ -95,15 +97,31 @@ struct AccountCardGrid: View {
 
     private func card(_ state: AccountUsageState) -> some View {
         let isProfilePage = onRemove != nil
+        let profileId = profileId ?? Profile.defaultId
+        // General dashboard only: chips and the Switch menu replace the dot and the single button.
+        let isGeneral = self.profileId == nil
+        let targets = isGeneral ? viewModel.switchTargets(for: state.id) : []
+        let single = targets.count == 1 ? targets[0] : nil
         return AccountCard(
             state: state,
             onResync: { Task { await viewModel.resyncAccount(state.id) } },
             onTogglePin: { viewModel.togglePin(for: state.id) },
             onRefresh: { Task { await viewModel.refreshAll() } },
             onOpenChart: { window in viewModel.openAccount(state.id, window: window) },
-            isActiveClaudeCodeAccount: viewModel.isActive(state, in: profileId),
-            switchAvailability: viewModel.switchAvailability(for: state.id, in: profileId),
-            onSwitchClaudeCode: { Task { await viewModel.requestSwitchClaudeCode(to: state.id, in: profileId) } },
+            isActiveClaudeCodeAccount: !isGeneral && viewModel.isActive(state, in: profileId),
+            activeProfileNames: isGeneral ? viewModel.activeProfiles(of: state).map(\.name) : [],
+            switchAvailability: isGeneral ? single?.availability
+                : viewModel.switchAvailability(for: state.id, in: profileId),
+            onSwitchClaudeCode: {
+                let target = single?.profileId ?? profileId
+                Task { await viewModel.requestSwitchClaudeCode(to: state.id, in: target) }
+            },
+            switchMenu: targets.count > 1 ? targets.map { target in
+                SwitchMenuItem(id: target.profileId, profileName: target.profileName,
+                               help: target.availability.switchHelp ?? "") {
+                    Task { await viewModel.requestSwitchClaudeCode(to: state.id, in: target.profileId) }
+                }
+            } : [],
             isSwitchingClaudeCode: viewModel.isSwitchingClaudeCode,
             isPriorityTarget: viewModel.isPriorityTarget(state.id, in: profileId),
             onTogglePriority: viewModel.showsPriorityControl(state, in: profileId)

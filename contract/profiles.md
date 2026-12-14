@@ -138,3 +138,19 @@ exists; an account in no profile joins Default.
 - Remove from profile is disabled while the account is the profile's active one ("Switch this profile
   to another account first"), and for Default while the account is in no other profile (a reconcile
   would put it back).
+
+## Dashboard, menu bar and popover
+
+- **General dashboard:** each card shows one chip per profile where the account is active (a profile
+  where Claude Code's `.claude.json` names its email, member or not). Switch acts on the profiles that
+  contain the account and offer a Switch (`.active` offers none): one is a plain button, two or more
+  a menu with an item "Switch <profile> to this account" each. The home tick stays Default's.
+- **Menu bar label** (and the red sync-failing mark) follows the selected profile, among its members
+  only: the pinned account with usage, else the profile's active account with usage, else its first
+  account by burn rate with usage; with no usage anywhere the same order without that condition. A
+  pinned account that is not a member is ignored. A profile with no members has no account.
+- **Popover:** lists the selected profile's members, with a profile picker (shown while there is more
+  than one profile) that changes the selected profile. The footer toggle is the selected profile's
+  Auto Switch on/off (Default's own while Default is selected); it shows while that profile's auto
+  switch is on, or off with `showWidgetToggle`.
+- **Account page:** lists the profiles the account belongs to ("Profiles: Default, Pipeline").

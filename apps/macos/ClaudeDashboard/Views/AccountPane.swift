@@ -131,6 +131,13 @@ struct AccountPane: View {
                     Text(email)
                         .foregroundStyle(.secondary)
                 }
+                let profiles = dashboardViewModel.profileStore.profiles(containing: state.id)
+                if !profiles.isEmpty {
+                    Text("Profiles: " + profiles.map(\.name).joined(separator: ", "))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .help("The Claude Code profiles that include this account")
+                }
                 statusLine
             }
             Spacer(minLength: 20)

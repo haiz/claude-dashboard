@@ -1,5 +1,23 @@
 import Foundation
 
+/// One entry of a card's Switch menu on the general dashboard: a profile that contains the
+/// account and where Switch is offered.
+struct ProfileSwitchTarget: Identifiable, Equatable {
+    let profileId: UUID
+    let profileName: String
+    let availability: SwitchAvailability
+    var id: UUID { profileId }
+
+    /// The given profiles (the ones containing the account), in order, where `availability` offers
+    /// a Switch (`.active` and an unknown availability offer none).
+    static func targets(in profiles: [Profile], availability: (Profile) -> SwitchAvailability?) -> [ProfileSwitchTarget] {
+        profiles.compactMap { profile in
+            guard let found = availability(profile), found.switchHelp != nil else { return nil }
+            return ProfileSwitchTarget(profileId: profile.id, profileName: profile.name, availability: found)
+        }
+    }
+}
+
 /// What the sidebar's Profiles section and the profile pane read: a profile's member cards, the
 /// Auto Switch controls bound to one profile, removal rules and the header warnings.
 /// Default's controls (`autoSwitchSettings`, `isActiveClaudeCodeAccount`, `switchAvailability`)
@@ -48,6 +66,21 @@ extension DashboardViewModel {
     /// Drops a `.profile` selection whose profile was deleted.
     func reselectIfProfileGone() {
         if case .profile(let id) = selection, profileStore.profile(id) == nil { selection = .dashboard }
+    }
+
+    // MARK: - General dashboard
+
+    /// The profiles whose Claude Code uses the account now (the card's chips), in profile order.
+    func activeProfiles(of state: AccountUsageState) -> [Profile] {
+        profileStore.profiles.filter { isActive(state, in: $0.id) }
+    }
+
+    /// Where the general dashboard's Switch can act for the account: the profiles that contain it
+    /// and offer a Switch. Two or more make the button a menu.
+    func switchTargets(for accountId: UUID) -> [ProfileSwitchTarget] {
+        ProfileSwitchTarget.targets(in: profileStore.profiles(containing: accountId)) {
+            switchAvailability(for: accountId, in: $0.id)
+        }
     }
 
     // MARK: - Profile-scoped controls
@@ -112,6 +145,20 @@ extension DashboardViewModel {
         guard isMember(id, of: profileId), let settings = autoSwitchSettings(for: profileId) else { return }
         settings.setExcluded(id, on)
         Task { await runAutoSwitch() }
+    }
+
+    /// The popover footer shows the profile's toggle while its auto switch is on, and also while
+    /// it is off when the user lets it (`showWidgetToggle`).
+    func showsAutoSwitchToggle(in profileId: UUID) -> Bool {
+        guard let settings = autoSwitchSettings(for: profileId) else { return false }
+        return settings.isEnabled || settings.showWidgetToggle
+    }
+
+    /// The profile's active account is in the toggle zone. Outside it the footer dims an on toggle.
+    func isAutoSwitchNearLimit(in profileId: UUID) -> Bool {
+        guard let settings = autoSwitchSettings(for: profileId),
+              let usage = accountStates.first(where: { isActive($0, in: profileId) })?.usage else { return false }
+        return AutoSwitchPlanner.isInToggleZone(usage, thresholds: settings.thresholds)
     }
 
     /// Turning it on near a limit acts now, not at the next refresh.

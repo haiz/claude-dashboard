@@ -45,13 +45,12 @@ extension DashboardViewModel {
     /// when the user lets it (`showWidgetToggle`), so it can be turned back on from there.
     /// Outside the toggle zone the footer dims it (`isAutoSwitchNearLimit`).
     var showsAutoSwitchToggle: Bool {
-        autoSwitchSettings.isEnabled || autoSwitchSettings.showWidgetToggle
+        showsAutoSwitchToggle(in: Profile.defaultId)
     }
 
     /// The active account is in the toggle zone. Outside it the footer dims an on toggle.
     var isAutoSwitchNearLimit: Bool {
-        guard let usage = accountStates.first(where: isActiveClaudeCodeAccount)?.usage else { return false }
-        return AutoSwitchPlanner.isInToggleZone(usage, thresholds: autoSwitchSettings.thresholds)
+        isAutoSwitchNearLimit(in: Profile.defaultId)
     }
 
     /// Turning it on near a limit acts now, not at the next refresh.

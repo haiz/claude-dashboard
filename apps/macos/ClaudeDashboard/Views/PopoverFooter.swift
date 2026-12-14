@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The popover's bottom row: Quit on the left, the auto switch toggle on the right. The toggle
+/// The popover's bottom row: Quit on the left, the selected profile's auto switch toggle on the right. The toggle
 /// shows while `showsAutoSwitchToggle` (on, or off with the widget toggle allowed), dimmed
 /// while the active account is not near a limit. The app version sits at the
 /// exact center: both sides take equal halves of the rest. Switch events live in the Switch Log.
@@ -9,6 +9,9 @@ import SwiftUI
 struct PopoverFooter: View {
     @ObservedObject var viewModel: DashboardViewModel
     let onQuit: () -> Void
+
+    /// The footer toggle is the selected profile's (Default's own while Default is selected).
+    private var selectedId: UUID { viewModel.profileStore.selectedId }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -29,15 +32,15 @@ struct PopoverFooter: View {
                 .help("Claude Dashboard \(AppVersion.string)")
 
             HStack(spacing: 8) {
-                if viewModel.showsAutoSwitchToggle {
+                if viewModel.showsAutoSwitchToggle(in: selectedId) {
                     Toggle("Auto switch", isOn: Binding(
-                        get: { viewModel.autoSwitchSettings.isEnabled },
-                        set: { viewModel.setAutoSwitchEnabled($0) }))
+                        get: { viewModel.autoSwitchSettings(for: selectedId)?.isEnabled ?? false },
+                        set: { viewModel.setAutoSwitchEnabled($0, in: selectedId) }))
                         .toggleStyle(AccentSwitchToggleStyle())
                         .font(.caption)
                         .fixedSize()
-                        .opacity(viewModel.isAutoSwitchNearLimit ? 1 : 0.4)
-                        .help("Move Claude Code to another account when this one reaches its limit")
+                        .opacity(viewModel.isAutoSwitchNearLimit(in: selectedId) ? 1 : 0.4)
+                        .help("Move Claude Code in the selected profile to another account when this one reaches its limit")
                 }
             }
             .frame(maxWidth: .infinity, alignment: .trailing)

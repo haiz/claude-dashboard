@@ -98,14 +98,22 @@ struct MenuBarPopover: View {
 
             Divider()
 
-            // Account cards
+            if viewModel.profileStore.profiles.count > 1 { profilePicker }
+
+            // Account cards: the selected profile's members
             if viewModel.accountStates.isEmpty {
                 emptyState
+            } else if members.isEmpty {
+                Text("No accounts in this profile")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(24)
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
                         VStack(spacing: 8) {
-                            ForEach(viewModel.accountStates) { state in
+                            ForEach(members) { state in
                                 AccountCard(
                                     state: state,
                                     onResync: { Task { await viewModel.resyncAccount(state.id) } },
@@ -116,13 +124,15 @@ struct MenuBarPopover: View {
                                         onOpenAccountDetail(state.id, window)
                                         popover?.close()
                                     },
-                                    isActiveClaudeCodeAccount: viewModel.isActiveClaudeCodeAccount(state),
-                                    switchAvailability: viewModel.switchAvailability[state.id],
-                                    onSwitchClaudeCode: { Task { await viewModel.requestSwitchClaudeCode(to: state.id) } },
+                                    isActiveClaudeCodeAccount: viewModel.isActive(state, in: selectedId),
+                                    switchAvailability: viewModel.switchAvailability(for: state.id, in: selectedId),
+                                    onSwitchClaudeCode: {
+                                        Task { await viewModel.requestSwitchClaudeCode(to: state.id, in: selectedId) }
+                                    },
                                     isSwitchingClaudeCode: viewModel.isSwitchingClaudeCode,
-                                    isPriorityTarget: viewModel.isPriorityTarget(state.id),
-                                    onTogglePriority: viewModel.showsPriorityControl(state)
-                                        ? { viewModel.togglePriority(for: state.id) } : nil,
+                                    isPriorityTarget: viewModel.isPriorityTarget(state.id, in: selectedId),
+                                    onTogglePriority: viewModel.showsPriorityControl(state, in: selectedId)
+                                        ? { viewModel.togglePriority(for: state.id, in: selectedId) } : nil,
                                     critical: viewModel.criticalBadge(for: state),
                                     burnAnimal: viewModel.burnAnimalSource(for: state),
                                     isCompact: true
@@ -159,6 +169,33 @@ struct MenuBarPopover: View {
                 }
             }
         }
+    }
+
+    private var selectedId: UUID { viewModel.profileStore.selectedId }
+    private var members: [AccountUsageState] { viewModel.accountStates(in: selectedId) }
+
+    /// Picks the selected profile: the cards below, the menu bar label and the footer toggle follow it.
+    private var profilePicker: some View {
+        HStack(spacing: 8) {
+            Text("Profile")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Picker("Profile", selection: Binding(
+                get: { viewModel.profileStore.selectedId },
+                set: { viewModel.profileStore.select($0) })) {
+                ForEach(viewModel.profileStore.profiles) { profile in
+                    Text(profile.name).tag(profile.id)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .controlSize(.small)
+            .fixedSize()
+            .help("The profile whose accounts, menu bar percentage and auto switch toggle show here")
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
     }
 
     /// Why the menu bar shows the red sync mark instead of a percentage.

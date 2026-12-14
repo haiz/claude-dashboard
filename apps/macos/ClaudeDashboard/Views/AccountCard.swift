@@ -8,9 +8,15 @@ struct AccountCard: View {
     var onRefresh: (() -> Void)? = nil
     var onOpenChart: ((UsageWindow) -> Void)? = nil
     var isActiveClaudeCodeAccount: Bool = false
+    /// General dashboard: names of the profiles whose Claude Code uses this account. Shown as
+    /// chips in place of the green dot.
+    var activeProfileNames: [String] = []
     /// nil hides the Switch button (switcher disabled).
     var switchAvailability: SwitchAvailability? = nil
     var onSwitchClaudeCode: (() -> Void)? = nil
+    /// General dashboard, account in 2+ profiles: Switch becomes a menu with one item per profile
+    /// ("Switch <profile> to this account"). Fewer than two keep the plain button above.
+    var switchMenu: [SwitchMenuItem] = []
     var isSwitchingClaudeCode: Bool = false
     /// True when this is the home account Claude Code returns to after each 5h reset.
     var isPriorityTarget: Bool = false
@@ -44,6 +50,16 @@ struct AccountCard: View {
                         HStack(spacing: 6) {
                             Text(state.account.name)
                                 .font(.title3)
+                            ForEach(activeProfileNames, id: \.self) { name in
+                                Text(name)
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(.green)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 1)
+                                    .background(Color.green.opacity(0.15))
+                                    .clipShape(Capsule())
+                                    .help("Claude Code in profile \(name) uses this account")
+                            }
                             if isActiveClaudeCodeAccount {
                                 Circle()
                                     .fill(.green)
@@ -101,7 +117,24 @@ struct AccountCard: View {
                                   : "Switch Claude Code here each time its 5h limit resets")
                             .accessibilityLabel("Switch here after 5h reset")
                         }
-                        if let switchAvailability, let help = switchAvailability.switchHelp {
+                        if switchMenu.count > 1 {
+                            Menu {
+                                ForEach(switchMenu) { item in
+                                    Button("Switch \(item.profileName) to this account") { item.action() }
+                                        .help(item.help)
+                                }
+                            } label: {
+                                Image(systemName: "arrow.left.arrow.right")
+                                    .font(.callout)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .menuStyle(.borderlessButton)
+                            .menuIndicator(.hidden)
+                            .fixedSize()
+                            .disabled(isSwitchingClaudeCode)
+                            .help("Switch Claude Code in one of these profiles to this account")
+                            .accessibilityLabel("Switch Claude Code to this account")
+                        } else if let switchAvailability, let help = switchAvailability.switchHelp {
                             Button {
                                 onSwitchClaudeCode?()
                             } label: {
@@ -223,6 +256,14 @@ struct AccountCard: View {
             .help("Read a fresh session key from the browser")
         }
     }
+}
+
+/// One item of the card's Switch menu.
+struct SwitchMenuItem: Identifiable {
+    let id: UUID
+    let profileName: String
+    let help: String
+    let action: () -> Void
 }
 
 extension SwitchAvailability {

@@ -56,7 +56,15 @@ final class DashboardViewModelTests: XCTestCase {
         }
         let detector = ClaudeCodeAccountDetector(fileURL: detectorFile)
         let store = AccountStore(defaults: defaults)
-        return DashboardViewModel(accountStore: store, ccDetector: detector)
+        // Its own profile store: the menu bar reads the selected profile's members.
+        return DashboardViewModel(accountStore: store, ccDetector: detector,
+                                  profileStore: ProfileStore(defaults: defaults, home: tempDir.path))
+    }
+
+    /// Shows the states on the dashboard as members of Default, as a refresh of stored accounts would.
+    private func setStates(_ vm: DashboardViewModel, _ states: [AccountUsageState]) {
+        vm.profileStore.addAccounts(states.map(\.id), to: Profile.defaultId)
+        vm.accountStates = states
     }
 
     // MARK: - isActiveClaudeCodeAccount
@@ -164,10 +172,10 @@ final class DashboardViewModelTests: XCTestCase {
         let vm = try makeViewModel(detectorEmail: nil)
         let a = makeAccount(pinned: true, name: "A")
         let b = makeAccount(pinned: false, name: "B")
-        vm.accountStates = [
+        setStates(vm, [
             makeState(account: a, utilization: 30, resetsIn: 3600),
             makeState(account: b, utilization: 90, resetsIn: 3600),
-        ]
+        ])
         vm.sortStates()
         // Menu bar should show pinned account A (30%), not B (90%)
         XCTAssertTrue(vm.menuBarPercentText.hasPrefix("30%"))
@@ -181,10 +189,10 @@ final class DashboardViewModelTests: XCTestCase {
         // Menu bar should show B's data (first sorted), not A's (highest utilization).
         let a = makeAccount(pinned: false, name: "A", email: "other@x.com")
         let b = makeAccount(pinned: false, name: "B", email: "active@x.com")
-        vm.accountStates = [
+        setStates(vm, [
             makeState(account: a, utilization: 90, resetsIn: 3600),
             makeState(account: b, utilization: 10, resetsIn: 3600),
-        ]
+        ])
         vm.sortStates()
         // Before fix: would show "90%" (max utilization = A)
         // After fix: shows "10%" (first sorted = B, the active CC account)
@@ -198,7 +206,7 @@ final class DashboardViewModelTests: XCTestCase {
         let a = makeAccount(pinned: true, name: "A")
         var stateA = makeState(account: a, utilization: 30, resetsIn: 3600)
         stateA.consecutiveFailures = 2
-        vm.accountStates = [stateA]
+        setStates(vm, [stateA])
         XCTAssertFalse(vm.menuBarSyncFailing, "two failures are not enough")
         vm.accountStates[0].consecutiveFailures = 3
         XCTAssertTrue(vm.menuBarSyncFailing)
@@ -210,7 +218,7 @@ final class DashboardViewModelTests: XCTestCase {
         let b = makeAccount(pinned: false, name: "B")
         var stateB = makeState(account: b, utilization: 90, resetsIn: 3600)
         stateB.consecutiveFailures = 5
-        vm.accountStates = [makeState(account: a, utilization: 30, resetsIn: 3600), stateB]
+        setStates(vm, [makeState(account: a, utilization: 30, resetsIn: 3600), stateB])
         XCTAssertFalse(vm.menuBarSyncFailing, "B fails but the menu bar shows pinned A")
         vm.accountStates[0].account.isPinned = false
         vm.accountStates[1].account.isPinned = true
@@ -222,7 +230,7 @@ final class DashboardViewModelTests: XCTestCase {
         let vm = try makeViewModel(detectorEmail: nil)
         var a = makeAccount(pinned: true, name: "A")
         a.status = .expired
-        vm.accountStates = [makeState(account: a, utilization: 30, resetsIn: 3600)]
+        setStates(vm, [makeState(account: a, utilization: 30, resetsIn: 3600)])
         XCTAssertTrue(vm.menuBarSyncFailing)
     }
 
