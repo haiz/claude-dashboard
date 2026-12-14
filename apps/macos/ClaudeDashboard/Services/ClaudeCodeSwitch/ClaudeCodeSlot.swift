@@ -25,22 +25,25 @@ protocol ClaudeCodeCredentialSlot {
     func writeOAuth(_ credential: OAuthCredential, expecting: OAuthCredential?) throws
 }
 
-/// Claude Code's Keychain entry for the default config dir (`~/.claude`).
+/// Claude Code's Keychain entry for one config dir: the entry named `service`
+/// (`ConfigDirectory.keychainService(for:)`; the bare default is for `~/.claude`).
 ///
 /// The entry also holds `mcpOAuth` (other MCP servers' tokens); a write must keep it.
 ///
-///     let slot = KeychainClaudeCodeSlot(keychain: SecurityCLIKeychain(), account: NSUserName())
+///     let slot = KeychainClaudeCodeSlot(keychain: SecurityCLIKeychain(), account: NSUserName(),
+///                                    service: ConfigDirectory.defaultService)
 struct KeychainClaudeCodeSlot: ClaudeCodeCredentialSlot {
-    static let service = "Claude Code-credentials"
-
     private let keychain: KeychainStoring
     private let account: String
+    private let service: String
 
     /// `account` is explicit: Claude Code keys its entry by the login user name, and a
-    /// wrong value would silently read and write a different item.
-    init(keychain: KeychainStoring, account: String) {
+    /// wrong value would silently read and write a different item. `service` is explicit
+    /// for the same reason: a default would send a profile's write to Default's entry.
+    init(keychain: KeychainStoring, account: String, service: String) {
         self.keychain = keychain
         self.account = account
+        self.service = service
     }
 
     func readOAuth() throws -> OAuthCredential? {
@@ -57,11 +60,11 @@ struct KeychainClaudeCodeSlot: ClaudeCodeCredentialSlot {
         guard current == expecting?.json else { throw ClaudeCodeSlotError.changedSinceRead }
         root["claudeAiOauth"] = credential.object
         let data = try JSONSerialization.data(withJSONObject: root, options: [.withoutEscapingSlashes])
-        try keychain.write(data, service: Self.service, account: account)
+        try keychain.write(data, service: service, account: account)
     }
 
     private func readRoot() throws -> [String: Any]? {
-        guard let data = try keychain.read(service: Self.service, account: account) else { return nil }
+        guard let data = try keychain.read(service: service, account: account) else { return nil }
         guard let root = OAuthAccountJSON.object(data) else { throw ClaudeCodeSlotError.unreadableEntry }
         return root
     }

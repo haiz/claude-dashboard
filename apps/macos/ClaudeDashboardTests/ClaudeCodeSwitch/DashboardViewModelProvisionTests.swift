@@ -60,7 +60,7 @@ final class DashboardViewModelProvisionTests: XCTestCase {
 
     /// A switcher whose Claude Code is signed in as `frontend` with a live credential.
     private func makeSwitcher(_ kc: InMemoryKeychain, frontend: Account) throws -> ClaudeCodeSwitcher {
-        let slot = KeychainClaudeCodeSlot(keychain: kc, account: "me")
+        let slot = KeychainClaudeCodeSlot(keychain: kc, account: "me", service: ConfigDirectory.defaultService)
         let future = Int((Date().timeIntervalSince1970 + 7 * 3600) * 1000)
         let later = Int((Date().timeIntervalSince1970 + 30 * 86400) * 1000)
         try slot.overwrite(OAuthCredential(object: ["refreshToken": "fe", "expiresAt": future,
@@ -83,7 +83,7 @@ final class DashboardViewModelProvisionTests: XCTestCase {
     }
 
     private func slot(_ kc: InMemoryKeychain) -> KeychainClaudeCodeSlot {
-        KeychainClaudeCodeSlot(keychain: kc, account: "me")
+        KeychainClaudeCodeSlot(keychain: kc, account: "me", service: ConfigDirectory.defaultService)
     }
 
     // MARK: Tests

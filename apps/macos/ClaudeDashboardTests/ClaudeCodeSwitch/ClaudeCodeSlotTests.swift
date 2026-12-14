@@ -5,15 +5,28 @@ final class ClaudeCodeSlotTests: XCTestCase {
 
     private let entryKey = "Claude Code-credentials|me"
 
+    func testSlotUsesGivenService() throws {
+        let kc = InMemoryKeychain()
+        let service = ConfigDirectory.keychainService(for: "/Users/test/.claude-pipeline")
+        XCTAssertEqual(service, "Claude Code-credentials-d8f93b8d")
+        let slot = KeychainClaudeCodeSlot(keychain: kc, account: "me", service: service)
+        let c = try XCTUnwrap(OAuthCredential(json: Data(#"{"refreshToken":"r"}"#.utf8)))
+        try slot.writeOAuth(c, expecting: nil)
+        XCTAssertEqual(Array(kc.items.keys), ["Claude Code-credentials-d8f93b8d|me"])
+        XCTAssertEqual(try slot.readOAuth(), c)
+        let bare = KeychainClaudeCodeSlot(keychain: kc, account: "me", service: ConfigDirectory.defaultService)
+        XCTAssertNil(try bare.readOAuth())
+    }
+
     func testReadReturnsNilWhenEntryMissing() throws {
-        let slot = KeychainClaudeCodeSlot(keychain: InMemoryKeychain(), account: "me")
+        let slot = KeychainClaudeCodeSlot(keychain: InMemoryKeychain(), account: "me", service: ConfigDirectory.defaultService)
         XCTAssertNil(try slot.readOAuth())
     }
 
     func testWriteReplacesOnlyClaudeAiOauthAndKeepsMcpOAuth() throws {
         let kc = InMemoryKeychain()
         kc.items[entryKey] = Data(#"{"claudeAiOauth":{"refreshToken":"old"},"mcpOAuth":{"figma":{"accessToken":"f"}},"other":{"k":1}}"#.utf8)
-        let slot = KeychainClaudeCodeSlot(keychain: kc, account: "me")
+        let slot = KeychainClaudeCodeSlot(keychain: kc, account: "me", service: ConfigDirectory.defaultService)
         let new = try XCTUnwrap(OAuthCredential(json: Data(#"{"refreshToken":"new","expiresAt":5}"#.utf8)))
 
         try slot.writeOAuth(new, expecting: try slot.readOAuth())
@@ -28,7 +41,7 @@ final class ClaudeCodeSlotTests: XCTestCase {
 
     func testWriteCreatesEntryWhenMissing() throws {
         let kc = InMemoryKeychain()
-        let slot = KeychainClaudeCodeSlot(keychain: kc, account: "me")
+        let slot = KeychainClaudeCodeSlot(keychain: kc, account: "me", service: ConfigDirectory.defaultService)
         let c = try XCTUnwrap(OAuthCredential(json: Data(#"{"refreshToken":"r"}"#.utf8)))
         try slot.writeOAuth(c, expecting: nil)
         XCTAssertEqual(try slot.readOAuth(), c)
@@ -36,7 +49,7 @@ final class ClaudeCodeSlotTests: XCTestCase {
 
     func testWriteThrowsChangedSinceReadAndKeepsBytesWhenEntryMovedOn() throws {
         let kc = InMemoryKeychain()
-        let slot = KeychainClaudeCodeSlot(keychain: kc, account: "me")
+        let slot = KeychainClaudeCodeSlot(keychain: kc, account: "me", service: ConfigDirectory.defaultService)
         let seen = try XCTUnwrap(OAuthCredential(json: Data(#"{"refreshToken":"r1"}"#.utf8)))
         let refreshed = try XCTUnwrap(OAuthCredential(json: Data(#"{"refreshToken":"r2"}"#.utf8)))
         let target = try XCTUnwrap(OAuthCredential(json: Data(#"{"refreshToken":"t"}"#.utf8)))
@@ -55,7 +68,7 @@ final class ClaudeCodeSlotTests: XCTestCase {
 
     func testWriteExpectingACredentialThrowsWhenEntryMissing() throws {
         let kc = InMemoryKeychain()
-        let slot = KeychainClaudeCodeSlot(keychain: kc, account: "me")
+        let slot = KeychainClaudeCodeSlot(keychain: kc, account: "me", service: ConfigDirectory.defaultService)
         let c = try XCTUnwrap(OAuthCredential(json: Data(#"{"refreshToken":"r"}"#.utf8)))
         XCTAssertThrowsError(try slot.writeOAuth(c, expecting: c)) {
             XCTAssertEqual($0 as? ClaudeCodeSlotError, .changedSinceRead)
@@ -102,7 +115,7 @@ final class ClaudeCodeSlotTests: XCTestCase {
         for bytes in ["not json", "[1,2]"] {
             let kc = InMemoryKeychain()
             kc.items[entryKey] = Data(bytes.utf8)
-            let slot = KeychainClaudeCodeSlot(keychain: kc, account: "me")
+            let slot = KeychainClaudeCodeSlot(keychain: kc, account: "me", service: ConfigDirectory.defaultService)
             XCTAssertThrowsError(try slot.writeOAuth(c, expecting: nil)) {
                 XCTAssertEqual($0 as? ClaudeCodeSlotError, .unreadableEntry)
             }
@@ -113,7 +126,7 @@ final class ClaudeCodeSlotTests: XCTestCase {
     func testReadThrowsWhenEntryCorrupt() {
         let kc = InMemoryKeychain()
         kc.items[entryKey] = Data("not json".utf8)
-        let slot = KeychainClaudeCodeSlot(keychain: kc, account: "me")
+        let slot = KeychainClaudeCodeSlot(keychain: kc, account: "me", service: ConfigDirectory.defaultService)
         XCTAssertThrowsError(try slot.readOAuth()) {
             XCTAssertEqual($0 as? ClaudeCodeSlotError, .unreadableEntry)
         }

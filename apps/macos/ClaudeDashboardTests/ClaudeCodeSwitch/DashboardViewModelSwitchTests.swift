@@ -22,7 +22,7 @@ final class DashboardViewModelSwitchTests: XCTestCase {
 
     func testRefreshPublishesAvailabilityAndSwitchMovesClaudeCode() async throws {
         let kc = InMemoryKeychain()
-        let slot = KeychainClaudeCodeSlot(keychain: kc, account: "me")
+        let slot = KeychainClaudeCodeSlot(keychain: kc, account: "me", service: ConfigDirectory.defaultService)
         let vault = KeychainCredentialVault(keychain: kc)
         let config = ClaudeConfigFile(fileURL: configURL)
         let switcher = ClaudeCodeSwitcher(slot: slot, vault: vault, config: config,
@@ -76,7 +76,7 @@ final class DashboardViewModelSwitchTests: XCTestCase {
     func testRemovingAnAccountDeletesItsVaultCopy() async throws {
         let kc = InMemoryKeychain()
         let vault = KeychainCredentialVault(keychain: kc)
-        let switcher = ClaudeCodeSwitcher(slot: KeychainClaudeCodeSlot(keychain: kc, account: "me"), vault: vault,
+        let switcher = ClaudeCodeSwitcher(slot: KeychainClaudeCodeSlot(keychain: kc, account: "me", service: ConfigDirectory.defaultService), vault: vault,
                                           config: ClaudeConfigFile(fileURL: configURL), now: Date.init, sleep: { _ in })
         let store = AccountStore(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
         let kept = Account(id: UUID(), name: "fe", email: "frontend@gotitapp.co", browserProfilePath: "",
@@ -121,7 +121,7 @@ final class DashboardViewModelSwitchTests: XCTestCase {
     private func makeQuotaLeftSwitch() async throws
         -> (vm: DashboardViewModel, slot: KeychainClaudeCodeSlot, frontend: Account, backend: Account) {
         let kc = InMemoryKeychain()
-        let slot = KeychainClaudeCodeSlot(keychain: kc, account: "me")
+        let slot = KeychainClaudeCodeSlot(keychain: kc, account: "me", service: ConfigDirectory.defaultService)
         let vault = KeychainCredentialVault(keychain: kc)
         let switcher = ClaudeCodeSwitcher(slot: slot, vault: vault, config: ClaudeConfigFile(fileURL: configURL),
                                           now: Date.init, sleep: { _ in })

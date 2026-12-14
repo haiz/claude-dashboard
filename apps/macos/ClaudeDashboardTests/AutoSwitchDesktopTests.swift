@@ -50,7 +50,7 @@ final class AutoSwitchDesktopTests: XCTestCase {
         AppDefaults.shared.removeObject(forKey: AppDefaults.autoSwitchDesktopEnabledKey)
 
         let kc = InMemoryKeychain()
-        let slot = KeychainClaudeCodeSlot(keychain: kc, account: "me")
+        let slot = KeychainClaudeCodeSlot(keychain: kc, account: "me", service: ConfigDirectory.defaultService)
         let ccVault = KeychainCredentialVault(keychain: kc)
         let ccSwitcher = ClaudeCodeSwitcher(slot: slot, vault: ccVault, config: ClaudeConfigFile(fileURL: configURL),
                                             now: Date.init, sleep: { _ in })

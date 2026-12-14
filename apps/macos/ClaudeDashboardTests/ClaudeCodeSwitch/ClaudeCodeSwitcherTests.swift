@@ -34,7 +34,7 @@ final class ClaudeCodeSwitcherTests: XCTestCase {
                 plan: .max5x, status: .active, source: .manual)
     }
 
-    private var slot: KeychainClaudeCodeSlot { KeychainClaudeCodeSlot(keychain: kc, account: "me") }
+    private var slot: KeychainClaudeCodeSlot { KeychainClaudeCodeSlot(keychain: kc, account: "me", service: ConfigDirectory.defaultService) }
     private var vault: KeychainCredentialVault { KeychainCredentialVault(keychain: kc) }
 
     private func makeSwitcher(config: ClaudeConfigAccountFile? = nil) -> ClaudeCodeSwitcher {

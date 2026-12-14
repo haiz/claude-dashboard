@@ -106,7 +106,7 @@ final class ClaudeCodeSwitcher: @unchecked Sendable {
         guard !isRunningTests else { return nil }
         let keychain = SecurityCLIKeychain()
         return ClaudeCodeSwitcher(
-            slot: KeychainClaudeCodeSlot(keychain: keychain, account: NSUserName()),
+            slot: KeychainClaudeCodeSlot(keychain: keychain, account: NSUserName(), service: ConfigDirectory.defaultService),
             vault: KeychainCredentialVault(keychain: keychain),
             config: ClaudeConfigFile(fileURL: ClaudeConfigFile.defaultURL),
             now: Date.init,

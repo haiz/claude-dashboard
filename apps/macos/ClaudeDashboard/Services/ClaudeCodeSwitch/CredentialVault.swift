@@ -24,8 +24,20 @@ struct KeychainCredentialVault: CredentialVaulting {
     }
 
     func load(_ accountId: UUID) throws -> VaultEntry? {
-        guard let data = try keychain.read(service: Self.service, account: accountId.uuidString),
-              let root = OAuthAccountJSON.object(data),
+        try keychain.read(service: Self.service, account: accountId.uuidString).flatMap(Self.decode)
+    }
+
+    func save(_ entry: VaultEntry, for accountId: UUID) throws {
+        try keychain.write(try Self.encode(entry), service: Self.service, account: accountId.uuidString)
+    }
+
+    func delete(_ accountId: UUID) throws {
+        try keychain.delete(service: Self.service, account: accountId.uuidString)
+    }
+
+    /// The item's JSON, shared with `ProfileCredentialVault`. Nil when it is not a vault entry.
+    static func decode(_ data: Data) -> VaultEntry? {
+        guard let root = OAuthAccountJSON.object(data),
               let oauthObject = root["claudeAiOauth"] as? [String: Any],
               let oauth = OAuthCredential(object: oauthObject),
               let accountObject = root["oauthAccount"],
@@ -33,16 +45,11 @@ struct KeychainCredentialVault: CredentialVaulting {
         return VaultEntry(oauth: oauth, oauthAccount: oauthAccount)
     }
 
-    func save(_ entry: VaultEntry, for accountId: UUID) throws {
+    static func encode(_ entry: VaultEntry) throws -> Data {
         let root: [String: Any] = [
             "claudeAiOauth": entry.oauth.object,
             "oauthAccount": OAuthAccountJSON.object(entry.oauthAccount) ?? [:],
         ]
-        let data = try JSONSerialization.data(withJSONObject: root, options: [.sortedKeys, .withoutEscapingSlashes])
-        try keychain.write(data, service: Self.service, account: accountId.uuidString)
-    }
-
-    func delete(_ accountId: UUID) throws {
-        try keychain.delete(service: Self.service, account: accountId.uuidString)
+        return try JSONSerialization.data(withJSONObject: root, options: [.sortedKeys, .withoutEscapingSlashes])
     }
 }

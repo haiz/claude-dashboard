@@ -37,7 +37,7 @@ final class DashboardViewModelAutoSwitchTests: XCTestCase {
     /// frontend is active in Claude Code; backend has a vault copy only when `captureBackend`.
     private func makeHarness(captureBackend: Bool, frontendId: UUID = UUID()) async throws -> Harness {
         let kc = InMemoryKeychain()
-        let slot = KeychainClaudeCodeSlot(keychain: kc, account: "me")
+        let slot = KeychainClaudeCodeSlot(keychain: kc, account: "me", service: ConfigDirectory.defaultService)
         let vault = KeychainCredentialVault(keychain: kc)
         let switcher = ClaudeCodeSwitcher(slot: slot, vault: vault, config: ClaudeConfigFile(fileURL: configURL),
                                           now: Date.init, sleep: { _ in })
