@@ -5,7 +5,9 @@ final class AccountStore: ObservableObject {
     @Published private(set) var accounts: [Account] = []
 
     private let defaults: UserDefaults
-    private let storageKey = "claude-dashboard.accounts"
+    /// Also the key `ProfileStore` reads to migrate and reconcile.
+    static let storageKey = "claude-dashboard.accounts"
+    private var storageKey: String { Self.storageKey }
 
     init(defaults: UserDefaults = AppDefaults.shared) {
         self.defaults = defaults

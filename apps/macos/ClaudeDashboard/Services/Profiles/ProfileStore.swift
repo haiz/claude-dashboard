@@ -1,0 +1,272 @@
+import Foundation
+
+enum ProfileStoreError: Error, Equatable {
+    case invalidPath, duplicatePath, reservedPath, emptyName, cannotDeleteDefault
+}
+
+/// The persisted list of profiles (one JSON array), the selected profile, the vault keys the
+/// app has written and the folders the user declined to adopt. Rules: `contract/profiles.md`.
+///
+/// On first launch (`profilesKey` absent) it creates Default from the existing accounts and the
+/// legacy global Auto Switch keys. Those keys stay in place and Default's settings are written
+/// back to them on every change, so an older build keeps running with current values.
+///
+///     let store = ProfileStore(defaults: AppDefaults.shared, home: NSHomeDirectory())
+///     let p = try store.add(name: "Pipeline", rawPath: "~/.claude-pipeline")
+///     store.addAccounts([accountId], to: p.id)
+///     let stale = store.reconcile(existingAccountIds: accounts.map(\.id))  // vault keys to delete
+@MainActor
+final class ProfileStore: ObservableObject {
+    static let profilesKey = "claude-dashboard.profiles"
+    static let selectedKey = "claude-dashboard.selectedProfileId"
+    static let vaultKeysKey = "claude-dashboard.profileVaultKeys"
+    static let declinedFoldersKey = "claude-dashboard.declinedProfileFolders"
+
+    /// Default first, then creation order.
+    @Published private(set) var profiles: [Profile] {
+        didSet { didChangeProfiles(from: oldValue) }
+    }
+    @Published private(set) var selectedId: UUID
+
+    private let defaults: UserDefaults
+    private let home: String
+
+    init(defaults: UserDefaults, home: String) {
+        self.defaults = defaults
+        self.home = home
+        let data = defaults.data(forKey: Self.profilesKey)
+        let stored = data.flatMap { try? JSONDecoder().decode([Profile].self, from: $0) }
+        if let data, stored == nil {
+            // Keep unreadable bytes, as AccountStoreQuarantine does, then start over.
+            defaults.set(data, forKey: "\(Self.profilesKey).unreadable.\(Int(Date().timeIntervalSince1970))")
+        }
+        var loaded = stored ?? []
+        if let index = loaded.firstIndex(where: \.isDefault) {
+            loaded.insert(loaded.remove(at: index), at: 0)
+        } else {
+            loaded.insert(Self.migratedDefault(defaults), at: 0)
+        }
+        profiles = loaded
+        let selected = defaults.string(forKey: Self.selectedKey).flatMap(UUID.init(uuidString:))
+        selectedId = selected.flatMap { id in loaded.contains { $0.id == id } ? id : nil } ?? Profile.defaultId
+        if loaded != stored { persistProfiles() }
+        if selected != selectedId { defaults.set(selectedId.uuidString, forKey: Self.selectedKey) }
+    }
+
+    var defaultProfile: Profile { profiles[0] }
+    var selected: Profile { profile(selectedId) ?? defaultProfile }
+
+    func profile(_ id: UUID) -> Profile? { profiles.first { $0.id == id } }
+
+    func profiles(containing accountId: UUID) -> [Profile] {
+        profiles.filter { $0.accountIds.contains(accountId) }
+    }
+
+    // MARK: - CRUD
+
+    /// Name is trimmed; the path is made canonical. A new profile has no accounts.
+    @discardableResult
+    func add(name: String, rawPath: String) throws -> Profile {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw ProfileStoreError.emptyName }
+        guard let path = ConfigDirectory.canonical(rawPath, home: home) else {
+            throw ProfileStoreError.invalidPath
+        }
+        guard path != ConfigDirectory.canonical("~/.claude", home: home) else {
+            throw ProfileStoreError.reservedPath
+        }
+        guard !profiles.contains(where: { $0.configDir == path }) else {
+            throw ProfileStoreError.duplicatePath
+        }
+        let profile = Profile(id: UUID(), name: trimmed, configDir: path,
+                              accountIds: [], autoSwitch: ProfileAutoSwitchSettings())
+        profiles.append(profile)
+        return profile
+    }
+
+    func rename(_ id: UUID, to name: String) throws {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw ProfileStoreError.emptyName }
+        mutate(id) { $0.name = trimmed }
+    }
+
+    /// Removes the profile only; its vault copies are deleted by the caller
+    /// (`reconcile` lists them) and its folder is never touched.
+    func delete(_ id: UUID) throws {
+        guard id != Profile.defaultId else { throw ProfileStoreError.cannotDeleteDefault }
+        profiles.removeAll { $0.id == id }
+        if selectedId == id { select(Profile.defaultId) }
+    }
+
+    func select(_ id: UUID) {
+        guard profile(id) != nil, id != selectedId else { return }
+        selectedId = id
+        defaults.set(id.uuidString, forKey: Self.selectedKey)
+    }
+
+    // MARK: - Membership and settings
+
+    /// Appends the ids not already in the profile, keeping the given order.
+    func addAccounts(_ ids: [UUID], to profileId: UUID) {
+        mutate(profileId) { profile in
+            for id in ids where !profile.accountIds.contains(id) { profile.accountIds.append(id) }
+        }
+    }
+
+    /// Also drops the account from the profile's excluded set and home tick.
+    func removeAccount(_ id: UUID, from profileId: UUID) {
+        mutate(profileId) { profile in
+            profile.accountIds.removeAll { $0 == id }
+            Self.prune(&profile)
+        }
+    }
+
+    func updateAutoSwitch(_ profileId: UUID, _ change: (inout ProfileAutoSwitchSettings) -> Void) {
+        mutate(profileId) { change(&$0.autoSwitch) }
+    }
+
+    // MARK: - Reconcile
+
+    /// Drops unknown account ids everywhere, adds accounts in no profile to Default, prunes
+    /// excluded/priority ids that left their profile. Returns the recorded vault keys that no
+    /// longer belong anywhere (their account is gone, or is not a member of that profile, or the
+    /// profile is gone); the caller deletes them and then calls `forgetVaultKey`.
+    func reconcile(existingAccountIds: [UUID]) -> [String] {
+        let existing = Set(existingAccountIds)
+        var next = profiles
+        for i in next.indices {
+            next[i].accountIds.removeAll { !existing.contains($0) }
+        }
+        let placed = Set(next.flatMap(\.accountIds))
+        for id in existingAccountIds where !placed.contains(id) && !next[0].accountIds.contains(id) {
+            next[0].accountIds.append(id)
+        }
+        for i in next.indices { Self.prune(&next[i]) }
+        if next != profiles { profiles = next }
+
+        return vaultKeys.filter { key in
+            guard let (profileId, accountId) = Self.parseVaultKey(key) else { return false }
+            guard let owner = profile(profileId) else { return true }
+            return !existing.contains(accountId) || !owner.accountIds.contains(accountId)
+        }.sorted()
+    }
+
+    // MARK: - Vault keys the app has written
+
+    private var vaultKeys: Set<String> {
+        Set(defaults.stringArray(forKey: Self.vaultKeysKey) ?? [])
+    }
+
+    func recordVaultKey(_ key: String) { storeVaultKeys(vaultKeys.union([key])) }
+    func forgetVaultKey(_ key: String) { storeVaultKeys(vaultKeys.subtracting([key])) }
+
+    private func storeVaultKeys(_ keys: Set<String>) {
+        if keys.isEmpty {
+            defaults.removeObject(forKey: Self.vaultKeysKey)
+        } else {
+            defaults.set(keys.sorted(), forKey: Self.vaultKeysKey)
+        }
+    }
+
+    /// Default keys are the bare account UUID; others are `<profileId>:<accountId>`.
+    private static func parseVaultKey(_ key: String) -> (profile: UUID, account: UUID)? {
+        let parts = key.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+        switch parts.count {
+        case 1:
+            return UUID(uuidString: parts[0]).map { (Profile.defaultId, $0) }
+        case 2:
+            guard let p = UUID(uuidString: parts[0]), let a = UUID(uuidString: parts[1]) else { return nil }
+            return (p, a)
+        default:
+            return nil
+        }
+    }
+
+    // MARK: - Declined folders
+
+    var declinedFolders: Set<String> {
+        Set(defaults.stringArray(forKey: Self.declinedFoldersKey) ?? [])
+    }
+
+    func decline(folder: String) {
+        defaults.set(declinedFolders.union([folder]).sorted(), forKey: Self.declinedFoldersKey)
+    }
+
+    // MARK: - Persistence
+
+    private func mutate(_ id: UUID, _ body: (inout Profile) -> Void) {
+        guard let index = profiles.firstIndex(where: { $0.id == id }) else { return }
+        var next = profiles
+        body(&next[index])
+        if next != profiles { profiles = next }
+    }
+
+    private static func prune(_ profile: inout Profile) {
+        let members = Set(profile.accountIds)
+        profile.autoSwitch.excluded.formIntersection(members)
+        if let home = profile.autoSwitch.priorityAccountId, !members.contains(home) {
+            profile.autoSwitch.priorityAccountId = nil
+            profile.autoSwitch.priorityBaseline = nil
+        }
+    }
+
+    private func didChangeProfiles(from old: [Profile]) {
+        persistProfiles()
+        if let before = old.first?.autoSwitch, before != profiles[0].autoSwitch {
+            writeBackLegacy(profiles[0].autoSwitch)
+        }
+    }
+
+    private func persistProfiles() {
+        guard let data = try? JSONEncoder().encode(profiles) else { return }
+        defaults.set(data, forKey: Self.profilesKey)
+    }
+
+    // MARK: - Legacy global Auto Switch keys
+
+    private static func migratedDefault(_ defaults: UserDefaults) -> Profile {
+        var settings = ProfileAutoSwitchSettings()
+        settings.isEnabled = defaults.object(forKey: AutoSwitchSettings.enabledKey) as? Bool ?? true
+        settings.fiveHourThreshold = AutoSwitchSettings.stored(
+            defaults, AutoSwitchSettings.fiveHourKey,
+            in: AutoSwitchSettings.fiveHourRange, default: AutoSwitchSettings.defaultFiveHour)
+        settings.sevenDayThreshold = AutoSwitchSettings.stored(
+            defaults, AutoSwitchSettings.sevenDayKey,
+            in: AutoSwitchSettings.sevenDayRange, default: AutoSwitchSettings.defaultSevenDay)
+        settings.showWidgetToggle = defaults.object(forKey: AutoSwitchSettings.showWidgetToggleKey) as? Bool ?? true
+        settings.priorityAccountId = defaults.string(forKey: AutoSwitchSettings.priorityIdKey)
+            .flatMap(UUID.init(uuidString:))
+        if settings.priorityAccountId != nil {
+            settings.priorityBaseline = (defaults.object(forKey: AutoSwitchSettings.priorityBaselineKey) as? Double)
+                .map(Date.init(timeIntervalSince1970:))
+        }
+        settings.excluded = Set((defaults.stringArray(forKey: AutoSwitchSettings.excludedKey) ?? [])
+            .compactMap(UUID.init(uuidString:)))
+        let accountIds = defaults.data(forKey: AccountStore.storageKey)
+            .flatMap(AccountStoreCodec.decode)?.accounts.map(\.id) ?? []
+        return Profile(id: Profile.defaultId, name: "Default", configDir: nil,
+                       accountIds: accountIds, autoSwitch: settings)
+    }
+
+    private func writeBackLegacy(_ s: ProfileAutoSwitchSettings) {
+        defaults.set(s.isEnabled, forKey: AutoSwitchSettings.enabledKey)
+        defaults.set(s.fiveHourThreshold, forKey: AutoSwitchSettings.fiveHourKey)
+        defaults.set(s.sevenDayThreshold, forKey: AutoSwitchSettings.sevenDayKey)
+        defaults.set(s.showWidgetToggle, forKey: AutoSwitchSettings.showWidgetToggleKey)
+        if let id = s.priorityAccountId {
+            defaults.set(id.uuidString, forKey: AutoSwitchSettings.priorityIdKey)
+        } else {
+            defaults.removeObject(forKey: AutoSwitchSettings.priorityIdKey)
+        }
+        if let baseline = s.priorityBaseline {
+            defaults.set(baseline.timeIntervalSince1970, forKey: AutoSwitchSettings.priorityBaselineKey)
+        } else {
+            defaults.removeObject(forKey: AutoSwitchSettings.priorityBaselineKey)
+        }
+        if s.excluded.isEmpty {
+            defaults.removeObject(forKey: AutoSwitchSettings.excludedKey)
+        } else {
+            defaults.set(s.excluded.map(\.uuidString).sorted(), forKey: AutoSwitchSettings.excludedKey)
+        }
+    }
+}

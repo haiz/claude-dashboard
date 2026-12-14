@@ -107,7 +107,8 @@ final class AutoSwitchSettings: ObservableObject {
         }
     }
 
-    private static func stored(_ defaults: UserDefaults, _ key: String,
+    /// Also used by `ProfileStore` to read the legacy global keys.
+    static func stored(_ defaults: UserDefaults, _ key: String,
                                in range: ClosedRange<Int>, default value: Int) -> Int {
         guard let stored = defaults.object(forKey: key) as? Int, range.contains(stored) else { return value }
         return stored
