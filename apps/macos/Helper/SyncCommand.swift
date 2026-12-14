@@ -66,12 +66,12 @@ enum SyncCommand {
         let results = env.candidates()
 
         if results.isEmpty {
-            env.log("No browser profiles found with active Claude sessions.")
+            env.log("No Browser profiles found with active Claude sessions.")
             env.log("Make sure you're logged into claude.ai in a supported browser.")
             return 1
         }
 
-        env.log("Found \(results.count) profile(s) with Claude sessions. Validating...")
+        env.log("Found \(results.count) Browser profile(s) with Claude sessions. Validating...")
 
         var addedCount = 0
 
@@ -117,7 +117,7 @@ enum SyncCommand {
                 .first(where: { $0.uuid == orgId })?.planHint ?? .pro
 
             let displayName = email ?? item.profile.displayName
-            let chromeLabel = item.profile.googleEmail.isEmpty
+            let browserLabel = item.profile.googleEmail.isEmpty
                 ? item.profile.displayName
                 : item.profile.googleEmail
 
@@ -126,7 +126,7 @@ enum SyncCommand {
                 name: displayName,
                 email: email,
                 browserProfilePath: item.profile.path,
-                browserProfileName: chromeLabel,
+                browserProfileName: browserLabel,
                 orgId: orgId,
                 accountUuid: info.uuid,
                 sessionKey: CryptoService.encrypt(sessionKey) ?? sessionKey,

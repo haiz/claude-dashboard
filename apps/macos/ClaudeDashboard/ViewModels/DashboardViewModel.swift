@@ -572,7 +572,7 @@ final class DashboardViewModel: ObservableObject {
 
         // A pasted-key account has no browser profile to re-read. Falling through
         // would ask the cookie provider for the profile named "" and report
-        // "Open ... profile \"\" and login", about the one account type a cookie
+        // "Open ... Browser profile \"\" and login", about the one account type a cookie
         // re-read cannot fix. `applyManualKey` is its recovery path.
         guard account.source == .browser else {
             setError("This account's session key was pasted by hand. Paste a new one to re-sync it.",
@@ -599,7 +599,7 @@ final class DashboardViewModel: ObservableObject {
         let profileName = account.browserProfileName ?? account.browserProfilePath
         guard let sessionKey = cookies.sessionKey else {
             // Re-sync failed — keep expired status, update error message
-            setError("Re-sync failed. Open \(account.browser.displayName) profile \"\(profileName)\" and login to claude.ai first.",
+            setError("Re-sync failed. Open \(account.browser.displayName) Browser profile \"\(profileName)\" and login to claude.ai first.",
                      for: accountId)
             return .needsLogin
         }
@@ -611,7 +611,7 @@ final class DashboardViewModel: ObservableObject {
         do {
             info = try await apiService.fetchAccount(sessionKey: sessionKey)
         } catch UsageAPIError.authExpired {
-            setError("Re-sync read a session key, but claude.ai rejected it. Log in to claude.ai again in \(account.browser.displayName) profile \"\(profileName)\", then re-sync.",
+            setError("Re-sync read a session key, but claude.ai rejected it. Log in to claude.ai again in \(account.browser.displayName) Browser profile \"\(profileName)\", then re-sync.",
                      for: accountId)
             return .needsLogin
         } catch {
@@ -690,7 +690,7 @@ final class DashboardViewModel: ObservableObject {
     ///
     ///     differentAccountMessage(.chrome, profileName: "Work",
     ///                             signedInEmail: "b@x.com", expectedEmail: "a@x.com")
-    ///     // "Re-sync stopped. Google Chrome profile "Work" is now signed in as b@x.com.
+    ///     // "Re-sync stopped. Google Chrome Browser profile "Work" is now signed in as b@x.com.
     ///     //  Sign it back in as a@x.com, or remove this account and add b@x.com
     ///     //  from Settings > Accounts."
     static func differentAccountMessage(_ browser: Browser, profileName: String,
@@ -698,7 +698,7 @@ final class DashboardViewModel: ObservableObject {
         let who = signedInEmail.map { "as \($0)" } ?? "to a different Claude account"
         let back = expectedEmail.map { "Sign it back in as \($0)" } ?? "Sign it back in to this account"
         let add = signedInEmail.map { "add \($0)" } ?? "add that account"
-        return "Re-sync stopped. \(browser.displayName) profile \"\(profileName)\" is now signed in \(who). "
+        return "Re-sync stopped. \(browser.displayName) Browser profile \"\(profileName)\" is now signed in \(who). "
             + "\(back), or remove this account and \(add) from Settings > Accounts."
     }
 
@@ -716,7 +716,7 @@ final class DashboardViewModel: ObservableObject {
         guard let account = accountStore.accounts.first(where: { $0.id == accountId }),
               loginPageOpener(account) else { return }
         let profileName = account.browserProfileName ?? account.browserProfilePath
-        setError("Opened \(account.browser.displayName) profile \"\(profileName)\" on claude.ai. Log in there, then press Re-sync.",
+        setError("Opened \(account.browser.displayName) Browser profile \"\(profileName)\" on claude.ai. Log in there, then press Re-sync.",
                  for: accountId)
     }
 
@@ -726,7 +726,7 @@ final class DashboardViewModel: ObservableObject {
     private func reportRejectedKeys(_ ids: Set<UUID>) {
         for account in accountStore.accounts where ids.contains(account.id) && account.status == .expired {
             let profileName = account.browserProfileName ?? account.browserProfilePath
-            setError("Re-sync read a session key, but claude.ai rejected it. Log in to claude.ai again in \(account.browser.displayName) profile \"\(profileName)\", then re-sync.",
+            setError("Re-sync read a session key, but claude.ai rejected it. Log in to claude.ai again in \(account.browser.displayName) Browser profile \"\(profileName)\", then re-sync.",
                      for: account.id)
         }
     }
@@ -1107,7 +1107,7 @@ final class DashboardViewModel: ObservableObject {
         case .notCaptured, .loginExpired:
             return hasProfile
                 ? "Could not sign Claude Desktop in as \(name). Try the Desktop switch again."
-                : "Re-sync \(name) first so the dashboard knows its browser profile."
+                : "Re-sync \(name) first so the dashboard knows its Browser profile."
         case .noSessionKey:
             return "Re-sync \(name) first so the dashboard has its claude.ai session for Claude Desktop."
         case .unknownOutgoingAccount(let email):
@@ -1182,7 +1182,7 @@ final class DashboardViewModel: ObservableObject {
     private func provisionLogin(for target: Account) async -> Bool {
         guard let ccProvisioner, let ccSwitcher else { return false }
         guard let input = provisionInput(for: target) else {
-            switchMessage = "Re-sync \(target.email ?? target.name) first so the dashboard knows its browser profile."
+            switchMessage = "Re-sync \(target.email ?? target.name) first so the dashboard knows its Browser profile."
             return false
         }
         let result = await runProvision(ccProvisioner, input: input, target: target)
@@ -1242,7 +1242,7 @@ final class DashboardViewModel: ObservableObject {
         if case ProvisionError.emailMismatch(_, let got) = error {
             return "The browser signed in as \(got), not \(name). Nothing was changed."
         }
-        return "Could not sign \(name) in to Claude Code. Make sure that browser profile is "
+        return "Could not sign \(name) in to Claude Code. Make sure the Browser profile is "
             + "logged in to claude.ai as \(name), then try Switch again."
     }
 

@@ -226,8 +226,8 @@ struct SetupView: View {
                                 }
                             }
                             let browserLabel = account.browser.displayName
-                            let chromeEmail = account.browserProfileGoogleEmail
-                            Text("\(browserLabel): \(chromeEmail.isEmpty ? account.browserProfilePath : chromeEmail)")
+                            let browserEmail = account.browserProfileGoogleEmail
+                            Text("\(browserLabel): \(browserEmail.isEmpty ? account.browserProfilePath : browserEmail)")
                                 .font(.caption)
                                 .foregroundStyle(.tertiary)
                         }
@@ -363,7 +363,7 @@ struct SetupView: View {
             if dup { continue }
 
             let displayName = detected.email ?? detected.accountName
-            let chromeLabel = detected.browserProfileGoogleEmail.isEmpty ? detected.browserProfileName : detected.browserProfileGoogleEmail
+            let browserLabel = detected.browserProfileGoogleEmail.isEmpty ? detected.browserProfileName : detected.browserProfileGoogleEmail
             let encryptedSession = CryptoService.encrypt(detected.sessionKey) ?? detected.sessionKey
 
             let account = Account(
@@ -371,7 +371,7 @@ struct SetupView: View {
                 name: displayName,
                 email: detected.email,
                 browserProfilePath: detected.browserProfilePath,
-                browserProfileName: chromeLabel,
+                browserProfileName: browserLabel,
                 orgId: detected.orgId,
                 accountUuid: detected.accountUuid,
                 sessionKey: encryptedSession,

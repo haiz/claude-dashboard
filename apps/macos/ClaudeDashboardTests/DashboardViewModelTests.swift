@@ -910,7 +910,7 @@ final class DashboardViewModelTests: XCTestCase {
         XCTAssertEqual(store.loadSessionKey(for: account.id), "sk-mine",
                        "another account's session key must never land on this record")
         XCTAssertEqual(vm.accountStates.first?.error,
-                       "Re-sync stopped. Google Chrome profile \"Profile 1\" is now signed in as other@example.com. "
+                       "Re-sync stopped. Google Chrome Browser profile \"Profile 1\" is now signed in as other@example.com. "
                        + "Sign it back in as person@example.com, or remove this account and add other@example.com from Settings > Accounts.")
     }
 
@@ -918,7 +918,7 @@ final class DashboardViewModelTests: XCTestCase {
         XCTAssertEqual(
             DashboardViewModel.differentAccountMessage(.chrome, profileName: "Work",
                                                        signedInEmail: nil, expectedEmail: nil),
-            "Re-sync stopped. Google Chrome profile \"Work\" is now signed in to a different Claude account. "
+            "Re-sync stopped. Google Chrome Browser profile \"Work\" is now signed in to a different Claude account. "
             + "Sign it back in to this account, or remove this account and add that account from Settings > Accounts.")
     }
 
@@ -1181,7 +1181,7 @@ final class DashboardViewModelTests: XCTestCase {
 
         XCTAssertEqual(opened.value, [account.id])
         let error = try XCTUnwrap(vm.accountStates.first?.error)
-        XCTAssertEqual(error, "Opened Google Chrome profile \"Shared.Engineer\" on claude.ai. Log in there, then press Re-sync.")
+        XCTAssertEqual(error, "Opened Google Chrome Browser profile \"Shared.Engineer\" on claude.ai. Log in there, then press Re-sync.")
     }
 
     /// A revoked cookie is caught at `/api/account`, before the key is saved, and opens

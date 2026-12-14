@@ -121,7 +121,7 @@ final class SyncCommandTests: XCTestCase {
         XCTAssertEqual(code, 1)
         XCTAssertEqual(recorder.lines, [
             "Scanning installed browsers for Claude sessions...",
-            "No browser profiles found with active Claude sessions.",
+            "No Browser profiles found with active Claude sessions.",
             "Make sure you're logged into claude.ai in a supported browser."
         ])
         XCTAssertNil(recorder.saved, "a failed scan must not write the store")
@@ -251,7 +251,7 @@ final class SyncCommandTests: XCTestCase {
         XCTAssertEqual(recorder.saved?.count, 1)
         XCTAssertEqual(recorder.saved?.first?.name, "person@example.com")
         XCTAssertEqual(recorder.saved?.first?.plan, .max200)
-        XCTAssertTrue(recorder.lines.contains("Found 1 profile(s) with Claude sessions. Validating..."))
+        XCTAssertTrue(recorder.lines.contains("Found 1 Browser profile(s) with Claude sessions. Validating..."))
         XCTAssertTrue(recorder.lines.contains("  Added: person@example.com (Max)"))
         XCTAssertTrue(recorder.lines.contains("Synced 1 account(s) successfully."))
     }

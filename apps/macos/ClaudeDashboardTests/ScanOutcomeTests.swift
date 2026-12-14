@@ -27,7 +27,7 @@ final class ScanSummaryTests: XCTestCase {
         XCTAssertEqual(message, """
         Nothing new to add. What the scan found:
         \u{2022} Profile 1: already added as frontend@example.com
-        \u{2022} Profile 10: signed out — sign in to claude.ai in this profile
+        \u{2022} Profile 10: signed out — sign in to claude.ai in this Browser profile
         \u{2022} Profile 17: no organization with chat access
         """)
     }

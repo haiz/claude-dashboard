@@ -39,7 +39,7 @@ enum ScanOutcome: Equatable {
     var explanation: String {
         switch self {
         case let .alreadyAdded(_, account): return "already added as \(account)"
-        case .sessionRejected: return "signed out — sign in to claude.ai in this profile"
+        case .sessionRejected: return "signed out — sign in to claude.ai in this Browser profile"
         case .noChatOrg: return "no organization with chat access"
         case .unreachable: return "could not be read"
         }
