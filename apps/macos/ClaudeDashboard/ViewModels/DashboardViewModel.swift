@@ -73,6 +73,7 @@ extension ManualKeyOutcome {
 /// A Switch held back until the user confirms it: `message` explains why.
 struct PendingSwitch: Equatable {
     let targetId: UUID
+    var profileId = Profile.defaultId
     let message: String
     /// Claude Desktop was running when the prompt was built.
     var desktopRunning = false
@@ -903,23 +904,31 @@ final class DashboardViewModel: ObservableObject {
     /// quota left (see `hasQuotaLeft`), it parks the switch in `pendingSwitch` for the user
     /// to confirm or cancel; otherwise it switches straight away.
     func requestSwitchClaudeCode(to accountId: UUID) async {
-        let desktopRunning = desktopSwitcher?.isDesktopRunning ?? false
+        await requestSwitchClaudeCode(to: accountId, in: Profile.defaultId)
+    }
+
+    /// The Switch button of a profile's card: as above, against that profile's active account.
+    /// Claude Desktop follows Default only, so another profile never offers or runs its switch.
+    func requestSwitchClaudeCode(to accountId: UUID, in profileId: UUID) async {
+        let isDefault = profileId == Profile.defaultId
+        let desktopRunning = isDefault && (desktopSwitcher?.isDesktopRunning ?? false)
         let ticked = switchDesktopEnabled && desktopRunning
-        if let active = accountStates.first(where: isActiveClaudeCodeAccount),
+        if let active = accountStates.first(where: { isActive($0, in: profileId) }),
            active.id != accountId,
            let usage = active.usage,
            Self.hasQuotaLeft(usage),
            let target = accountStates.first(where: { $0.id == accountId }) {
             let activeName = active.account.email ?? active.account.name
             pendingSwitch = PendingSwitch(
-                targetId: accountId,
+                targetId: accountId, profileId: profileId,
                 message: "\(activeName) still has quota left "
                     + "(5h \(Int(usage.fiveHour.utilization))%, 7d \(Int(usage.sevenDay.utilization))%). "
                     + "Switch Claude Code to \(target.account.email ?? target.account.name) anyway?",
                 desktopRunning: desktopRunning, switchDesktop: ticked)
             return
         }
-        await switchClaudeCodeThenDesktop(to: accountId, desktopRunning: desktopRunning, switchDesktop: ticked)
+        await switchClaudeCodeThenDesktop(to: accountId, in: profileId, desktopRunning: desktopRunning,
+                                          switchDesktop: ticked)
     }
 
     /// Runs the switch the confirm prompt showed. Takes `pending` from the prompt, not from
@@ -929,16 +938,17 @@ final class DashboardViewModel: ObservableObject {
     ///     Button("Switch") { Task { await viewModel.confirmSwitch(pending) } }
     func confirmSwitch(_ pending: PendingSwitch) async {
         pendingSwitch = nil
-        await switchClaudeCodeThenDesktop(to: pending.targetId, desktopRunning: pending.desktopRunning,
+        await switchClaudeCodeThenDesktop(to: pending.targetId, in: pending.profileId,
+                                          desktopRunning: pending.desktopRunning,
                                           switchDesktop: pending.switchDesktop)
     }
 
-    /// The Claude Code switch, then (only if it succeeded) the Desktop part. A Desktop failure
-    /// never undoes the Claude Code switch. Desktop running + ticked only parks a close
-    /// confirmation: nothing is quit or written until the user agrees.
-    private func switchClaudeCodeThenDesktop(to accountId: UUID, desktopRunning: Bool,
+    /// The Claude Code switch, then (only if it succeeded, and only in Default) the Desktop part.
+    /// A Desktop failure never undoes the Claude Code switch. Desktop running + ticked only parks
+    /// a close confirmation: nothing is quit or written until the user agrees.
+    private func switchClaudeCodeThenDesktop(to accountId: UUID, in profileId: UUID, desktopRunning: Bool,
                                              switchDesktop: Bool) async {
-        guard await switchClaudeCode(to: accountId) else { return }
+        guard await switchClaudeCode(to: accountId, in: profileId), profileId == Profile.defaultId else { return }
         if switchDesktop {
             pendingDesktopClose = PendingDesktopClose(targetId: accountId)
         } else if switchDesktopEnabled, !desktopRunning,
@@ -947,6 +957,14 @@ final class DashboardViewModel: ObservableObject {
             // the switcher refuses (`desktopRunning`) and nothing is written.
             await runDesktopSwitch(to: target, quitFirst: false)
         }
+    }
+
+    /// Claude Code in the profile uses the account now: Default's view model copy, else the
+    /// profile's runtime (as of its last refresh).
+    private func isActive(_ state: AccountUsageState, in profileId: UUID) -> Bool {
+        profileId == Profile.defaultId
+            ? isActiveClaudeCodeAccount(state)
+            : profileCoordinator.isActive(state.id, in: profileId)
     }
 
     /// The sheet's "Switch Claude Desktop too" box.
@@ -970,17 +988,28 @@ final class DashboardViewModel: ObservableObject {
     /// True when Claude Code now uses the target.
     @discardableResult
     func switchClaudeCode(to accountId: UUID) async -> Bool {
-        guard let ccSwitcher,
+        await switchClaudeCode(to: accountId, in: Profile.defaultId)
+    }
+
+    /// True when the profile's Claude Code now uses the target. Everything goes through that
+    /// profile's runtime: its availability, its switcher (slot, `.claude.json`, vault copies,
+    /// so a provisioned login is stored as (profile, account)) and its controller's hold.
+    @discardableResult
+    func switchClaudeCode(to accountId: UUID, in profileId: UUID) async -> Bool {
+        let isDefault = profileId == Profile.defaultId
+        guard let runtime = profileCoordinator.runtimes[profileId], let switcher = runtime.switcher,
+              let profile = profileStore.profile(profileId),
               let target = accountStore.accounts.first(where: { $0.id == accountId }) else { return false }
         // The Switch Log row: names and usage as they were before the switch.
-        let before = autoSwitchAccounts
+        let before = isDefault ? autoSwitchAccounts : autoSwitchAccounts(for: profile)
         let log = { (error: String?) in
-            await self.autoSwitch.logManualSwitch(from: before.first(where: \.isActive),
-                                                  to: before.first { $0.id == accountId }, error: error)
+            await runtime.autoSwitch.logManualSwitch(from: before.first(where: \.isActive),
+                                                     to: before.first { $0.id == accountId }, error: error)
         }
+        let availability = (isDefault ? switchAvailability : runtime.availability)[accountId]
         // Active but Claude Code blanked the credential: only a fresh /login in Claude Code
         // restores the active slot (the switcher's `store` writes the vault, not the slot).
-        if switchAvailability[accountId] == .needsLogin {
+        if availability == .needsLogin {
             switchMessage = "Claude Code lost the login for \(target.email ?? target.name). Run /login once with it."
             await log(switchMessage)
             return false
@@ -993,9 +1022,8 @@ final class DashboardViewModel: ObservableObject {
         // No usable vault copy (never captured, or expired past its ~30-day deadline): mint one
         // by opening the account's browser profile on Claude's consent page, then switch.
         // Switching to an already-captured account never reaches this: it just swaps the token.
-        let availability = switchAvailability[accountId]
         if availability == .notCaptured || availability == .loginExpired {
-            guard await provisionLogin(for: target) else {
+            guard await provisionLogin(for: target, into: switcher) else {
                 // No message: the user cancelled the browser wait, which is not logged.
                 if let switchMessage { await log(switchMessage) }
                 return false
@@ -1004,11 +1032,12 @@ final class DashboardViewModel: ObservableObject {
 
         var switched = false
         do {
-            try await Task.detached { try await ccSwitcher.switchTo(target, accounts: accounts) }.value
+            try await Task.detached { try await switcher.switchTo(target, accounts: accounts) }.value
             switchMessage = "Claude Code now uses \(target.email ?? target.name). "
                 + "Running sessions pick it up within about 30 seconds."
             scrollToTopOnDismiss = true
-            autoSwitch.noteManualSwitch(to: accountId, usage: accountStates.first { $0.id == accountId }?.usage)
+            runtime.autoSwitch.noteManualSwitch(to: accountId,
+                                                usage: accountStates.first { $0.id == accountId }?.usage)
             await log(nil)
             switched = true
         } catch let error as SwitchError {
@@ -1018,11 +1047,17 @@ final class DashboardViewModel: ObservableObject {
             switchMessage = "Switch failed: \(error.localizedDescription)"
             await log(switchMessage)
         }
+        let members = accounts.filter { profile.accountIds.contains($0.id) }
+        guard isDefault else {
+            await runtime.refresh(members: members)
+            return switched
+        }
         activeClaudeCodeEmail = ccDetector.activeEmail()
         refreshDesktopDiffers()
         // Re-sort so the newly-active account floats to the top now, not only after a refresh.
         sortStates()
-        switchAvailability = await Task.detached { ccSwitcher.availability(for: accounts) }.value
+        // Default members only, as a refresh computes it.
+        switchAvailability = await Task.detached { switcher.availability(for: members) }.value
         return switched
     }
 
@@ -1198,9 +1233,9 @@ final class DashboardViewModel: ObservableObject {
     /// Mints and stores a Claude Code login for an account whose vault copy is missing or
     /// expired, by opening its browser profile on Claude's consent page. Returns false (and
     /// sets `switchMessage`, unless the user cancelled) when it could not, so the caller
-    /// skips the switch.
-    private func provisionLogin(for target: Account) async -> Bool {
-        guard let ccProvisioner, let ccSwitcher else { return false }
+    /// skips the switch. `switcher` is the profile's: the login is stored as (profile, account).
+    private func provisionLogin(for target: Account, into switcher: ClaudeCodeSwitcher) async -> Bool {
+        guard let ccProvisioner else { return false }
         guard let input = provisionInput(for: target) else {
             switchMessage = "Re-sync \(target.email ?? target.name) first so the dashboard knows its Browser profile."
             return false
@@ -1210,7 +1245,7 @@ final class DashboardViewModel: ObservableObject {
         switch result {
         case .success(let entry):
             do {
-                try ccSwitcher.store(entry, for: target.id)
+                try switcher.store(entry, for: target.id)
                 return true
             } catch {
                 switchMessage = "Could not save the new Claude Code login for \(target.email ?? target.name)."
