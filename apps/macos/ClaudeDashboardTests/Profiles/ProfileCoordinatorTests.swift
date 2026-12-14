@@ -196,7 +196,7 @@ final class ProfileCoordinatorTests: XCTestCase {
         XCTAssertTrue(recordedKeys.contains(b.id.uuidString))
     }
 
-    func testRemoveActiveAccountRefused() async throws {
+    func testRemoveAccountDeletesOnlyThatProfilesCopy() async throws {
         profileStore.addAccounts([a.id, b.id], to: p.id)
         try signIn(pDir.path, as: a, token: "ra")
         try saveCopy(b, in: p.id, token: "pb")
@@ -204,18 +204,51 @@ final class ProfileCoordinatorTests: XCTestCase {
         let coordinator = makeCoordinator()
         await coordinator.refreshSwitchState()
 
-        XCTAssertThrowsError(try coordinator.removeAccount(a.id, from: p.id)) {
-            XCTAssertEqual($0 as? ProfileCoordinatorError, .accountIsActive)
-        }
-        XCTAssertEqual(profileStore.profile(p.id)?.accountIds, [a.id, b.id])
-
-        try coordinator.removeAccount(b.id, from: p.id)
+        coordinator.removeAccount(b.id, from: p.id)
 
         XCTAssertEqual(profileStore.profile(p.id)?.accountIds, [a.id])
         XCTAssertNil(try vault(p.id).load(b.id))
         XCTAssertFalse(recordedKeys.contains(pKey(b)))
         XCTAssertEqual(try vault(Profile.defaultId).load(b.id)?.oauth.refreshToken, "db")
         XCTAssertEqual(try vault(p.id).load(a.id)?.oauth.refreshToken, "ra")
+    }
+
+    /// Removal is always possible: the profile's active account too. Claude Code stays signed in
+    /// there (the page then warns); only that profile's vault copy goes.
+    func testRemoveTheProfilesActiveAccountIsAllowed() async throws {
+        profileStore.addAccounts([a.id, b.id], to: p.id)
+        try signIn(pDir.path, as: a, token: "ra")
+        let coordinator = makeCoordinator()
+        await coordinator.refreshSwitchState()
+        XCTAssertTrue(coordinator.isActive(a.id, in: p.id))
+        XCTAssertNotNil(try vault(p.id).load(a.id))
+
+        coordinator.removeAccount(a.id, from: p.id)
+
+        XCTAssertEqual(profileStore.profile(p.id)?.accountIds, [b.id])
+        XCTAssertNil(try vault(p.id).load(a.id))
+        XCTAssertTrue(coordinator.isActive(a.id, in: p.id), "Claude Code is still signed in to it")
+    }
+
+    func testAnAccountRemovedFromEveryProfileStaysInNoneAcrossChangesAndLaunches() async throws {
+        let coordinator = makeCoordinator()
+        XCTAssertEqual(profileStore.profiles(containing: a.id).map(\.id), [Profile.defaultId])
+
+        coordinator.removeAccount(a.id, from: Profile.defaultId)   // Default, active nowhere
+        let c = Account(id: UUID(), name: "c", email: "c@x.com", browserProfilePath: "",
+                        plan: .max5x, status: .active, source: .manual)
+        accountStore.addAccount(c)
+        // AccountStore.$accounts reaches the coordinator via .receive(on: .main).
+        await drainMainQueue()
+        await coordinator.refreshSwitchState()
+
+        XCTAssertTrue(profileStore.profiles(containing: a.id).isEmpty, "a stays in no profile")
+        XCTAssertEqual(profileStore.profiles(containing: c.id).map(\.id), [Profile.defaultId],
+                       "a never-seen account joins Default")
+
+        profileStore = ProfileStore(defaults: defaults, home: home.path)
+        _ = makeCoordinator()
+        XCTAssertTrue(profileStore.profiles(containing: a.id).isEmpty, "and across a relaunch")
     }
 
     func testDeleteProfileKeepsFolderAndClaudeEntry() async throws {

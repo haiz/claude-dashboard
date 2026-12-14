@@ -195,6 +195,9 @@ struct HelpView: View {
             HelpRow("**One login per account, per profile**: the first switch to an account in a new profile opens its Browser profile so you sign in once. After that, one account can be used in several profiles at once.") {
                 HelpSymbol(name: "person.2", color: .purple)
             }
+            HelpRow("**Accounts in no profile**: use **Remove from profile** in a card's menu on the profile's page, even for Default or the profile's active account (Claude Code there stays signed in, and the page warns until you switch it). An account in no profile stays out of every profile, shows dimmed and last, and is never used by Auto Switch. Add it back from any profile page. New accounts join Default unless you tick other profiles when adding.") {
+                HelpSymbol(name: "person.crop.circle.badge.minus", color: .purple)
+            }
             HelpRow("**Launch line**: start Claude Code for a profile with the line shown on its page, for example `CLAUDE_CONFIG_DIR=~/.claude-work claude`. Plain `claude` uses Default.") {
                 HelpSymbol(name: "terminal", color: .purple)
             }

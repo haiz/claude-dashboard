@@ -189,6 +189,77 @@ final class ProfileStoreTests: XCTestCase {
         XCTAssertEqual(store.reconcile(existingAccountIds: [a, c]), [])
     }
 
+    // MARK: Placed accounts (an account may belong to no profile)
+
+    private var placedIds: [String]? { defaults.stringArray(forKey: ProfileStore.placedKey) }
+
+    func testNewAccountJoinsDefaultButOneRemovedFromEveryProfileStaysInNone() {
+        let a = UUID(), b = UUID()
+        let store = makeStore()
+        _ = store.reconcile(existingAccountIds: [a])
+        XCTAssertEqual(store.defaultProfile.accountIds, [a])
+
+        store.removeAccount(a, from: Profile.defaultId)
+        _ = store.reconcile(existingAccountIds: [a, b])
+
+        XCTAssertEqual(store.defaultProfile.accountIds, [b], "b is new; a was taken out by the user")
+        XCTAssertTrue(store.profiles(containing: a).isEmpty)
+    }
+
+    func testFirstRunWithoutPlacedKeyPutsEveryOrphanInDefaultAndMarksAllPlaced() throws {
+        let a = UUID(), b = UUID()
+        let store = makeStore()
+        let p = try store.add(name: "P", rawPath: "~/.claude-p")
+        store.addAccounts([b], to: p.id)
+        XCTAssertNil(defaults.object(forKey: ProfileStore.placedKey))
+
+        _ = store.reconcile(existingAccountIds: [a, b])
+
+        XCTAssertEqual(store.defaultProfile.accountIds, [a], "today's behaviour for the first run")
+        XCTAssertEqual(Set(placedIds ?? []), [a.uuidString, b.uuidString])
+    }
+
+    func testPlacedSetForgetsDeletedAccounts() {
+        let a = UUID(), b = UUID()
+        let store = makeStore()
+        _ = store.reconcile(existingAccountIds: [a, b])
+        _ = store.reconcile(existingAccountIds: [a])
+        XCTAssertEqual(placedIds, [a.uuidString])
+    }
+
+    func testAccountAlreadyInAProfileIsNotAlsoPutInDefault() throws {
+        let a = UUID()
+        let store = makeStore()
+        let p = try store.add(name: "P", rawPath: "~/.claude-p")
+        _ = store.reconcile(existingAccountIds: [])      // the first run is over
+        store.addAccounts([a], to: p.id)                 // the wizard's ticked profile, same turn
+
+        _ = store.reconcile(existingAccountIds: [a])
+
+        XCTAssertEqual(store.profile(p.id)?.accountIds, [a])
+        XCTAssertEqual(store.defaultProfile.accountIds, [])
+    }
+
+    func testUntrustedPlacementAddsNewAccountsButMarksNothingPlaced() {
+        let a = UUID(), b = UUID()
+        let store = makeStore()
+        _ = store.reconcile(existingAccountIds: [a])
+        store.removeAccount(a, from: Profile.defaultId)
+
+        store.placeUnplaced(existingAccountIds: [a, b])
+
+        XCTAssertEqual(store.defaultProfile.accountIds, [b], "a stays in none, b is new")
+        XCTAssertEqual(placedIds, [a.uuidString], "b is not marked placed from an untrusted list")
+    }
+
+    func testUntrustedPlacementBeforeTheFirstReconcileLeavesTheKeyAbsent() {
+        let a = UUID()
+        let store = makeStore()
+        store.placeUnplaced(existingAccountIds: [a])
+        XCTAssertEqual(store.defaultProfile.accountIds, [a])
+        XCTAssertNil(defaults.object(forKey: ProfileStore.placedKey))
+    }
+
     func testDefaultSettingsWriteBackToLegacyKeys() throws {
         let store = makeStore()
         let p = try store.add(name: "P", rawPath: "~/.claude-p")

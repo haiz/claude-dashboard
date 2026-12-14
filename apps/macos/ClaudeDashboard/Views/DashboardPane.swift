@@ -5,8 +5,16 @@ import SwiftUI
 ///     DashboardPane(viewModel: vm, onAddAccount: { showingSetup = true })
 struct DashboardPane: View {
     @ObservedObject var viewModel: DashboardViewModel
+    /// Observed so the order and the dimmed names follow membership changes.
+    @ObservedObject private var profileStore: ProfileStore
     let onAddAccount: () -> Void
     private static let scrollTopID = "cards-top"
+
+    init(viewModel: DashboardViewModel, onAddAccount: @escaping () -> Void) {
+        self.viewModel = viewModel
+        profileStore = viewModel.profileStore
+        self.onAddAccount = onAddAccount
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -27,7 +35,7 @@ struct DashboardPane: View {
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
-                        AccountCardGrid(viewModel: viewModel, states: viewModel.accountStates, profileId: nil)
+                        AccountCardGrid(viewModel: viewModel, states: viewModel.accountStatesMembersFirst, profileId: nil)
                         .padding(.horizontal, 20)
                         .padding(.bottom, 20)
                         .id(Self.scrollTopID)
@@ -133,7 +141,7 @@ struct AccountCardGrid: View {
                     state.id, !viewModel.isExcludedFromAutoSwitch(state.id, in: profileId), in: profileId)
             } : nil,
             onRemoveFromProfile: onRemove.map { remove in { remove(state) } },
-            removeBlock: isProfilePage ? viewModel.removalBlock(for: state.id, from: profileId) : nil,
+            isInNoProfile: isGeneral && viewModel.isInNoProfile(state.id),
             critical: viewModel.criticalBadge(for: state),
             burnAnimal: viewModel.burnAnimalSource(for: state),
             isCompact: false

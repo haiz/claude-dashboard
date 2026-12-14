@@ -38,7 +38,8 @@ private struct ProfilePaneContent: View {
 
     @State private var showingAdd = false
     @State private var copied = false
-    @State private var removeError: String?
+    /// The active account the user asked to remove; set while the confirmation is up.
+    @State private var pendingRemoval: AccountUsageState?
 
     private static let scrollTopID = "profile-top"
 
@@ -113,11 +114,15 @@ private struct ProfilePaneContent: View {
                              onCancel: { showingAdd = false })
                 .buttonStyle(HoverBorderedButtonStyle())
         }
-        .alert("Cannot remove the account", isPresented: Binding(
-            get: { removeError != nil }, set: { if !$0 { removeError = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(removeError ?? "")
+        .confirmationDialog(
+            pendingRemoval.flatMap { viewModel.removalPrompt(for: $0, from: profile)?.title } ?? "",
+            isPresented: Binding(get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } }),
+            titleVisibility: .visible, presenting: pendingRemoval
+        ) { state in
+            Button("Remove", role: .destructive) { remove(state) }
+            Button("Cancel", role: .cancel) {}
+        } message: { state in
+            Text(viewModel.removalPrompt(for: state, from: profile)?.message ?? "")
         }
     }
 
@@ -183,7 +188,7 @@ private struct ProfilePaneContent: View {
             .padding(.vertical, 30)
         } else {
             AccountCardGrid(viewModel: viewModel, states: members, profileId: profile.id,
-                            onRemove: remove)
+                            onRemove: requestRemove)
         }
     }
 
@@ -206,14 +211,17 @@ private struct ProfilePaneContent: View {
         Task { await viewModel.refreshClaudeCodeSwitchState() }
     }
 
-    private func remove(_ state: AccountUsageState) {
-        do {
-            try viewModel.profileCoordinator.removeAccount(state.id, from: profile.id)
-        } catch ProfileCoordinatorError.accountIsActive {
-            removeError = "Switch this profile to another account first."
-        } catch {
-            removeError = error.localizedDescription
+    /// The profile's active account is confirmed first; any other account goes at once.
+    private func requestRemove(_ state: AccountUsageState) {
+        if viewModel.removalPrompt(for: state, from: profile) != nil {
+            pendingRemoval = state
+        } else {
+            remove(state)
         }
+    }
+
+    private func remove(_ state: AccountUsageState) {
+        viewModel.profileCoordinator.removeAccount(state.id, from: profile.id)
     }
 
     private func openHelp(_ topic: HelpTopic) {

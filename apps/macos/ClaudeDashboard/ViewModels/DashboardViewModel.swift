@@ -777,9 +777,9 @@ final class DashboardViewModel: ObservableObject {
     ///
     /// Membership is written in the same main-actor turn as the accounts. The profile reconcile
     /// that follows an account-store change runs one main-queue hop later and puts any account
-    /// that is in no profile into Default, so writing membership afterwards would leave a
+    /// that is new and in no profile into Default, so writing membership afterwards would leave a
     /// ticked-P account in Default too. An empty set (or only unknown ids) leaves the accounts
-    /// to that reconcile, which places them in Default.
+    /// to that reconcile, which places them in Default (they are new, so not yet placed).
     ///
     ///     vm.addAccounts([account], toProfiles: [pipeline.id])   // in Pipeline only
     ///     vm.addAccounts([account], toProfiles: [])              // in Default only
@@ -794,7 +794,7 @@ final class DashboardViewModel: ObservableObject {
     /// Adds or repairs an account from a session key the user pasted.
     ///
     /// `toProfiles` applies to the add branch only (see `addAccounts`); a repair keeps the
-    /// account's profiles. It defaults to none because an account in no profile joins Default,
+    /// account's profiles. It defaults to none because a new account in no profile joins Default,
     /// which is the right outcome for a caller with no checklist.
     ///
     /// Which of the two happens is decided by the dedupe rule, not by the user:

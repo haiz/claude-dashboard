@@ -149,17 +149,56 @@ final class ProfilePaneModelTests: XCTestCase {
 
     // MARK: Removal
 
-    func testRemovalIsBlockedWhileTheAccountIsActiveInThatProfile() throws {
-        try signIn(b)
-        XCTAssertEqual(vm.removalBlock(for: b.id, from: p.id), "Switch this profile to another account first")
-        XCTAssertNil(vm.removalBlock(for: c.id, from: p.id))
+    private func state(_ account: Account) throws -> AccountUsageState {
+        try XCTUnwrap(vm.accountStates.first { $0.id == account.id })
     }
 
-    func testDefaultKeepsAnAccountThatIsInNoOtherProfile() {
-        // a is only in Default: it would come back at the next reconcile.
-        XCTAssertNotNil(vm.removalBlock(for: a.id, from: Profile.defaultId))
-        // b is in P too.
-        XCTAssertNil(vm.removalBlock(for: b.id, from: Profile.defaultId))
+    func testRemovingTheProfilesActiveAccountAsksFirst() throws {
+        try signIn(b)
+        let prompt = try XCTUnwrap(vm.removalPrompt(for: state(b), from: p))
+        XCTAssertEqual(prompt.title, "Remove b@x.com from P?")
+        XCTAssertEqual(prompt.message, "Claude Code in this folder stays signed in to this account. "
+                       + "The profile page will warn until you switch it to a member.")
+        XCTAssertTrue(vm.isActive(try state(b), in: p.id))
+    }
+
+    func testRemovingAnyOtherAccountNeedsNoConfirmation() throws {
+        try signIn(b)
+        XCTAssertNil(vm.removalPrompt(for: try state(c), from: p))
+        XCTAssertNil(vm.removalPrompt(for: try state(b), from: vm.profileStore.defaultProfile),
+                     "b is not active in Default")
+    }
+
+    // MARK: Accounts in no profile
+
+    func testIsInNoProfileFollowsMembership() {
+        XCTAssertFalse(vm.isInNoProfile(a.id))
+        vm.profileStore.removeAccount(a.id, from: Profile.defaultId)
+        XCTAssertTrue(vm.isInNoProfile(a.id))
+        vm.profileStore.addAccounts([a.id], to: p.id)
+        XCTAssertFalse(vm.isInNoProfile(a.id), "any profile is enough")
+    }
+
+    func testAccountsInNoProfileSortLastKeepingBurnRateOrderInEachGroup() {
+        // Burn-rate order c, a, b. Taking c and b out of every profile leaves a first.
+        vm.profileStore.removeAccount(c.id, from: Profile.defaultId)
+        vm.profileStore.removeAccount(c.id, from: p.id)
+        vm.profileStore.removeAccount(b.id, from: Profile.defaultId)
+        vm.profileStore.removeAccount(b.id, from: p.id)
+        XCTAssertEqual(vm.accountStatesMembersFirst.map(\.id), [a.id, c.id, b.id])
+
+        vm.profileStore.addAccounts([b.id], to: p.id)
+        XCTAssertEqual(vm.accountStatesMembersFirst.map(\.id), [a.id, b.id, c.id])
+    }
+
+    func testAccountInNoProfileIsNeverAnAutoSwitchCandidate() {
+        vm.profileStore.removeAccount(b.id, from: Profile.defaultId)
+        vm.profileStore.removeAccount(b.id, from: p.id)
+        for profile in vm.profileStore.profiles {
+            XCTAssertFalse(vm.autoSwitchAccounts(for: profile).contains { $0.id == b.id },
+                           "\(profile.name) must not offer an account in no profile")
+        }
+        XCTAssertTrue(vm.autoSwitchAccounts(for: vm.profileStore.defaultProfile).contains { $0.id == a.id })
     }
 
     // MARK: Warnings

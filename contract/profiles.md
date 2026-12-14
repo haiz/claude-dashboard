@@ -21,6 +21,10 @@ selectedProfileId: UUID    // independent of Default; its active account drives 
 
 - A **Default** profile always exists. It cannot be deleted; it can be renamed.
 - One account may belong to several profiles. Adding or removing an account changes only that profile.
+- An account may belong to **no** profile. Only an account the app has never seen before joins Default
+  automatically (see "Placed accounts" below); one the user removed from every profile stays in none.
+  Such an account is still refreshed and still listed in Settings > Accounts, but is never an Auto
+  Switch candidate and has no Switch button.
 - The `Account` schema (`account-schema.md`) does not change. `chromeProfilePath` and
   `chromeProfileName` keep their JSON names.
 
@@ -81,6 +85,7 @@ gets `invalid_grant` and Claude Code clears the login).
   flow and stores the new grant under that profile's key.
 - Copying credentials between directories by hand stays unsafe; the app never does it.
 - Deleting a profile removes its vault copies only; never its folder, Keychain entry or `.claude.json`.
+  An account that was only in that profile is then in no profile (it is already placed).
 - A non-member signed in to a profile: switching away captures its chain into that profile's vault,
   and the next reconcile deletes that copy as a non-member key. (Known; whether to keep it is open.)
 
@@ -104,9 +109,20 @@ legacy keys. (Known; whether to re-import them is open.)
 
 **Reconcile** on every launch and account-store change: drop account ids that no longer exist from
 every profile; delete vault items (bare and `<profileId>:<accountId>` keys) whose account no longer
-exists; an account in no profile joins Default. Reconcile runs against the account store's
-current list, not the snapshot an earlier change emitted (several adds in one turn emit one
-snapshot each, and a stale one would drop the later accounts).
+exists; an account that is new (not yet **placed**, below) and in no profile joins Default; then mark
+every current account placed and forget the placed ids of accounts that no longer exist. Reconcile
+runs against the account store's current list, not the snapshot an earlier change emitted (several
+adds in one turn emit one snapshot each, and a stale one would drop the later accounts).
+
+**Placed accounts.** `claude-dashboard.placedAccountIds` (a string array of account UUIDs, in the
+same defaults as the other profile keys) records the accounts reconcile has already seen. An
+account not in it is new: wizard with nothing ticked, helper CLI add, Re-sync creating one, an older
+build adding one. A new account that no profile names joins Default; a new account a profile already
+names (the wizard's ticked profiles) joins nothing more. An account in the set that no profile names
+stays in none: removing it from every profile is the user's choice, and reconcile never undoes it.
+Migration: while the key is absent (first run of this build), reconcile keeps the old behaviour for
+that run (every account in no profile joins Default, so existing users see no change) and writes the
+key with every current account. The set is never changed from an untrusted account list.
 
 Reconcile is destructive (it drops members, prunes excluded and home ticks, which Default writes back
 over the legacy keys, and deletes vault copies), so it never runs on an untrusted account list:
@@ -115,7 +131,8 @@ over the legacy keys, and deletes vault copies), so it never runs on an untruste
 - the list is empty while some profile still names accounts (for example a newer schema this build
   cannot read).
 
-Then only the safe half runs: an account in no profile joins Default; nothing is dropped or deleted.
+Then only the safe half runs: a new account in no profile joins Default (while the placed key is
+absent, any account in no profile does); nothing is dropped or deleted, and nothing is marked placed.
 The same rule (`ProfileCoordinator.isTrusted`) gates auto switch's own prune: while the list is untrusted,
 an evaluation never drops a home tick or excluded id for a missing account (the other rules run as usual).
 After an unreadable `profiles` blob was backed up and the list started over (Default only), that
@@ -127,7 +144,7 @@ toggle per profile, shown when more than one profile exists. The profile the wiz
 is ticked (the open profile page, else the selected profile). The ticked profiles receive the new
 accounts in the same turn the accounts are stored, so reconcile never also puts them in Default.
 Nothing ticked, or an account added outside the wizard (helper CLI), joins Default through
-reconcile. A pasted key that repairs a stored account changes no profile.
+reconcile (it is new, so not placed). A pasted key that repairs a stored account changes no profile.
 
 ## Shared accounts across profiles (Auto Switch)
 
@@ -138,7 +155,8 @@ reconcile. A pasted key that repairs a stored account changes no profile.
 - Threshold tiers: tried healthiest first (1 to 3); within each tier, candidates not in
   `busyElsewhere` come before busy ones (idle tier 1, busy tier 1, idle tier 2, busy tier 2, idle
   tier 3, busy tier 3). A healthier account always wins; at equal tier an idle account wins.
-- Candidates of a profile are only its own accounts.
+- Candidates of a profile are only its own accounts, so an account in no profile is never a candidate
+  (any tier, home included).
 - Each evaluation runs every profile's controller sequentially (Default first, then creation order)
   on the latest usage, each seeing `busyElsewhere` updated by the decisions before it, so two
   profiles never pick the same non-critical account in one evaluation.
@@ -173,12 +191,17 @@ reconcile. A pasted key that repairs a stored account changes no profile.
   name>. Sign in again in this folder.`; the folder's active email is not a member: `Claude Code here
   uses <email>, which is not in this profile.` plus an "Add to profile" action when the email is a
   known account (case-insensitive), else `Signed in as <email>, not in your accounts. Add it first.`
-- Remove from profile is disabled while the account is the profile's active one ("Switch this profile
-  to another account first"), and for Default while the account is in no other profile (a reconcile
-  would put it back).
+- Remove from profile is **always** possible, Default and the profile's active account included. It
+  deletes only that (profile, account) vault copy. For the profile's active account the app asks
+  first: "Remove <email> from <profile>?" / "Claude Code in this folder stays signed in to this
+  account. The profile page will warn until you switch it to a member." (the warning is the
+  "not a member" one above).
 
 ## Dashboard, menu bar and popover
 
+- **Accounts in no profile:** their name is dimmed (secondary instead of primary) and they sort last,
+  in the sidebar Accounts list and on the general dashboard (burn-rate order inside each group). The
+  general dashboard card also shows a small caption "In no profile" beside the name.
 - **General dashboard:** each card shows one chip per profile where the account is active (a profile
   where Claude Code's `.claude.json` names its email, member or not). Switch acts on the profiles that
   contain the account and offer a Switch (`.active` offers none): one is a plain button (its help

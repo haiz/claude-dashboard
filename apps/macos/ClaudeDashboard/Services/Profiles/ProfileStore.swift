@@ -21,6 +21,7 @@ final class ProfileStore: ObservableObject {
     static let selectedKey = "claude-dashboard.selectedProfileId"
     static let vaultKeysKey = "claude-dashboard.profileVaultKeys"
     static let declinedFoldersKey = "claude-dashboard.declinedProfileFolders"
+    static let placedKey = "claude-dashboard.placedAccountIds"
     static let foldersOfferedKey = "claude-dashboard.profileFoldersOffered"
 
     /// Default first, then creation order.
@@ -140,8 +141,9 @@ final class ProfileStore: ObservableObject {
     // MARK: - Reconcile
 
     /// Destructive: call it only with a trusted account list (`ProfileCoordinator` guards it).
-    /// Drops unknown account ids everywhere, adds accounts in no profile to Default, prunes
-    /// excluded/priority ids that left their profile. Returns the recorded vault keys that no
+    /// Drops unknown account ids everywhere, adds new accounts that no profile names to Default
+    /// (an account may belong to no profile: one already placed stays where the user left it),
+    /// marks every current account placed, prunes excluded/priority ids that left their profile. Returns the recorded vault keys that no
     /// longer belong anywhere (their account is gone, or is not a member of that profile, or the
     /// profile is gone); the caller deletes them and then calls `forgetVaultKey`.
     func reconcile(existingAccountIds: [UUID]) -> [String] {
@@ -150,9 +152,10 @@ final class ProfileStore: ObservableObject {
         for i in next.indices {
             next[i].accountIds.removeAll { !existing.contains($0) }
         }
-        Self.placeUnplaced(existingAccountIds, in: &next)
+        placeNew(existingAccountIds, in: &next)
         for i in next.indices { Self.prune(&next[i]) }
         if next != profiles { profiles = next }
+        storePlaced(existing)
 
         return vaultKeys.filter { key in
             guard let (profileId, accountId) = Self.parseVaultKey(key) else { return false }
@@ -162,18 +165,37 @@ final class ProfileStore: ObservableObject {
     }
 
     /// The safe half of `reconcile` for an account list that cannot be trusted (unreadable or
-    /// empty store): adds accounts in no profile to Default and removes nothing.
+    /// empty store): adds new accounts that no profile names to Default, removes nothing and
+    /// marks nothing placed.
     func placeUnplaced(existingAccountIds: [UUID]) {
         var next = profiles
-        Self.placeUnplaced(existingAccountIds, in: &next)
+        placeNew(existingAccountIds, in: &next)
         if next != profiles { profiles = next }
     }
 
-    private static func placeUnplaced(_ ids: [UUID], in profiles: inout [Profile]) {
-        let placed = Set(profiles.flatMap(\.accountIds))
-        for id in ids where !placed.contains(id) && !profiles[0].accountIds.contains(id) {
+    /// Adds to Default each account that is new (not in `placedIds`) and in no profile. Until the
+    /// placed key exists (first run of the build that added it) every account counts as new, so an
+    /// account in no profile joins Default as before.
+    private func placeNew(_ ids: [UUID], in profiles: inout [Profile]) {
+        let placed = placedIds ?? []
+        let named = Set(profiles.flatMap(\.accountIds))
+        for id in ids where !placed.contains(id) && !named.contains(id) {
             profiles[0].accountIds.append(id)
         }
+    }
+
+    // MARK: - Placed accounts
+
+    /// The accounts reconcile has already seen; nil while the key is absent (migration).
+    private var placedIds: Set<UUID>? {
+        defaults.object(forKey: Self.placedKey) == nil
+            ? nil
+            : Set((defaults.stringArray(forKey: Self.placedKey) ?? []).compactMap(UUID.init(uuidString:)))
+    }
+
+    /// Marks exactly the current accounts placed (accounts that are gone drop out).
+    private func storePlaced(_ ids: Set<UUID>) {
+        defaults.set(ids.map(\.uuidString).sorted(), forKey: Self.placedKey)
     }
 
     // MARK: - Vault keys the app has written

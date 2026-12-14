@@ -25,7 +25,7 @@ struct SidebarView: View {
             }
             if !viewModel.accountStates.isEmpty {
                 Section("Accounts") {
-                    ForEach(viewModel.accountStates) { state in
+                    ForEach(viewModel.accountStatesMembersFirst) { state in
                         accountRow(state).tag(SidebarItem.account(state.id))
                     }
                 }
@@ -90,6 +90,7 @@ struct SidebarView: View {
         HStack(spacing: 8) {
             AccountAvatar(account: state.account, size: 20)
             Text(state.account.name)
+                .foregroundStyle(viewModel.isInNoProfile(state.id) ? .secondary : .primary)
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer(minLength: 4)

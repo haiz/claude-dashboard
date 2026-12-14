@@ -31,8 +31,9 @@ struct AccountCard: View {
     var onToggleExcluded: (() -> Void)? = nil
     /// Profile page only: non-nil adds "Remove from profile" to the card menu.
     var onRemoveFromProfile: (() -> Void)? = nil
-    /// Why "Remove from profile" is disabled; nil enables it.
-    var removeBlock: String? = nil
+    /// General dashboard: the account belongs to no profile. Its name is dimmed and a small
+    /// "In no profile" caption follows it.
+    var isInNoProfile: Bool = false
     /// Non-nil shows the flame: orange for critical, red for high critical.
     var critical: CriticalBadge? = nil
     /// The 5h ring's animal (`DashboardViewModel.burnAnimalSource(for:)`); no default, so a
@@ -52,6 +53,12 @@ struct AccountCard: View {
                         HStack(spacing: 6) {
                             Text(state.account.name)
                                 .font(.title3)
+                                .foregroundStyle(isInNoProfile ? .secondary : .primary)
+                            if isInNoProfile {
+                                Text("In no profile")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
                             ForEach(activeProfileNames, id: \.self) { name in
                                 Text(name)
                                     .font(.caption2.weight(.semibold))
@@ -235,11 +242,7 @@ struct AccountCard: View {
             } label: {
                 Label("Remove from profile", systemImage: "minus.circle")
             }
-            .disabled(removeBlock != nil)
-            .help(removeBlock ?? "Take this account out of this profile; its login copy here is deleted")
-            if let removeBlock {
-                Text(removeBlock)
-            }
+            .help("Take this account out of this profile; its login copy here is deleted")
         }
     }
 

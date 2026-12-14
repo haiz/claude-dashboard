@@ -29,13 +29,13 @@ struct ProfileSwitchTarget: Identifiable, Equatable {
 }
 
 /// What the sidebar's Profiles section and the profile pane read: a profile's member cards, the
-/// Auto Switch controls bound to one profile, removal rules and the header warnings.
+/// Auto Switch controls bound to one profile, removal prompt and the header warnings.
 /// Default's controls (`autoSwitchSettings`, `isActiveClaudeCodeAccount`, `switchAvailability`)
 /// are the same objects as its runtime's; every other profile reads its own runtime.
 ///
 ///     vm.accountStates(in: profile.id)                  // member cards, burn-rate order
 ///     vm.setExcludedFromAutoSwitch(id, true, in: profile.id)
-///     vm.removalBlock(for: id, from: profile.id)        // nil, or why Remove is disabled
+///     vm.removalPrompt(for: state, from: profile)       // nil, or the confirmation for the active account
 extension DashboardViewModel {
 
     // MARK: - Members
@@ -58,19 +58,35 @@ extension DashboardViewModel {
         profileStore.profile(profileId)?.accountIds.contains(accountId) ?? false
     }
 
-    /// Why Remove from profile is disabled; nil when it can run. As of the last refresh (safe in a
-    /// view body); `ProfileCoordinator.removeAccount` checks again. The profile's active account
-    /// stays until the profile is switched away. Default keeps an account that is in no other
-    /// profile: a reconcile would put it straight back.
-    func removalBlock(for accountId: UUID, from profileId: UUID) -> String? {
-        if profileCoordinator.isActive(accountId, in: profileId) {
-            return "Switch this profile to another account first"
-        }
-        if profileId == Profile.defaultId,
-           !profileStore.profiles(containing: accountId).contains(where: { $0.id != profileId }) {
-            return "Add this account to another profile first; accounts in no profile stay in Default"
-        }
-        return nil
+    /// The account belongs to no profile (the user removed it from each). Still refreshed and
+    /// listed in Settings, never an Auto Switch candidate.
+    func isInNoProfile(_ accountId: UUID) -> Bool {
+        profileStore.profiles(containing: accountId).isEmpty
+    }
+
+    /// `accountStates` with the accounts in no profile moved last; burn-rate order is kept
+    /// inside each group. The sidebar's Accounts list and the general dashboard grid use it.
+    var accountStatesMembersFirst: [AccountUsageState] {
+        let placed = accountStates.filter { !isInNoProfile($0.id) }
+        return placed + accountStates.filter { isInNoProfile($0.id) }
+    }
+
+    /// What the profile page asks before removing an account.
+    struct RemovalPrompt: Equatable {
+        let title: String
+        let message: String
+    }
+
+    /// Removal is never refused; the profile's active account only needs a confirmation (Claude
+    /// Code there stays signed in to it). Nil: remove at once. As of the last refresh.
+    ///
+    ///     vm.removalPrompt(for: state, from: profile)?.title   // "Remove a@x.com from Work?"
+    func removalPrompt(for state: AccountUsageState, from profile: Profile) -> RemovalPrompt? {
+        guard isActive(state, in: profile.id) else { return nil }
+        return RemovalPrompt(
+            title: "Remove \(state.account.email ?? state.account.name) from \(profile.name)?",
+            message: "Claude Code in this folder stays signed in to this account. "
+                + "The profile page will warn until you switch it to a member.")
     }
 
     /// Drops a `.profile` selection whose profile was deleted.

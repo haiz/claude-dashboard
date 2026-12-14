@@ -1,11 +1,6 @@
 import Combine
 import Foundation
 
-enum ProfileCoordinatorError: Error, Equatable {
-    /// The account is the one the profile's Claude Code uses now: switch the profile away first.
-    case accountIsActive
-}
-
 /// What a profile's switcher needs from the coordinator. Both closures may run off the main actor.
 struct ProfileSwitcherHooks {
     /// Pass to `ProfileCredentialVault(onSave:)`: records the key for later cleanup.
@@ -262,11 +257,10 @@ final class ProfileCoordinator: ObservableObject {
         for profile in profileStore.profiles { deleteCopy(of: accountId, in: profile.id) }
     }
 
-    /// Takes the account out of one profile and deletes only that profile's vault copy.
-    /// Throws `.accountIsActive` when the profile's Claude Code uses it now.
-    func removeAccount(_ accountId: UUID, from profileId: UUID) throws {
-        runtimes[profileId]?.refreshActiveEmail()
-        guard !isActive(accountId, in: profileId) else { throw ProfileCoordinatorError.accountIsActive }
+    /// Takes the account out of one profile and deletes only that profile's vault copy. Always
+    /// allowed: Default and the profile's active account included (the account may then belong to
+    /// no profile; Claude Code there stays signed in and the profile page warns).
+    func removeAccount(_ accountId: UUID, from profileId: UUID) {
         deleteCopy(of: accountId, in: profileId)
         profileStore.removeAccount(accountId, from: profileId)
         runtimes[profileId]?.autoSwitch.settings.reload()

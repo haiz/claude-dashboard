@@ -118,7 +118,13 @@ No external dependencies — pure native Swift (SwiftUI, AppKit, Combine, Securi
   (`CLAUDE_CONFIG_DIR`) with its accounts and its own Auto Switch. **Default** (`configDir` nil,
   `~/.claude`, id `Profile.defaultId`) always exists and cannot be deleted. `ProfileStore` persists
   the profiles, the selected one, vault keys written and declined folders (migrates from the
-  global Auto Switch keys on first launch, reconciles accounts on every launch).
+  global Auto Switch keys on first launch, reconciles accounts on every launch). An account may
+  belong to **no** profile: only a never-seen account (not in the `claude-dashboard.placedAccountIds`
+  set that reconcile keeps) joins Default; one the user removed from every profile stays in none.
+  Remove from profile is always possible (the active account asks for confirmation first; only that
+  profile's vault copy is deleted). An account in no profile is still refreshed and listed in Settings
+  > Accounts, never an Auto Switch candidate, and shows dimmed and sorted last in the sidebar and on the
+  general dashboard (`DashboardViewModel.accountStatesMembersFirst`, caption "In no profile" on the card).
   `ProfileCoordinator` builds one `ProfileRuntime` per profile (its switcher, `AutoSwitchController`
   and last refresh result) and evaluates them sequentially, Default first; evaluations are serial and a
   profile whose switch is running (`ProfileRuntime.isSwitching`) is skipped. Reconcile never runs its
