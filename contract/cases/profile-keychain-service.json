@@ -1,0 +1,65 @@
+{
+  "home": "/Users/test",
+  "service": [
+    {
+      "configDir": null,
+      "expected": "Claude Code-credentials"
+    },
+    {
+      "configDir": "/Users/test/.claude-pipeline",
+      "expected": "Claude Code-credentials-d8f93b8d"
+    },
+    {
+      "configDir": "/Users/test/.claude-pipeline/",
+      "expected": "Claude Code-credentials-63d29fe8"
+    },
+    {
+      "configDir": "/Users/test/.claude",
+      "expected": "Claude Code-credentials-462977e4"
+    },
+    {
+      "configDir": "/Users/test/My Work",
+      "expected": "Claude Code-credentials-9abc0bb7"
+    }
+  ],
+  "canonical": [
+    {
+      "raw": "~/.claude-pipeline/",
+      "expected": "/Users/test/.claude-pipeline"
+    },
+    {
+      "raw": "/Users/test/.claude-pipeline//",
+      "expected": "/Users/test/.claude-pipeline"
+    },
+    {
+      "raw": "  ~/x  ",
+      "expected": "/Users/test/x"
+    },
+    {
+      "raw": "",
+      "expected": null
+    },
+    {
+      "raw": "relative/dir",
+      "expected": null
+    }
+  ],
+  "slug": [
+    {
+      "name": "Pipeline",
+      "expected": "pipeline"
+    },
+    {
+      "name": "My Work 2",
+      "expected": "my-work-2"
+    },
+    {
+      "name": "Café/Ops!",
+      "expected": "caf-ops"
+    },
+    {
+      "name": "  ",
+      "expected": ""
+    }
+  ]
+}

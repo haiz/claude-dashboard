@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		0042A784D3ADC4B3264A4E34 /* ChartPlotClip.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEA90763730034B7B2E3C5D7 /* ChartPlotClip.swift */; };
 		02CF4A615FE527647C38BDEE /* AutoSwitchPlanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = A460EE7CEDF2261DFEAA6C1A /* AutoSwitchPlanner.swift */; };
+		042610FDF14440F3FC21FDFA /* ConfigDirectoryContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 803D99148CE1B79DF403BE3D /* ConfigDirectoryContractTests.swift */; };
 		044DCADF94269F1DCF1FCC98 /* UsagePage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78BE0883784E7E694A26FCB5 /* UsagePage.swift */; };
 		04AD291FD33FFB834B40D945 /* InteractiveChartContainer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86AC4B09025CCFBC088F61A5 /* InteractiveChartContainer.swift */; };
 		0581B7FBD47A7FCB6F79F7CC /* AddKeyCommandTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 192B6A7B21DD123434442F5B /* AddKeyCommandTests.swift */; };
@@ -196,6 +197,7 @@
 		BAAE906146838597BF21E53E /* BurnRateTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = D13B511083DF4FE0C75FA0DD /* BurnRateTracker.swift */; };
 		BB0F46A73BAA2C671C8C0BEF /* BrowserProfileOpener.swift in Sources */ = {isa = PBXBuildFile; fileRef = C911BB5AEDC2B98A391641AB /* BrowserProfileOpener.swift */; };
 		BB846D46C30AC543BA5BC1BD /* SessionCandidate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53FC5C2A26C631D62371B57C /* SessionCandidate.swift */; };
+		BB91814674C65F0F047008E2 /* ConfigDirectory.swift in Sources */ = {isa = PBXBuildFile; fileRef = F064345B1422A62CC0D48906 /* ConfigDirectory.swift */; };
 		BCF9465CD27C5B80FF29FE9A /* AccountCodableTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CBC96C2BB8D763106FBEA74A /* AccountCodableTests.swift */; };
 		BD44D9A3F83F77BA7B53B5FD /* LoopbackServerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7DEB7565340FB4A64E200F4 /* LoopbackServerTests.swift */; };
 		BE0B91642615126F59A02F3F /* AccountIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4178DC5D69C19ECD002EF8A9 /* AccountIdentity.swift */; };
@@ -408,6 +410,7 @@
 		7FBB192F3C7ECCB6494F247F /* UsageRatioControllerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageRatioControllerTests.swift; sourceTree = "<group>"; };
 		8004A1F7B3F59AC4C7ECE6D6 /* HelperAccountStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelperAccountStoreTests.swift; sourceTree = "<group>"; };
 		8007AA99F483598797EBFAE0 /* ClaudeDashboardApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeDashboardApp.swift; sourceTree = "<group>"; };
+		803D99148CE1B79DF403BE3D /* ConfigDirectoryContractTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigDirectoryContractTests.swift; sourceTree = "<group>"; };
 		82BD8EADA1A53C63A8745853 /* MainWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainWindow.swift; sourceTree = "<group>"; };
 		839A2FFF474675F3980B7B6F /* UsageRatioChartTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageRatioChartTests.swift; sourceTree = "<group>"; };
 		8454A54E81908E1F697644E4 /* UsageLogModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageLogModels.swift; sourceTree = "<group>"; };
@@ -501,6 +504,7 @@
 		EB898235004A852EE1A7CDA7 /* ClaudeDesktopVaultTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeDesktopVaultTests.swift; sourceTree = "<group>"; };
 		EBD514ABE055A23551792E65 /* ClaudeDesktopSafeStorageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeDesktopSafeStorageTests.swift; sourceTree = "<group>"; };
 		EC57209CDF950797EE227167 /* PingMigrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PingMigrationTests.swift; sourceTree = "<group>"; };
+		F064345B1422A62CC0D48906 /* ConfigDirectory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigDirectory.swift; sourceTree = "<group>"; };
 		F0E296F7F3DAECAD782BF8A0 /* AutoSwitchDesktopTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoSwitchDesktopTests.swift; sourceTree = "<group>"; };
 		F18125C2FC57514FC75F0308 /* AutoSwitchLogModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoSwitchLogModels.swift; sourceTree = "<group>"; };
 		F6F81212F82265B50442FF18 /* UsageWindowPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageWindowPicker.swift; sourceTree = "<group>"; };
@@ -645,6 +649,7 @@
 				F6D0B8F31AE95BFBEF0BCB5D /* ClaudeCodeSwitch */,
 				2F20B0530DFDB04BA51763E2 /* Critical */,
 				FD40D3961777D7506C5CEFA0 /* Ping */,
+				B068CE9C5D8C1F28E9F6E4EB /* Profiles */,
 				09B6A04220B10A8B2279E533 /* TestSupport */,
 			);
 			path = ClaudeDashboardTests;
@@ -701,6 +706,14 @@
 			path = Critical;
 			sourceTree = "<group>";
 		};
+		37D9560949032824100104EE /* Profiles */ = {
+			isa = PBXGroup;
+			children = (
+				F064345B1422A62CC0D48906 /* ConfigDirectory.swift */,
+			);
+			path = Profiles;
+			sourceTree = "<group>";
+		};
 		5FA635657F2C1FE8D6BBFB90 /* Services */ = {
 			isa = PBXGroup;
 			children = (
@@ -718,6 +731,7 @@
 				A5F245E6DAC326E77614348A /* Critical */,
 				FEEC460344CA4C9CA79E7658 /* LaunchAtLogin */,
 				2B61B6F3B9745C407CC017FA /* Ping */,
+				37D9560949032824100104EE /* Profiles */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -840,6 +854,14 @@
 				70EAF5AB034336E472A2FD00 /* Views */,
 			);
 			path = ClaudeDashboard;
+			sourceTree = "<group>";
+		};
+		B068CE9C5D8C1F28E9F6E4EB /* Profiles */ = {
+			isa = PBXGroup;
+			children = (
+				803D99148CE1B79DF403BE3D /* ConfigDirectoryContractTests.swift */,
+			);
+			path = Profiles;
 			sourceTree = "<group>";
 		};
 		B117A7CF77C920D1DAFAD334 /* Helper */ = {
@@ -968,7 +990,7 @@
 			path = LaunchAtLogin;
 			sourceTree = "<group>";
 		};
-		"TEMP_1C913732-25C0-42E2-BCC9-C91D05B88CD3" /* Resources */ = {
+		"TEMP_487F6C6A-C378-4325-BFE7-2ADE56F76573" /* Resources */ = {
 			isa = PBXGroup;
 			children = (
 			);
@@ -1151,6 +1173,7 @@
 				C77EE5CA1026BD66F3B8F511 /* ClaudeDesktopSafeStorageTests.swift in Sources */,
 				A9862BFB975A44304B4B7374 /* ClaudeDesktopSwitcherTests.swift in Sources */,
 				2787BE64FA225F5B807759A3 /* ClaudeDesktopVaultTests.swift in Sources */,
+				042610FDF14440F3FC21FDFA /* ConfigDirectoryContractTests.swift in Sources */,
 				F27FC866A1F7BAFB51308009 /* ContractFixtures.swift in Sources */,
 				C3A6D666E94B04DEC5C365CD /* CriticalPlannerTests.swift in Sources */,
 				E5305F7BB5F35DD4A630FBF5 /* CriticalSettingsTests.swift in Sources */,
@@ -1328,6 +1351,7 @@
 				AA72E48E60E8F05C7CB6AF8B /* ClaudeDesktopSafeStorage.swift in Sources */,
 				9BBE74481A377B1DB3D0EF35 /* ClaudeDesktopSwitcher.swift in Sources */,
 				9E0803227E668084B9FBD768 /* ClaudeDesktopVault.swift in Sources */,
+				BB91814674C65F0F047008E2 /* ConfigDirectory.swift in Sources */,
 				704A15B7C670F724A96F5CB4 /* CredentialVault.swift in Sources */,
 				5071ACC9A47A396EFC3668F9 /* CriticalPlanner.swift in Sources */,
 				9BAD90735B7C464237426A22 /* CriticalSettings.swift in Sources */,

@@ -1,0 +1,113 @@
+# Claude Code profiles
+
+Platform-neutral rules for Claude Code **profiles**: one Claude Code config directory
+(`CLAUDE_CONFIG_DIR`) plus the accounts the dashboard may put in it. Implemented on macOS
+(`apps/macos/ClaudeDashboard/Services/Profiles/`); written here so a later Windows port reads
+the same rules. Fixture: `cases/profile-keychain-service.json`
+(`service`, `canonical`, `slug` arrays, with a shared `home`).
+
+## Model
+
+```
+Profile {
+  id: UUID                 // Default uses the fixed id 00000000-0000-0000-0000-00000000DEF0
+  name: String             // user-editable at any time
+  configDir: String?       // nil = Default (~/.claude, CLAUDE_CONFIG_DIR unset); else canonical absolute path
+  accountIds: [UUID]       // ordered as the user added them
+  autoSwitch: ProfileAutoSwitchSettings
+}
+selectedProfileId: UUID    // independent of Default; its active account drives the menu bar label
+```
+
+- A **Default** profile always exists. It cannot be deleted; it can be renamed.
+- One account may belong to several profiles. Adding or removing an account changes only that profile.
+- The `Account` schema (`account-schema.md`) does not change. `chromeProfilePath` and
+  `chromeProfileName` keep their JSON names.
+
+## Canonical path
+
+`configDir` is stored canonical:
+
+1. Trim surrounding whitespace.
+2. A leading `~` (alone, or `~/...`) is replaced by the home directory.
+3. Remove trailing `/` (all of them).
+4. Symlinks and `..` are **not** resolved: Claude Code hashes the literal string, so `/x/` and
+   `/x` are **different** Keychain entries.
+5. Empty, or relative and not under `~`: invalid (no canonical form).
+
+Two profiles cannot share a canonical path. A non-default profile cannot be `~/.claude` (that is
+Default). A new profile whose folder does not exist: the app creates it on save. A folder that
+disappears later: the profile shows "Folder not found"; Switch and Auto Switch are off for it.
+
+## Claude Code locations
+
+| | Default (`configDir` nil) | Other profile |
+|---|---|---|
+| Keychain service | `Claude Code-credentials` | `Claude Code-credentials-<h>` |
+| `.claude.json` | `~/.claude.json` | `<configDir>/.claude.json` |
+| Transcripts | `~/.claude/projects/` | `<configDir>/projects/` |
+
+`<h>` is the first 8 lowercase hex characters of SHA-256 over the UTF-8 bytes of the literal
+`configDir` string (callers pass the canonical path). Verified 2026-12-14 against six real
+directories.
+
+## Folder suggestion and launch line
+
+- Suggested folder for a profile name: `<home>/.claude-<slug>`.
+- **Slug:** lowercase; runs of whitespace and `/` are separators (`-`); every other character
+  outside `[a-z0-9-]` is dropped (non-ASCII letters included); repeated `-` collapse; leading and
+  trailing `-` are trimmed. `"My Work 2"` -> `my-work-2`, `"Café/Ops!"` -> `caf-ops`, blank -> empty.
+- **Launch line:** `CLAUDE_CONFIG_DIR=<path> claude`, plain `claude` for Default. A path with a
+  character outside `[A-Za-z0-9_/.,:@%+=-]` is single-quoted (an embedded `'` becomes `'\''`).
+
+## Login model
+
+One login per (profile, account). Each profile holds its **own** grant for each of its accounts, so
+no refresh-token chain is ever copied across profiles (a refresh rotates the token; the second copy
+gets `invalid_grant` and Claude Code clears the login).
+
+- **Vault key** (`ClaudeDashboard.cc-vault`, the Keychain `account` attribute): Default is the bare
+  `accountId` UUID (today's key, so no Keychain migration and older builds keep working); every
+  other profile is `<profileId>:<accountId>`.
+- Capture (each refresh) runs per profile, reads that profile's slot and `.claude.json`, saves into
+  that profile's vault copy, only for accounts that belong to the profile. The mismatch check
+  compares against the same profile's vault.
+- **Copied-chain guard:** an imported or captured refresh token that equals the same account's vault
+  copy in another profile means the login was copied between folders: refuse the import, do not save
+  the capture, and tell the user to sign in again in that folder.
+- A Switch to an account with no usable vault copy for that profile runs the browser authorization
+  flow and stores the new grant under that profile's key.
+- Copying credentials between directories by hand stays unsafe; the app never does it.
+- Deleting a profile removes its vault copies only; never its folder, Keychain entry or `.claude.json`.
+
+## Migration
+
+Trigger: the `profiles` key is absent. Automatic on the first launch of the new build, idempotent
+(a failure before `profiles` is written reruns next launch):
+
+1. Create Default: `configDir` nil, every existing account in `accountIds` (store order).
+2. Copy the global Auto Switch keys (`autoSwitchEnabled`, thresholds, `autoSwitchShowWidgetToggle`,
+   `autoSwitchPriorityAccountId` / `Baseline`, `autoSwitchExcludedAccountIds`) into Default's settings.
+   The old keys stay in place for rollback, and Default's settings are written back to them on every
+   change so an older build runs with current values.
+3. `selectedProfileId` = Default.
+4. Vault: nothing to do (Default keeps bare UUID keys).
+5. Switch Log: columns added on open; old rows read as Default.
+
+**Reconcile** on every launch and account-store change: drop account ids that no longer exist from
+every profile; delete vault items (bare and `<profileId>:<accountId>` keys) whose account no longer
+exists; an account in no profile joins Default.
+
+## Shared accounts across profiles (Auto Switch)
+
+- The snapshot carries `busyElsewhere`: accounts that are the active account of **another** profile
+  that is **in use**. In use = a `*.jsonl` under that profile's `projects/` folder was modified in the
+  last 30 minutes; a profile with a missing folder is never in use; Auto Switch on or off does not matter.
+- High critical and critical targets ignore `busyElsewhere`. Home (priority reset) ignores it too.
+- Threshold tiers: candidates not in `busyElsewhere` come first; a busy candidate is used only when
+  no other candidate exists in any threshold tier.
+- Candidates of a profile are only its own accounts.
+- Each evaluation runs every profile's controller sequentially (Default first, then creation order)
+  on the latest usage, each seeing `busyElsewhere` updated by the decisions before it, so two
+  profiles never pick the same non-critical account in one evaluation.
+- Claude Desktop switching applies to Default only.
