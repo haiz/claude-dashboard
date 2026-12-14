@@ -170,6 +170,9 @@ final class ProfileCoordinator: ObservableObject {
         // A manual switch since the last refresh moved a login: read every `.claude.json` again.
         for runtime in runtimes.values { await runtime.reloadActiveEmail() }
         let profiles = profileStore.profiles
+        // An untrusted list (see `isTrusted`) is a missing view of the accounts, not a deletion
+        // of them: evaluate as usual, but never prune home ticks or excluded ids against it.
+        let pruneStale = isTrusted(accountStore.accounts.map(\.id))
         var busy: [UUID: UUID] = [:]   // profile id -> the account it runs, while in use
         // Alone, Default has no other profile to avoid: skip the transcript scans.
         for profile in profiles where profiles.count > 1 {
@@ -181,6 +184,7 @@ final class ProfileCoordinator: ObservableObject {
             guard let runtime = runtimes[profile.id], !runtime.folderMissing, !runtime.isSwitching else { continue }
             let elsewhere = Set(busy.filter { $0.key != profile.id }.values)
             if let target = await runtime.autoSwitch.evaluate(accounts(profile), busyElsewhere: elsewhere,
+                                                              pruneStale: pruneStale,
                                                               perform: { try await perform(profile.id, $0) }) {
                 busy[profile.id] = target
             }
@@ -291,15 +295,22 @@ final class ProfileCoordinator: ObservableObject {
         for runtime in runtimes.values { runtime.autoSwitch.settings.reload() }
     }
 
+    /// Whether `accountIds` can be treated as every account that exists: false when the account
+    /// store was quarantined this launch, or the list is empty while some profile still names
+    /// accounts. Every destructive step on profile data (reconcile, auto switch's prune of home
+    /// and excluded) is gated on this one rule.
+    func isTrusted(_ accountIds: [UUID]) -> Bool {
+        !accountStore.loadWasQuarantined
+            && !(accountIds.isEmpty && profileStore.profiles.contains { !$0.accountIds.isEmpty })
+    }
+
     /// The only way into `ProfileStore.reconcile`. An untrusted list (the account store was
     /// quarantined this launch, or it is empty while profiles still name accounts: a newer
     /// schema this build cannot read, say) only places new accounts in Default; it never drops
     /// members, prunes settings or deletes vault copies. After an unreadable profile list was
     /// backed up this launch, only Default's (bare-UUID) keys are deleted.
     private func reconcile(_ accountIds: [UUID]) {
-        let untrusted = accountStore.loadWasQuarantined
-            || (accountIds.isEmpty && profileStore.profiles.contains { !$0.accountIds.isEmpty })
-        guard !untrusted else {
+        guard isTrusted(accountIds) else {
             profileStore.placeUnplaced(existingAccountIds: accountIds)
             return
         }

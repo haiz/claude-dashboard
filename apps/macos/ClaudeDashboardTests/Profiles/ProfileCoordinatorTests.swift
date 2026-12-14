@@ -369,6 +369,48 @@ final class ProfileCoordinatorTests: XCTestCase {
         assertNothingDropped()
     }
 
+    /// Auto switch's evaluation prunes a profile's home tick and excluded ids against the accounts
+    /// it is given. Over an unreadable account blob the view model gives it none, so it must not
+    /// prune, and Default must not write the empty values back over the legacy keys.
+    func testQuarantinedStoreEvaluateAllKeepsHomeAndExclude() async throws {
+        try seedMemberships()
+        profileStore.updateAutoSwitch(p.id) { $0.priorityAccountId = b.id }
+        try FileManager.default.createDirectory(at: home.appendingPathComponent(".claude"), withIntermediateDirectories: true)
+        relaunchOverUnreadableAccounts()
+        XCTAssertTrue(accountStore.loadWasQuarantined)
+        let coordinator = makeCoordinator()
+        await coordinator.refreshSwitchState()
+
+        await coordinator.evaluateAll(accounts: { _ in [] }, perform: { _, _ in })
+
+        assertNothingDropped()
+        XCTAssertEqual(profileStore.profile(p.id)?.autoSwitch.priorityAccountId, b.id, "P keeps its home tick")
+    }
+
+    /// A trusted list still prunes: a stale home tick and excluded id (their account is gone)
+    /// are dropped by the evaluation, the other profile's settings are untouched.
+    func testTrustedListEvaluateAllPrunesGoneAccounts() async throws {
+        try seedMemberships()
+        try FileManager.default.createDirectory(at: home.appendingPathComponent(".claude"), withIntermediateDirectories: true)
+        let coordinator = makeCoordinator()
+        let gone = UUID()
+        profileStore.updateAutoSwitch(Profile.defaultId) {
+            $0.excluded = [b.id, gone]
+            $0.priorityAccountId = gone
+        }
+        coordinator.runtimes[Profile.defaultId]?.autoSwitch.settings.reload()
+        let list = { (profile: Profile) -> [AutoSwitchAccount] in
+            [AutoSwitchAccount(id: self.b.id, displayName: "b", usage: nil, availability: .ready, isUsable: true,
+                               isActive: false)]
+        }
+
+        await coordinator.evaluateAll(accounts: list, perform: { _, _ in })
+
+        XCTAssertEqual(profileStore.profile(Profile.defaultId)?.autoSwitch.excluded, [b.id])
+        XCTAssertNil(profileStore.profile(Profile.defaultId)?.autoSwitch.priorityAccountId)
+        XCTAssertEqual(profileStore.profile(p.id)?.autoSwitch.excluded, [b.id])
+    }
+
     /// A store of records this build cannot read (a newer schema, say): an empty list that was
     /// not quarantined. Profiles still reference accounts, so nothing is dropped.
     func testEmptyAccountListKeepsMembershipsAndVault() async throws {

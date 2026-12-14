@@ -116,6 +116,8 @@ over the legacy keys, and deletes vault copies), so it never runs on an untruste
   cannot read).
 
 Then only the safe half runs: an account in no profile joins Default; nothing is dropped or deleted.
+The same rule (`ProfileCoordinator.isTrusted`) gates auto switch's own prune: while the list is untrusted,
+an evaluation never drops a home tick or excluded id for a missing account (the other rules run as usual).
 After an unreadable `profiles` blob was backed up and the list started over (Default only), that
 launch deletes only Default's (bare-UUID) vault keys; the other profiles' copies stay, so restoring
 the backup restores their logins.

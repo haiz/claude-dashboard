@@ -99,13 +99,16 @@ final class AutoSwitchController: ObservableObject {
     }
 
     /// Returns the account switched to, or nil. `busyElsewhere`: the accounts other profiles
-    /// in use run now (`AutoSwitchSnapshot.busyElsewhere`).
+    /// in use run now (`AutoSwitchSnapshot.busyElsewhere`). `pruneStale` false (the account
+    /// list is untrusted, `ProfileCoordinator.isTrusted`) keeps a home tick and excluded ids
+    /// whose account is missing from `accounts`; the home baseline still updates.
     @discardableResult
     func evaluate(_ accounts: [AutoSwitchAccount],
                   busyElsewhere: Set<UUID> = [],
+                  pruneStale: Bool = true,
                   perform: (UUID) async throws -> Void) async -> UUID? {
-        updatePriority(accounts)
-        settings.pruneExcluded(keeping: Set(accounts.map(\.id)))
+        updatePriority(accounts, dropMissing: pruneStale)
+        if pruneStale { settings.pruneExcluded(keeping: Set(accounts.map(\.id))) }
         guard settings.isEnabled else { return nil }
 
         let t = now()
@@ -205,10 +208,10 @@ final class AutoSwitchController: ObservableObject {
 
     /// Drops a tick on a removed account. While the ticked account is active, moves its
     /// baseline to the window Claude Code uses, so leaving it waits for that window's reset.
-    private func updatePriority(_ accounts: [AutoSwitchAccount]) {
+    private func updatePriority(_ accounts: [AutoSwitchAccount], dropMissing: Bool) {
         guard let priority = settings.priority else { return }
         guard let home = accounts.first(where: { $0.id == priority.accountId }) else {
-            settings.setPriority(nil)
+            if dropMissing { settings.setPriority(nil) }
             return
         }
         guard home.isActive, home.isFresh, let usage = home.usage else { return }
