@@ -51,9 +51,11 @@ struct PingLogView: View {
             .disabled(viewModel.entries.isEmpty && viewModel.accountFilter == nil)
             .help("Delete every ping log entry")
         }
-        .confirmationDialog("Clear the ping log?", isPresented: $confirmingClear, titleVisibility: .visible) {
+        .confirmationDialog(viewModel.clearTitle, isPresented: $confirmingClear, titleVisibility: .visible) {
             Button("Clear All", role: .destructive) { Task { await viewModel.clear() } }
             Button("Cancel", role: .cancel) {}
+        } message: {
+            if let message = viewModel.clearMessage { Text(message) }
         }
     }
 

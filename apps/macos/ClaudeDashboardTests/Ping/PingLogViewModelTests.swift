@@ -64,6 +64,18 @@ final class PingLogViewModelTests: XCTestCase {
         XCTAssertTrue(reloaded.isEmpty)
     }
 
+    /// Clear All always empties the whole log: under an account filter the prompt says so.
+    func testClearPromptSaysEveryAccountUnderAFilter() async {
+        let vm = PingLogViewModel(store: store, accountStore: accountStore)
+        XCTAssertEqual(vm.clearTitle, "Clear the ping log?")
+        XCTAssertNil(vm.clearMessage)
+
+        vm.accountFilter = UUID()
+
+        XCTAssertEqual(vm.clearTitle, "Clear every account's pings?")
+        XCTAssertEqual(vm.clearMessage, "Clear All deletes the pings of every account, not only the one shown.")
+    }
+
     func testClearCallsOnClear() async {
         var called = false
         let vm = PingLogViewModel(store: store, accountStore: accountStore, onClear: { called = true })

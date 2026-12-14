@@ -40,6 +40,16 @@ final class PingLogViewModel: ObservableObject {
         onClear()
     }
 
+    /// The Clear All prompt. Clear All empties the whole log; under an account filter the
+    /// prompt says so.
+    var clearTitle: String {
+        accountFilter == nil ? "Clear the ping log?" : "Clear every account's pings?"
+    }
+
+    var clearMessage: String? {
+        accountFilter == nil ? nil : "Clear All deletes the pings of every account, not only the one shown."
+    }
+
     /// The accounts the filter offers.
     var accounts: [Account] { accountStore.accounts }
 
