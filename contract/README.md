@@ -808,9 +808,10 @@ macOS planner snapshot). Auto Switch treats it as follows:
 
 - High critical, critical and home (priority reset) targets **ignore** busy: a busy account is
   still switched to by those rules.
-- Threshold tiers (1 to 3, unchanged) first run over the candidates that are **not** busy. Only
-  when that yields no candidate in any tier are the busy candidates considered, with the same
-  tier rules. So a non-busy tier 3 candidate beats a busy tier 1 candidate.
+- Threshold tiers (1 to 3, definitions unchanged) are tried healthiest first, and within each tier
+  the candidates that are **not** busy come before the busy ones: idle tier 1, busy tier 1, idle
+  tier 2, busy tier 2, idle tier 3, busy tier 3. A healthier account always wins, so a busy tier 1
+  candidate beats an idle tier 3 one; at equal tier an idle account wins.
 
 Case file: `cases/auto-switch-shared.json`, driven by
 `AutoSwitchSharedContractTests` (macOS). Each case has `accounts` (`id`, `five`, `seven`

@@ -201,7 +201,7 @@ struct HelpView: View {
             HelpRow("**Menu bar**: shows the selected profile's account. Change the profile in the popover.") {
                 HelpSymbol(name: "menubar.rectangle", color: .gray)
             }
-            HelpRow("**Auto Switch**: set per profile, on each profile's page. It prefers accounts that are not busy in another profile; critical accounts may be shared.") {
+            HelpRow("**Auto Switch**: set per profile, on each profile's page. Within the same health tier it prefers accounts that are not busy in another profile; critical accounts may be shared.") {
                 HelpSymbol(name: "arrow.triangle.swap", color: .teal)
             }
             HelpCallout(.warning, "Never copy credentials between folders by hand. Two copies of one login sign each other out.")

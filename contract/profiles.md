@@ -135,8 +135,9 @@ reconcile. A pasted key that repairs a stored account changes no profile.
   that is **in use**. In use = a `*.jsonl` under that profile's `projects/` folder was modified in the
   last 30 minutes; a profile with a missing folder is never in use; Auto Switch on or off does not matter.
 - High critical and critical targets ignore `busyElsewhere`. Home (priority reset) ignores it too.
-- Threshold tiers: candidates not in `busyElsewhere` come first; a busy candidate is used only when
-  no other candidate exists in any threshold tier.
+- Threshold tiers: tried healthiest first (1 to 3); within each tier, candidates not in
+  `busyElsewhere` come before busy ones (idle tier 1, busy tier 1, idle tier 2, busy tier 2, idle
+  tier 3, busy tier 3). A healthier account always wins; at equal tier an idle account wins.
 - Candidates of a profile are only its own accounts.
 - Each evaluation runs every profile's controller sequentially (Default first, then creation order)
   on the latest usage, each seeing `busyElsewhere` updated by the decisions before it, so two

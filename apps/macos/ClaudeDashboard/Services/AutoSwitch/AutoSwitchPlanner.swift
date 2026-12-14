@@ -92,8 +92,9 @@ enum AutoSwitchDecision: Equatable {
 
 /// Which account Claude Code should move to, if any. Pure: the spec's rules
 /// (`docs/superpowers/specs/2026-10-13-auto-switch-design.md`) and nothing else.
-/// Priority order: high critical, home, critical, then the threshold tiers (idle candidates
-/// before ones busy in another profile; the first three rules ignore `busyElsewhere`). A hold on the
+/// Priority order: high critical, home, critical, then the threshold tiers (per tier, idle candidates
+/// before ones busy in another profile, so a healthier tier always wins; the first three rules ignore
+/// `busyElsewhere`). A hold on the
 /// active account turns off the two critical rules until it ends. The thresholds wait out
 /// the last minutes of the home or most critical account's 5h window (`waitsForReset`).
 ///
@@ -269,35 +270,44 @@ enum AutoSwitchPlanner {
         guard isTriggered(activeUsage, thresholds: limits) else { return .stay(.belowThreshold) }
         if waitsForReset(active, limits: limits, targets: targets, s) { return .stay(.nearReset) }
 
-        // Accounts busy in another profile come last: used only when no other candidate
-        // exists in any tier.
-        let idle = candidates.filter { !s.busyElsewhere.contains($0.id) }
-        if let (id, tier) = thresholdTarget(idle, now: s.now, pickIndex: pickIndex)
-            ?? thresholdTarget(candidates, now: s.now, pickIndex: pickIndex) {
+        if let (id, tier) = thresholdTarget(candidates, busy: s.busyElsewhere, now: s.now, pickIndex: pickIndex) {
             return .switchTo(id, .threshold(tier: tier))
         }
         return .stay(.noCandidate)
     }
 
-    /// The threshold tiers over `candidates`: 1 = 5h < 91 and 7d < 99 (random within
-    /// `groupRatio` of the top score), 2 = 7d < 99 with the lowest 5h, 3 = the lowest 7d.
-    private static func thresholdTarget(_ candidates: [AutoSwitchAccount], now: Date,
+    /// The threshold tiers, healthiest first: 1 = 5h < 91 and 7d < 99 (random within `groupRatio`
+    /// of the top score), 2 = 7d < 99 with the lowest 5h, 3 = the lowest 7d. Within a tier the
+    /// candidates not in `busy` (active in another profile in use) are tried before the busy ones,
+    /// so a healthier tier always wins and, at equal tier, an idle account wins.
+    private static func thresholdTarget(_ candidates: [AutoSwitchAccount], busy: Set<UUID>, now: Date,
                                         pickIndex: (Int) -> Int) -> (UUID, Int)? {
-        let tier1 = candidates.filter { $0.fiveHour < tierFiveHourLimit && $0.sevenDay < tierSevenDayLimit }
-        if !tier1.isEmpty {
+        let idle = candidates.filter { !busy.contains($0.id) }
+        for tier in 1...3 {
+            if let id = tierTarget(tier, in: idle, now: now, pickIndex: pickIndex)
+                ?? tierTarget(tier, in: candidates, now: now, pickIndex: pickIndex) {
+                return (id, tier)
+            }
+        }
+        return nil
+    }
+
+    /// One tier's pick over `pool`. Tiers 2 and 3 are only reached when no candidate is in a healthier
+    /// tier (the busy fallback pool is every candidate), so they need no upper-tier exclusion.
+    private static func tierTarget(_ tier: Int, in pool: [AutoSwitchAccount], now: Date,
+                                   pickIndex: (Int) -> Int) -> UUID? {
+        switch tier {
+        case 1:
+            let tier1 = pool.filter { $0.fiveHour < tierFiveHourLimit && $0.sevenDay < tierSevenDayLimit }
+            if tier1.isEmpty { return nil }
             let scored = tier1.map { ($0, $0.usage.map { score($0, now: now) } ?? 0) }
             let top = scored.map(\.1).max() ?? 0
             let group = scored.filter { $0.1 >= groupRatio * top }.map(\.0)
-            let index = min(max(pickIndex(group.count), 0), group.count - 1)
-            return (group[index].id, 1)
+            return group[min(max(pickIndex(group.count), 0), group.count - 1)].id
+        case 2:
+            return pool.filter { $0.sevenDay < tierSevenDayLimit }.min(by: { $0.fiveHour < $1.fiveHour })?.id
+        default:
+            return pool.min(by: { ($0.sevenDay, $0.fiveHour) < ($1.sevenDay, $1.fiveHour) })?.id
         }
-        // Tier 1 is empty, so every candidate under 99 on 7d has 5h >= 91.
-        if let pick = candidates.filter({ $0.sevenDay < tierSevenDayLimit }).min(by: { $0.fiveHour < $1.fiveHour }) {
-            return (pick.id, 2)
-        }
-        if let pick = candidates.min(by: { ($0.sevenDay, $0.fiveHour) < ($1.sevenDay, $1.fiveHour) }) {
-            return (pick.id, 3)
-        }
-        return nil
     }
 }

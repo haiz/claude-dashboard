@@ -130,8 +130,8 @@ No external dependencies — pure native Swift (SwiftUI, AppKit, Combine, Securi
   ever shared between profiles (a copied chain is refused by `isCopiedChain`). `ExistingFolderScanner`
   offers `~/.claude-*` folders holding a `.claude.json`; `ProfileActivityProbe` tells whether a
   folder is in use (a `projects/*/*.jsonl` changed in the last 30 minutes), which feeds
-  `busyElsewhere`: a non-critical target is chosen among accounts not active in an in-use
-  profile first. The menu bar and popover follow the selected profile; the general dashboard shows
+  `busyElsewhere`: a non-critical target prefers accounts not active in an in-use
+  profile, within each threshold tier (a healthier tier still wins over idleness). The menu bar and popover follow the selected profile; the general dashboard shows
   every account (with a chip per profile where it is active), a profile page only its members. The
   `chromeProfilePath` / `chromeProfileName` JSON keys of `Account` do not change. Claude Desktop
   switching stays Default only.

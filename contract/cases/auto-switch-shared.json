@@ -41,22 +41,40 @@
     "expected": {"account": "B", "reason": "priority-reset"}
   },
   {
-    "name": "a busy tier 1 candidate loses to a non-busy tier 3 candidate",
+    "name": "a busy tier 1 candidate beats an idle tier 3 candidate",
     "accounts": [
       {"id": "A", "five": 96, "seven": 10, "active": true},
       {"id": "B", "five": 10, "seven": 10, "sevenResetsInDays": 3, "busy": true},
       {"id": "C", "five": 50, "seven": 99.5, "sevenResetsInDays": 3}
     ],
-    "expected": {"account": "C", "reason": "threshold-3"}
+    "expected": {"account": "B", "reason": "threshold-1"}
   },
   {
-    "name": "a busy tier 2 candidate loses to a non-busy tier 3 candidate",
+    "name": "a busy tier 1 candidate beats an idle tier 2 candidate",
+    "accounts": [
+      {"id": "A", "five": 96, "seven": 10, "active": true},
+      {"id": "B", "five": 10, "seven": 10, "sevenResetsInDays": 3, "busy": true},
+      {"id": "C", "five": 93, "seven": 10, "sevenResetsInDays": 3}
+    ],
+    "expected": {"account": "B", "reason": "threshold-1"}
+  },
+  {
+    "name": "a busy tier 2 candidate beats an idle tier 3 candidate",
     "accounts": [
       {"id": "A", "five": 96, "seven": 10, "active": true},
       {"id": "B", "five": 93, "seven": 10, "sevenResetsInDays": 3, "busy": true},
       {"id": "C", "five": 50, "seven": 99.5, "sevenResetsInDays": 3}
     ],
-    "expected": {"account": "C", "reason": "threshold-3"}
+    "expected": {"account": "B", "reason": "threshold-2"}
+  },
+  {
+    "name": "an idle tier 2 candidate beats a busy tier 2 candidate",
+    "accounts": [
+      {"id": "A", "five": 96, "seven": 10, "active": true},
+      {"id": "B", "five": 92, "seven": 10, "sevenResetsInDays": 3, "busy": true},
+      {"id": "C", "five": 95, "seven": 10, "sevenResetsInDays": 3}
+    ],
+    "expected": {"account": "C", "reason": "threshold-2"}
   },
   {
     "name": "an excluded busy account is never used, even as the busy fallback",
