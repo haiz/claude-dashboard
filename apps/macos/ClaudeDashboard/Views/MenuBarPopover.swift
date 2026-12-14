@@ -174,28 +174,34 @@ struct MenuBarPopover: View {
     private var selectedId: UUID { viewModel.profileStore.selectedId }
     private var members: [AccountUsageState] { viewModel.accountStates(in: selectedId) }
 
-    /// Picks the selected profile: the cards below, the menu bar label and the footer toggle follow it.
+    /// One tab per profile; one click selects it: the cards below, the menu bar label and the
+    /// footer toggle follow it. Scrolls sideways when the names do not fit.
     private var profilePicker: some View {
-        HStack(spacing: 8) {
-            Text("Profile")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Picker("Profile", selection: Binding(
-                get: { viewModel.profileStore.selectedId },
-                set: { viewModel.profileStore.select($0) })) {
-                ForEach(viewModel.profileStore.profiles) { profile in
-                    Text(profile.name).tag(profile.id)
+        let tabs = ProfileTab.tabs(for: viewModel.profileStore.profiles, selectedId: selectedId)
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 4) {
+                ForEach(tabs) { tab in
+                    Button { viewModel.profileStore.select(tab.id) } label: {
+                        HStack(spacing: 4) {
+                            if tab.isSelected {
+                                Image(systemName: "star.fill")
+                                    .font(.caption2)
+                                    .foregroundStyle(.yellow)
+                            }
+                            Text(tab.name)
+                                .font(.caption.weight(tab.isSelected ? .bold : .regular))
+                                .lineLimit(1)
+                        }
+                    }
+                    .buttonStyle(HoverableButtonStyle(isSelected: tab.isSelected, horizontalPadding: 8, verticalPadding: 4))
+                    .help(tab.path)
+                    .accessibilityLabel("\(tab.name) profile")
+                    .accessibilityAddTraits(tab.isSelected ? .isSelected : [])
                 }
             }
-            .labelsHidden()
-            .pickerStyle(.menu)
-            .controlSize(.small)
-            .fixedSize()
-            .help("The profile whose accounts, menu bar percentage and auto switch toggle show here")
-            Spacer(minLength: 0)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 6)
     }
 
     /// Why the menu bar shows the red sync mark instead of a percentage.
@@ -261,5 +267,25 @@ struct MenuBarPopover: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(24)
+    }
+}
+
+/// One profile tab in the popover: the profiles in store order, the selected one marked.
+///
+///     ProfileTab.tabs(for: store.profiles, selectedId: store.selectedId)
+///     // [Default (path "~/.claude", selected), Work (path "/Users/me/.claude-work")]
+struct ProfileTab: Identifiable, Equatable {
+    let id: UUID
+    let name: String
+    /// The config folder, shown as the tab's tooltip.
+    let path: String
+    let isSelected: Bool
+
+    static let defaultPath = "~/.claude"
+
+    static func tabs(for profiles: [Profile], selectedId: UUID) -> [ProfileTab] {
+        profiles.map {
+            ProfileTab(id: $0.id, name: $0.name, path: $0.configDir ?? defaultPath, isSelected: $0.id == selectedId)
+        }
     }
 }

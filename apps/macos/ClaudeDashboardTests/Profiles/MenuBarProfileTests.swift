@@ -167,4 +167,16 @@ final class MenuBarProfileTests: XCTestCase {
         settings.isEnabled = true
         XCTAssertTrue(vm.showsAutoSwitchToggle(in: p.id), "an on toggle always shows")
     }
+
+    // MARK: Popover profile tabs
+
+    func testProfileTabsFollowStoreOrderAndMarkOnlyTheSelectedOne() {
+        let profiles = vm.profileStore.profiles
+        var tabs = ProfileTab.tabs(for: profiles, selectedId: p.id)
+        XCTAssertEqual(tabs.map(\.name), ["Default", "P"])
+        XCTAssertEqual(tabs.map(\.isSelected), [false, true])
+        XCTAssertEqual(tabs.map(\.path), ["~/.claude", p.configDir])
+        tabs = ProfileTab.tabs(for: profiles, selectedId: Profile.defaultId)
+        XCTAssertEqual(tabs.map(\.isSelected), [true, false])
+    }
 }
