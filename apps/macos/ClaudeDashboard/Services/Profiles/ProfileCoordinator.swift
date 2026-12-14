@@ -113,6 +113,66 @@ final class ProfileCoordinator: ObservableObject {
         }
     }
 
+    // MARK: - Auto switch
+
+    /// Runs every profile's auto switch once, in profile order (Default, then creation order),
+    /// skipping a profile whose folder is missing. Each sees as `busyElsewhere` the active
+    /// accounts of the other profiles in use, updated by the decisions before it: a profile
+    /// that switches makes its target busy for the ones after it. `accounts` gives a profile's
+    /// candidates (its members), `perform` switches (profile id, account id).
+    ///
+    ///     await coordinator.evaluateAll(accounts: { vm.autoSwitchAccounts(for: $0) },
+    ///                                   perform: { profileId, accountId in ... })
+    func evaluateAll(accounts: (Profile) -> [AutoSwitchAccount],
+                     perform: (UUID, UUID) async throws -> Void) async {
+        // A manual switch since the last refresh moved a login: read every `.claude.json` again.
+        for runtime in runtimes.values { runtime.refreshActiveEmail() }
+        let profiles = profileStore.profiles
+        var busy: [UUID: UUID] = [:]   // profile id -> the account it runs, while in use
+        // Alone, Default has no other profile to avoid: skip the transcript scans.
+        for profile in profiles where profiles.count > 1 {
+            guard let runtime = runtimes[profile.id], !runtime.folderMissing, runtime.isInUse,
+                  let active = activeAccountId(in: profile.id) else { continue }
+            busy[profile.id] = active
+        }
+        for profile in profiles {
+            guard let runtime = runtimes[profile.id], !runtime.folderMissing else { continue }
+            let elsewhere = Set(busy.filter { $0.key != profile.id }.values)
+            if let target = await runtime.autoSwitch.evaluate(accounts(profile), busyElsewhere: elsewhere,
+                                                              perform: { try await perform(profile.id, $0) }) {
+                busy[profile.id] = target
+            }
+        }
+    }
+
+    /// The accounts to fetch every 60 s: each profile's active account while its controller
+    /// asks for the fast poll (auto switch on, active account in the warning zone).
+    func autoSwitchPollIds(accounts: (Profile) -> [AutoSwitchAccount]) -> Set<UUID> {
+        var ids = Set<UUID>()
+        for profile in profileStore.profiles {
+            guard let runtime = runtimes[profile.id], !runtime.folderMissing else { continue }
+            let list = accounts(profile)
+            if runtime.autoSwitch.shouldFastPoll(list), let active = list.first(where: \.isActive) {
+                ids.insert(active.id)
+            }
+        }
+        return ids
+    }
+
+    /// Auto switch's path for a profile other than Default: swaps in the target's captured
+    /// login, then refreshes the runtime. Never opens a browser, never touches Claude Desktop.
+    /// Throws what the switcher throws, `SwitchError.notCaptured` without a switcher.
+    func performAutoSwitch(in profileId: UUID, to accountId: UUID) async throws {
+        guard let runtime = runtimes[profileId], let switcher = runtime.switcher,
+              let profile = profileStore.profile(profileId),
+              let target = accountStore.accounts.first(where: { $0.id == accountId }) else {
+            throw SwitchError.notCaptured
+        }
+        let accounts = accountStore.accounts
+        try await Task.detached { try await switcher.switchTo(target, accounts: accounts) }.value
+        await runtime.refresh(members: accounts.filter { profile.accountIds.contains($0.id) })
+    }
+
     // MARK: - Queries
 
     /// The profiles whose Claude Code uses `accountId` now, in profile order.
@@ -158,6 +218,10 @@ final class ProfileCoordinator: ObservableObject {
     }
 
     // MARK: - Private
+
+    private func activeAccountId(in profileId: UUID) -> UUID? {
+        accountStore.accounts.first { isActive($0.id, in: profileId) }?.id
+    }
 
     private func accountsChanged(_ accountIds: [UUID]) {
         deleteVaultKeys(profileStore.reconcile(existingAccountIds: accountIds))

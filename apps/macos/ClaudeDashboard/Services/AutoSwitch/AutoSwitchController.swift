@@ -93,9 +93,11 @@ final class AutoSwitchController: ObservableObject {
         return AutoSwitchPlanner.isInWarningZone(usage, thresholds: settings.thresholds)
     }
 
-    /// Returns the account switched to, or nil.
+    /// Returns the account switched to, or nil. `busyElsewhere`: the accounts other profiles
+    /// in use run now (`AutoSwitchSnapshot.busyElsewhere`).
     @discardableResult
     func evaluate(_ accounts: [AutoSwitchAccount],
+                  busyElsewhere: Set<UUID> = [],
                   perform: (UUID) async throws -> Void) async -> UUID? {
         updatePriority(accounts)
         settings.pruneExcluded(keeping: Set(accounts.map(\.id)))
@@ -109,7 +111,8 @@ final class AutoSwitchController: ObservableObject {
         hold = Self.updatedHold(hold, active: accounts.first(where: \.isActive), now: t)
         let snapshot = AutoSwitchSnapshot(accounts: accounts, thresholds: settings.thresholds, lock: lock, hold: hold,
                                           priority: settings.priority,
-                                          excluded: settings.excluded.union(cooldownUntil.keys), now: t)
+                                          excluded: settings.excluded.union(cooldownUntil.keys), now: t,
+                                          busyElsewhere: busyElsewhere)
 
         let decision = AutoSwitchPlanner.decide(snapshot, pickIndex: pickIndex)
         let active = accounts.first(where: \.isActive)

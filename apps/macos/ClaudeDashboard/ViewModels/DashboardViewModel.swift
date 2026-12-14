@@ -236,6 +236,7 @@ final class DashboardViewModel: ObservableObject {
         criticalSettings: CriticalSettings? = nil,
         animalClock: AnimalDisplayClock? = nil,
         launchAtLogin: LaunchAtLoginController? = nil,
+        home homeURL: URL? = nil,
         now: @escaping () -> Date = Date.init
     ) {
         self.now = now
@@ -270,7 +271,7 @@ final class DashboardViewModel: ObservableObject {
         self.switchLogStore = switchLog
         let defaultAutoSwitch = AutoSwitchController(settings: switchSettings, logStore: switchLog)
         self.autoSwitch = defaultAutoSwitch
-        let home = FileManager.default.homeDirectoryForCurrentUser
+        let home = homeURL ?? FileManager.default.homeDirectoryForCurrentUser
         self.profileCoordinator = ProfileCoordinator(
             profileStore: profiles, accountStore: accountStore,
             keychain: AppDefaults.isRunningTests() ? nil : SecurityCLIKeychain(),

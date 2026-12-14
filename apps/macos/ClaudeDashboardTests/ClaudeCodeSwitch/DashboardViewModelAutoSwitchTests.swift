@@ -85,6 +85,11 @@ final class DashboardViewModelAutoSwitchTests: XCTestCase {
         h.settings.isEnabled = true
 
         await h.vm.runAutoSwitch()
+        // The launch refresh (`init`'s `refreshAll` task) may be the one switching: then
+        // this evaluation skipped (`isSwitchingClaudeCode`) and the switch lands just after.
+        for _ in 0..<300 where h.vm.autoSwitch.lastEvent == nil {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
 
         XCTAssertEqual(try h.slot.readOAuth()?.refreshToken, "b1")
         XCTAssertEqual(h.vm.activeClaudeCodeEmail, "backend@gotitapp.co")

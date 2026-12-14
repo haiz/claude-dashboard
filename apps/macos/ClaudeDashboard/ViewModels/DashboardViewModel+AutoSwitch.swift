@@ -4,17 +4,41 @@ import Foundation
 /// Rules live in `AutoSwitchPlanner`; this file only feeds it.
 extension DashboardViewModel {
 
+    /// Every account as Default's Claude Code sees it.
     var autoSwitchAccounts: [AutoSwitchAccount] {
         accountStates.map { state in
-            AutoSwitchAccount(id: state.id,
-                              displayName: state.account.email ?? state.account.name,
-                              usage: state.usage,
-                              availability: switchAvailability[state.id],
-                              isUsable: state.account.status == .active,
-                              isActive: isActiveClaudeCodeAccount(state),
-                              isFresh: state.error == nil,
-                              critical: criticalAssessment(for: state))
+            autoSwitchAccount(state, availability: switchAvailability[state.id],
+                              isActive: isActiveClaudeCodeAccount(state))
         }
+    }
+
+    /// A profile's candidates: its member accounts only, with that profile's active account and
+    /// Switch availability. Default reads the view model's copies, which every Default switch updates.
+    func autoSwitchAccounts(for profile: Profile) -> [AutoSwitchAccount] {
+        let members = Set(profile.accountIds)
+        if profile.isDefault { return autoSwitchAccounts.filter { members.contains($0.id) } }
+        let runtime = profileCoordinator.runtimes[profile.id]
+        return accountStates.filter { members.contains($0.id) }.map { state in
+            autoSwitchAccount(state, availability: runtime?.availability[state.id],
+                              isActive: profileCoordinator.isActive(state.id, in: profile.id))
+        }
+    }
+
+    private func autoSwitchAccount(_ state: AccountUsageState, availability: SwitchAvailability?,
+                                   isActive: Bool) -> AutoSwitchAccount {
+        AutoSwitchAccount(id: state.id,
+                          displayName: state.account.email ?? state.account.name,
+                          usage: state.usage,
+                          availability: availability,
+                          isUsable: state.account.status == .active,
+                          isActive: isActive,
+                          isFresh: state.error == nil,
+                          critical: criticalAssessment(for: state))
+    }
+
+    /// The active accounts of every profile whose auto switch wants the 60 s poll.
+    var autoSwitchPollIds: Set<UUID> {
+        profileCoordinator.autoSwitchPollIds { autoSwitchAccounts(for: $0) }
     }
 
     /// The popover footer shows the toggle while auto switch is on, and also while it is off
@@ -79,32 +103,50 @@ extension DashboardViewModel {
         Task { await runAutoSwitch() }
     }
 
+    /// Runs every profile's auto switch (`ProfileCoordinator.evaluateAll`). Only Default's
+    /// switch goes through `performAutoSwitch(to:)` and so may move Claude Desktop.
     func runAutoSwitch() async {
-        let log = await activeFiveHourLog()
+        let logs = await activeFiveHourLogs()
         if !isSwitchingClaudeCode {
-            let accounts = autoSwitchAccounts.map { account in
-                var account = account
-                if account.id == log?.id { account.fiveHourLog = log?.rows ?? [] }
-                return account
-            }
-            await autoSwitch.evaluate(accounts) { id in try await self.performAutoSwitch(to: id) }
+            await profileCoordinator.evaluateAll(
+                accounts: { profile in
+                    self.autoSwitchAccounts(for: profile).map { account in
+                        var account = account
+                        if account.isActive { account.fiveHourLog = logs[account.id] ?? [] }
+                        return account
+                    }
+                },
+                perform: { profileId, accountId in
+                    if profileId == Profile.defaultId {
+                        try await self.performAutoSwitch(to: accountId)
+                    } else {
+                        try await self.profileCoordinator.performAutoSwitch(in: profileId, to: accountId)
+                    }
+                })
         }
         updateAutoSwitchPoll()
     }
 
-    /// The newest 5h log rows of Claude Code's account, for the near-reset rule. 20 rows span
-    /// well over the rule's 6 minutes at the 60 s poll; equal values are compressed anyway.
-    private func activeFiveHourLog() async -> (id: UUID, rows: [UsageLogEntry])? {
-        guard let id = accountStates.first(where: isActiveClaudeCodeAccount)?.id else { return nil }
-        let rows = await logStore.logsBefore(accountId: id, window: .fiveHour,
-                                             before: Date().addingTimeInterval(1), limit: 20)
-        return (id, rows)
+    /// The newest 5h log rows of each profile's Claude Code account, for the near-reset rule.
+    /// 20 rows span well over the rule's 6 minutes at the 60 s poll; equal values are
+    /// compressed anyway.
+    private func activeFiveHourLogs() async -> [UUID: [UsageLogEntry]] {
+        let ids = accountStates.filter {
+            isActiveClaudeCodeAccount($0) || !profileCoordinator.activeProfiles(of: $0.id).isEmpty
+        }.map(\.id)
+        var logs: [UUID: [UsageLogEntry]] = [:]
+        for id in ids {
+            logs[id] = await logStore.logsBefore(accountId: id, window: .fiveHour,
+                                                 before: Date().addingTimeInterval(1), limit: 20)
+        }
+        return logs
     }
 
-    /// Starts the 60 s poll of the active account while `shouldFastPoll`, stops it otherwise.
-    /// Each poll runs `refreshAll(only:)`, which evaluates and calls back here.
+    /// Starts the 60 s poll of every profile's active account near a limit
+    /// (`autoSwitchPollIds`), stops it when there is none. Each poll runs `refreshAll(only:)`,
+    /// which evaluates and calls back here.
     func updateAutoSwitchPoll() {
-        guard autoSwitch.shouldFastPoll(autoSwitchAccounts) else {
+        guard !autoSwitchPollIds.isEmpty else {
             autoSwitchPollTask?.cancel()
             autoSwitchPollTask = nil
             return
@@ -114,11 +156,12 @@ extension DashboardViewModel {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 60_000_000_000)
                 guard !Task.isCancelled, let self else { return }
-                guard let activeId = self.accountStates.first(where: self.isActiveClaudeCodeAccount)?.id else {
+                let ids = self.autoSwitchPollIds
+                guard !ids.isEmpty else {
                     self.autoSwitchPollTask = nil
                     return
                 }
-                await self.refreshAll(only: [activeId])
+                await self.refreshAll(only: ids)
             }
         }
     }
