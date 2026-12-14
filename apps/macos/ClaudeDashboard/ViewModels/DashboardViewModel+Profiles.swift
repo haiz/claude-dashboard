@@ -94,7 +94,7 @@ extension DashboardViewModel {
               let target = accountStates.first(where: { $0.id == replacementId }) else {
             return RemovalPrompt(
                 title: title,
-                message: "No other account can take over (none ready, or all excluded). "
+                message: "No other account can take over: the others are excluded, used up (5h or 7d at 100%), or need a sign-in. "
                     + "Claude Code in this folder stays signed in to this account and the profile page will warn.",
                 confirmTitle: "Remove", replacementId: nil)
         }

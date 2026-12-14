@@ -206,8 +206,8 @@ reconcile (it is new, so not placed). A pasted key that repairs a stored account
     switches the profile to the target (the per-profile manual Switch: Switch Log row tagged Manual,
     the profile's in-progress flag) and only after that succeeds removes the account. A failed or
     refused switch removes nothing and shows the switch's error alert.
-  - **Without one.** Message "No other account can take over (none ready, or all excluded). Claude
-    Code in this folder stays signed in to this account and the profile page will warn.", button
+  - **Without one.** Message "No other account can take over: the others are excluded, used up (5h or 7d at
+    100%), or need a sign-in. Claude Code in this folder stays signed in to this account and the profile page will warn.", button
     "Remove". Removal then only deletes the vault copy; the profile page warns until Claude Code
     there uses a member (the "not a member" warning above).
   - **Recheck at confirm.** The replacement is computed again when the user confirms. A dialog that

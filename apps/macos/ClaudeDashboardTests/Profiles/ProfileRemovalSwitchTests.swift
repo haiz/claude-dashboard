@@ -131,7 +131,7 @@ final class ProfileRemovalSwitchTests: XCTestCase {
 
         let prompt = try await prompt()
 
-        XCTAssertEqual(prompt.message, "No other account can take over (none ready, or all excluded). "
+        XCTAssertEqual(prompt.message, "No other account can take over: the others are excluded, used up (5h or 7d at 100%), or need a sign-in. "
                        + "Claude Code in this folder stays signed in to this account and the profile page will warn.")
         XCTAssertEqual(prompt.confirmTitle, "Remove")
         XCTAssertNil(prompt.replacementId)
