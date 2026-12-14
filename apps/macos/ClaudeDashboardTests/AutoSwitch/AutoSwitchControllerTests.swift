@@ -41,7 +41,7 @@ final class AutoSwitchControllerTests: XCTestCase {
         settings.isEnabled = false
         let accounts = [account("a", five: 99, seven: 10, active: true), account("b", five: 0, seven: 10)]
         var calls = 0
-        let result = await controller.evaluate(accounts) { _ in calls += 1 }
+        let result = await controller.evaluate(accounts, pruneStale: true) { _ in calls += 1 }
         XCTAssertNil(result)
         XCTAssertEqual(calls, 0)
     }
@@ -50,7 +50,7 @@ final class AutoSwitchControllerTests: XCTestCase {
         let active = account("a", five: 96, seven: 10, active: true)
         let target = account("b@x.com", five: 10, seven: 99.5)   // tier 3: at the 7d threshold
         var performed: [UUID] = []
-        let result = await controller.evaluate([active, target]) { performed.append($0) }
+        let result = await controller.evaluate([active, target], pruneStale: true) { performed.append($0) }
         XCTAssertEqual(result, target.id)
         XCTAssertEqual(performed, [target.id])
         XCTAssertEqual(controller.lock?.accountId, target.id)
@@ -66,7 +66,7 @@ final class AutoSwitchControllerTests: XCTestCase {
     func testAutoSwitchInDefaultLogsNilProfileAndIds() async {
         let active = account("a", five: 96, seven: 10, active: true)
         let target = account("b", five: 10, seven: 10)
-        _ = await controller.evaluate([active, target]) { _ in }
+        _ = await controller.evaluate([active, target], pruneStale: true) { _ in }
 
         let row = await controller.logStore.fetch(limit: 1).first
         XCTAssertEqual(row?.outcome, .switched)
@@ -83,8 +83,8 @@ final class AutoSwitchControllerTests: XCTestCase {
         let active = account("a", five: 96, seven: 10, active: true)
         let target = account("b", five: 10, seven: 10)
 
-        _ = await own.evaluate([active, target]) { _ in throw SwitchError.loginExpired }
-        _ = await own.evaluate([active], perform: { _ in })
+        _ = await own.evaluate([active, target], pruneStale: true) { _ in throw SwitchError.loginExpired }
+        _ = await own.evaluate([active], pruneStale: true, perform: { _ in })
         await own.logManualSwitch(from: active, to: target, error: nil)
 
         let rows = await own.logStore.fetch(limit: 10)
@@ -103,17 +103,17 @@ final class AutoSwitchControllerTests: XCTestCase {
         var calls = 0
         let perform: (UUID) async throws -> Void = { _ in calls += 1; throw SwitchError.loginExpired }
 
-        _ = await controller.evaluate([active, target], perform: perform)
+        _ = await controller.evaluate([active, target], pruneStale: true, perform: perform)
         XCTAssertEqual(calls, 1)
         XCTAssertEqual(controller.lastEvent?.isFailure, true)
 
         clock += 60
-        _ = await controller.evaluate([active, target], perform: perform)
+        _ = await controller.evaluate([active, target], pruneStale: true, perform: perform)
         XCTAssertEqual(calls, 1, "cooling down: not retried a minute later")
         XCTAssertEqual(controller.lastEvent?.kind, .noCandidate)
 
         clock += AutoSwitchController.failureCooldown
-        _ = await controller.evaluate([active, target], perform: perform)
+        _ = await controller.evaluate([active, target], pruneStale: true, perform: perform)
         XCTAssertEqual(calls, 2)
     }
 
@@ -124,14 +124,14 @@ final class AutoSwitchControllerTests: XCTestCase {
         var tried: [UUID] = []
         let perform: (UUID) async throws -> Void = { tried.append($0); throw SwitchError.activeAccountUnknown }
 
-        _ = await controller.evaluate([active, first, second], perform: perform)
+        _ = await controller.evaluate([active, first, second], pruneStale: true, perform: perform)
         clock += 60
-        _ = await controller.evaluate([active, first, second], perform: perform)
+        _ = await controller.evaluate([active, first, second], pruneStale: true, perform: perform)
         XCTAssertEqual(tried, [first.id], "the current login is the problem, not the target")
         XCTAssertEqual(controller.lastEvent?.isFailure, true)
 
         clock += AutoSwitchController.failureCooldown
-        _ = await controller.evaluate([active, first, second], perform: perform)
+        _ = await controller.evaluate([active, first, second], pruneStale: true, perform: perform)
         XCTAssertEqual(tried.count, 2)
     }
 
@@ -145,7 +145,7 @@ final class AutoSwitchControllerTests: XCTestCase {
         let active = account("a", five: 10, seven: 10, active: true)
         let ticked = account("t", five: 0, seven: 20, fiveResets: nil)
         settings.setPriority(AutoSwitchPriority(accountId: ticked.id, baseline: clock - 600))
-        let result = await controller.evaluate([active, ticked]) { _ in }
+        let result = await controller.evaluate([active, ticked], pruneStale: true) { _ in }
         XCTAssertEqual(result, ticked.id)
         XCTAssertEqual(settings.priority?.accountId, ticked.id)
         XCTAssertEqual(controller.lastEvent?.kind, .switched(.priorityReset))
@@ -155,14 +155,14 @@ final class AutoSwitchControllerTests: XCTestCase {
         settings.isEnabled = false
         let home = account("h", five: 40, seven: 20, fiveResets: clock + 3600, active: true)
         settings.setPriority(AutoSwitchPriority(accountId: home.id, baseline: clock - 9000))
-        _ = await controller.evaluate([home, account("b", five: 0, seven: 10)]) { _ in }
+        _ = await controller.evaluate([home, account("b", five: 0, seven: 10)], pruneStale: true) { _ in }
         XCTAssertEqual(settings.priority, AutoSwitchPriority(accountId: home.id, baseline: clock + 3600))
     }
 
     func testActiveTickedAccountBeforeItsWindowStartsWaitsFiveHours() async {
         let home = account("h", five: 0, seven: 20, fiveResets: nil, active: true)
         settings.setPriority(AutoSwitchPriority(accountId: home.id, baseline: nil))
-        _ = await controller.evaluate([home]) { _ in }
+        _ = await controller.evaluate([home], pruneStale: true) { _ in }
         XCTAssertEqual(settings.priority?.baseline, clock + 5 * 3600)
     }
 
@@ -170,7 +170,7 @@ final class AutoSwitchControllerTests: XCTestCase {
         var home = account("h", five: 40, seven: 20, fiveResets: clock + 3600, active: true)
         home.isFresh = false
         settings.setPriority(AutoSwitchPriority(accountId: home.id, baseline: clock - 9000))
-        _ = await controller.evaluate([home]) { _ in }
+        _ = await controller.evaluate([home], pruneStale: true) { _ in }
         XCTAssertEqual(settings.priority?.baseline, clock - 9000)
     }
 
@@ -192,15 +192,15 @@ final class AutoSwitchControllerTests: XCTestCase {
         let resets = clock + 1800
         settings.setPriority(AutoSwitchPriority(accountId: homeId, baseline: nil))
 
-        let left = await controller.evaluate([home(five: 96, resets: resets, active: true), other(active: false)]) { _ in }
+        let left = await controller.evaluate([home(five: 96, resets: resets, active: true), other(active: false)], pruneStale: true) { _ in }
         XCTAssertEqual(left, otherId)
         XCTAssertEqual(settings.priority, AutoSwitchPriority(accountId: homeId, baseline: resets))
 
-        let early = await controller.evaluate([home(five: 96, resets: resets, active: false), other(active: true)]) { _ in }
+        let early = await controller.evaluate([home(five: 96, resets: resets, active: false), other(active: true)], pruneStale: true) { _ in }
         XCTAssertNil(early, "its window has not reset yet")
 
         clock = resets + 60
-        let back = await controller.evaluate([home(five: 0, resets: nil, active: false), other(active: true)]) { _ in }
+        let back = await controller.evaluate([home(five: 0, resets: nil, active: false), other(active: true)], pruneStale: true) { _ in }
         XCTAssertEqual(back, homeId)
         XCTAssertEqual(settings.priority?.accountId, homeId)
     }
@@ -208,7 +208,7 @@ final class AutoSwitchControllerTests: XCTestCase {
     func testPriorityDroppedWhenItsAccountIsGoneEvenWhileDisabled() async {
         settings.isEnabled = false
         settings.setPriority(AutoSwitchPriority(accountId: UUID(), baseline: nil))
-        _ = await controller.evaluate([account("a", five: 10, seven: 10, active: true)]) { _ in }
+        _ = await controller.evaluate([account("a", five: 10, seven: 10, active: true)], pruneStale: true) { _ in }
         XCTAssertNil(settings.priority)
     }
 
@@ -217,10 +217,10 @@ final class AutoSwitchControllerTests: XCTestCase {
         let excluded = account("b", five: 0, seven: 10)
         let other = account("c", five: 50, seven: 60)
         settings.setExcluded(excluded.id, true)
-        let result = await controller.evaluate([active, excluded, other]) { _ in }
+        let result = await controller.evaluate([active, excluded, other], pruneStale: true) { _ in }
         XCTAssertEqual(result, other.id)
 
-        let alone = await controller.evaluate([active, excluded]) { _ in }
+        let alone = await controller.evaluate([active, excluded], pruneStale: true) { _ in }
         XCTAssertNil(alone)
         XCTAssertEqual(controller.lastEvent?.kind, .noCandidate)
     }
@@ -230,7 +230,7 @@ final class AutoSwitchControllerTests: XCTestCase {
         var target = account("b", five: 0, seven: 30)
         target.critical = CriticalAssessment(level: .high, waste: 12)
         settings.setExcluded(target.id, true)
-        let result = await controller.evaluate([active, target]) { _ in }
+        let result = await controller.evaluate([active, target], pruneStale: true) { _ in }
         XCTAssertNil(result)
     }
 
@@ -239,7 +239,7 @@ final class AutoSwitchControllerTests: XCTestCase {
         let active = account("a", five: 96, seven: 10, active: true)
         let target = account("b", five: 0, seven: 10)
         settings.setExcluded(active.id, true)
-        let result = await controller.evaluate([active, target]) { _ in }
+        let result = await controller.evaluate([active, target], pruneStale: true) { _ in }
         XCTAssertEqual(result, target.id)
     }
 
@@ -248,7 +248,7 @@ final class AutoSwitchControllerTests: XCTestCase {
         let kept = account("a", five: 10, seven: 10, active: true)
         settings.setExcluded(kept.id, true)
         settings.setExcluded(UUID(), true)
-        _ = await controller.evaluate([kept]) { _ in }
+        _ = await controller.evaluate([kept], pruneStale: true) { _ in }
         XCTAssertEqual(settings.excluded, [kept.id])
     }
 
@@ -256,7 +256,7 @@ final class AutoSwitchControllerTests: XCTestCase {
         let active = account("a", five: 96, seven: 10, active: true)
         let notReady = account("b", five: 0, seven: 10, availability: .notCaptured)
         var calls = 0
-        _ = await controller.evaluate([active, notReady]) { _ in calls += 1 }
+        _ = await controller.evaluate([active, notReady], pruneStale: true) { _ in calls += 1 }
         XCTAssertEqual(calls, 0)
         XCTAssertEqual(controller.lastEvent?.text, "No account to switch to")
     }
@@ -279,7 +279,7 @@ final class AutoSwitchControllerTests: XCTestCase {
     func testSwitchIsLoggedWithTriggerTierAndTargetUsage() async {
         let active = account("a@x.com", five: 96, seven: 10, active: true)
         let target = account("b@x.com", five: 10, seven: 99.5)
-        _ = await controller.evaluate([active, target]) { _ in }
+        _ = await controller.evaluate([active, target], pruneStale: true) { _ in }
 
         let rows = await logged()
         XCTAssertEqual(rows.count, 1)
@@ -294,7 +294,7 @@ final class AutoSwitchControllerTests: XCTestCase {
     func testFailureIsLoggedWithTheError() async {
         let active = account("a", five: 96, seven: 99, active: true)
         let target = account("b", five: 10, seven: 10)
-        _ = await controller.evaluate([active, target]) { _ in throw SwitchError.loginExpired }
+        _ = await controller.evaluate([active, target], pruneStale: true) { _ in throw SwitchError.loginExpired }
 
         let rows = await logged()
         XCTAssertEqual(rows.map(\.outcome), [.failed])
@@ -306,7 +306,7 @@ final class AutoSwitchControllerTests: XCTestCase {
         let active = account("a", five: 10, seven: 10, active: true)
         let ticked = account("t", five: 0, seven: 20, fiveResets: nil)
         settings.setPriority(AutoSwitchPriority(accountId: ticked.id, baseline: clock - 600))
-        _ = await controller.evaluate([active, ticked]) { _ in }
+        _ = await controller.evaluate([active, ticked], pruneStale: true) { _ in }
 
         let rows = await logged()
         XCTAssertEqual(rows.first?.reason, "Ticked account's 5h window reset")
@@ -315,16 +315,16 @@ final class AutoSwitchControllerTests: XCTestCase {
     func testNoCandidateIsLoggedOncePerStretch() async {
         let active = account("a", five: 96, seven: 10, active: true)
         let notReady = account("b", five: 0, seven: 10, availability: .notCaptured)
-        _ = await controller.evaluate([active, notReady]) { _ in }
+        _ = await controller.evaluate([active, notReady], pruneStale: true) { _ in }
         clock += 60
-        _ = await controller.evaluate([active, notReady]) { _ in }
+        _ = await controller.evaluate([active, notReady], pruneStale: true) { _ in }
         let first = await logged()
         XCTAssertEqual(first.map(\.outcome), [.noCandidate], "a repeat is not logged again")
 
         clock += 60
-        _ = await controller.evaluate([account("a", five: 50, seven: 10, active: true), notReady]) { _ in }
+        _ = await controller.evaluate([account("a", five: 50, seven: 10, active: true), notReady], pruneStale: true) { _ in }
         clock += 60
-        _ = await controller.evaluate([active, notReady]) { _ in }
+        _ = await controller.evaluate([active, notReady], pruneStale: true) { _ in }
         let rows = await logged()
         XCTAssertEqual(rows.map(\.outcome), [.noCandidate, .noCandidate], "a new stretch is logged")
         XCTAssertEqual(rows.first?.reason, "5h 96% >= 95%")
@@ -333,9 +333,9 @@ final class AutoSwitchControllerTests: XCTestCase {
 
     func testNothingIsLoggedBelowThresholdOrWhileDisabled() async {
         let target = account("b", five: 10, seven: 10)
-        _ = await controller.evaluate([account("a", five: 50, seven: 10, active: true), target]) { _ in }
+        _ = await controller.evaluate([account("a", five: 50, seven: 10, active: true), target], pruneStale: true) { _ in }
         settings.isEnabled = false
-        _ = await controller.evaluate([account("a", five: 99, seven: 10, active: true), target]) { _ in }
+        _ = await controller.evaluate([account("a", five: 99, seven: 10, active: true), target], pruneStale: true) { _ in }
         let rows = await logged()
         XCTAssertEqual(rows, [])
     }
@@ -345,7 +345,7 @@ final class AutoSwitchControllerTests: XCTestCase {
         var target = account("b@x.com", five: 0, seven: 30)
         target.critical = CriticalAssessment(level: .high, waste: 12.4)
 
-        let result = await controller.evaluate([active, target]) { _ in }
+        let result = await controller.evaluate([active, target], pruneStale: true) { _ in }
 
         XCTAssertEqual(result, target.id)
         XCTAssertEqual(controller.lastEvent?.kind, .switched(.critical(.high)))
@@ -370,7 +370,7 @@ final class AutoSwitchControllerTests: XCTestCase {
         let a = account("a", five: 10, seven: 10, active: true)
         let b = with(account("b", five: 0, seven: 30), five: 0, seven: 30, active: false, level: .critical)
         let c = account("c", five: 0, seven: 20)
-        let switched = await controller.evaluate([a, b, c]) { _ in }
+        let switched = await controller.evaluate([a, b, c], pruneStale: true) { _ in }
         XCTAssertEqual(switched, b.id)
         XCTAssertEqual(controller.hold, AutoSwitchHold(accountId: b.id, until: clock + AutoSwitchPlanner.fiveHourWindow))
 
@@ -381,14 +381,14 @@ final class AutoSwitchControllerTests: XCTestCase {
                         with(b, five: 60, seven: 45, fiveResets: resets, active: true),
                         with(c, five: 0, seven: 20, active: false, level: .critical)]
         var performed: [UUID] = []
-        let next = await controller.evaluate(accounts) { performed.append($0) }
+        let next = await controller.evaluate(accounts, pruneStale: true) { performed.append($0) }
         XCTAssertNil(next)
         XCTAssertEqual(performed, [])
         XCTAssertEqual(controller.hold?.until, resets, "the hold follows B's real 5h reset")
 
         // After B's 5h reset the hold has ended and rule 3 applies again.
         clock = resets
-        let after = await controller.evaluate(accounts) { _ in }
+        let after = await controller.evaluate(accounts, pruneStale: true) { _ in }
         XCTAssertEqual(after, c.id)
     }
 
@@ -398,7 +398,7 @@ final class AutoSwitchControllerTests: XCTestCase {
         controller.noteManualSwitch(to: a.id, usage: a.usage)
         XCTAssertEqual(controller.hold, AutoSwitchHold(accountId: a.id, until: clock + AutoSwitchPlanner.fiveHourWindow))
         var performed: [UUID] = []
-        let result = await controller.evaluate([a, c]) { performed.append($0) }
+        let result = await controller.evaluate([a, c], pruneStale: true) { performed.append($0) }
         XCTAssertNil(result)
         XCTAssertEqual(performed, [])
     }
@@ -406,7 +406,7 @@ final class AutoSwitchControllerTests: XCTestCase {
     func testManualSwitchClearsTheLockAndHoldsUntilTheKnownReset() async {
         let active = account("a", five: 96, seven: 10, active: true)
         let target = account("b", five: 10, seven: 99.5)
-        _ = await controller.evaluate([active, target]) { _ in }
+        _ = await controller.evaluate([active, target], pruneStale: true) { _ in }
         XCTAssertNotNil(controller.lock)
         let resets = clock + 3 * 3600
         controller.noteManualSwitch(to: active.id, usage: with(active, five: 50, seven: 10, fiveResets: resets, active: true).usage)
@@ -421,7 +421,7 @@ final class AutoSwitchControllerTests: XCTestCase {
         let c = with(account("c", five: 0, seven: 20), five: 0, seven: 20, active: false, level: .critical)
         // Claude Code moved to B outside the dashboard: A's hold no longer applies.
         let accounts = [with(a, five: 10, seven: 10, active: false), with(b, five: 10, seven: 10, active: true), c]
-        let result = await controller.evaluate(accounts) { _ in }
+        let result = await controller.evaluate(accounts, pruneStale: true) { _ in }
         XCTAssertEqual(result, c.id)
         XCTAssertEqual(controller.hold?.accountId, c.id, "the critical switch to C holds C")
     }
@@ -430,7 +430,7 @@ final class AutoSwitchControllerTests: XCTestCase {
         let a = account("a", five: 96, seven: 10, active: true)
         let b = account("b", five: 0, seven: 10)
         controller.noteManualSwitch(to: a.id, usage: a.usage)
-        let result = await controller.evaluate([a, b]) { _ in }
+        let result = await controller.evaluate([a, b], pruneStale: true) { _ in }
         XCTAssertEqual(result, b.id)
         XCTAssertNil(controller.hold)
     }
@@ -443,7 +443,7 @@ final class AutoSwitchControllerTests: XCTestCase {
         let a = account("a", five: 10, seven: 10, active: true)
         let b = with(account("b", five: 0, seven: 30), five: 0, seven: 30, active: false, level: .critical)
         let c = account("c", five: 0, seven: 20)
-        let switched = await controller.evaluate([a, b, c]) { _ in }
+        let switched = await controller.evaluate([a, b, c], pruneStale: true) { _ in }
         XCTAssertEqual(switched, b.id)
 
         // B sits idle, refreshed every hour: its window has not started, it is still critical.
@@ -451,7 +451,7 @@ final class AutoSwitchControllerTests: XCTestCase {
                             with(b, five: 0, seven: 30, active: true, level: .critical), c]
         while clock < start + idle {
             clock = min(clock + 3600, start + idle)
-            let idleResult = await controller.evaluate(idleAccounts) { _ in }
+            let idleResult = await controller.evaluate(idleAccounts, pruneStale: true) { _ in }
             XCTAssertNil(idleResult)
         }
 
@@ -459,7 +459,7 @@ final class AutoSwitchControllerTests: XCTestCase {
         let resets = clock + AutoSwitchPlanner.fiveHourWindow
         clock += 60
         _ = await controller.evaluate([with(a, five: 10, seven: 10, active: false),
-                                       with(b, five: 1, seven: 30, fiveResets: resets, active: true, level: .critical), c]) { _ in }
+                                       with(b, five: 1, seven: 30, fiveResets: resets, active: true, level: .critical), c], pruneStale: true) { _ in }
         clock = resets - 1.5 * 3600
         return (b, c, resets)
     }
@@ -469,13 +469,13 @@ final class AutoSwitchControllerTests: XCTestCase {
         let accounts = [with(b, five: 70, seven: 66, fiveResets: resets, active: true),
                         with(c, five: 0, seven: 20, active: false, level: .critical)]
         var performed: [UUID] = []
-        let result = await controller.evaluate(accounts) { performed.append($0) }
+        let result = await controller.evaluate(accounts, pruneStale: true) { performed.append($0) }
         XCTAssertNil(result, "B's window started inside the hold, so the hold lasts until that window resets")
         XCTAssertEqual(performed, [])
         XCTAssertEqual(controller.hold?.until, resets)
 
         clock = resets
-        let after = await controller.evaluate(accounts) { _ in }
+        let after = await controller.evaluate(accounts, pruneStale: true) { _ in }
         XCTAssertEqual(after, c.id)
     }
 
@@ -483,7 +483,7 @@ final class AutoSwitchControllerTests: XCTestCase {
         let (b, c, resets) = await switchToIdleCriticalThenUse(idle: 6 * 3600)
         let accounts = [with(b, five: 70, seven: 66, fiveResets: resets, active: true),
                         with(c, five: 0, seven: 20, active: false, level: .critical)]
-        let result = await controller.evaluate(accounts) { _ in }
+        let result = await controller.evaluate(accounts, pruneStale: true) { _ in }
         XCTAssertNil(result)
         XCTAssertEqual(controller.hold?.until, resets)
     }
@@ -494,10 +494,10 @@ final class AutoSwitchControllerTests: XCTestCase {
         let c = with(account("c", five: 0, seven: 20), five: 0, seven: 20, active: false, level: .critical)
         controller.noteManualSwitch(to: a.id, usage: a.usage)
         let held = controller.hold
-        _ = await controller.evaluate([with(a, five: 10, seven: 10, active: false), c]) { _ in }
+        _ = await controller.evaluate([with(a, five: 10, seven: 10, active: false), c], pruneStale: true) { _ in }
         XCTAssertEqual(controller.hold, held)
 
-        let result = await controller.evaluate([a, c]) { _ in }
+        let result = await controller.evaluate([a, c], pruneStale: true) { _ in }
         XCTAssertNil(result)
     }
 
@@ -507,7 +507,7 @@ final class AutoSwitchControllerTests: XCTestCase {
         clock = resets + 600
         let idleAgain = [with(b, five: 0, seven: 70, active: true),
                          with(c, five: 0, seven: 20, active: false, level: .critical)]
-        let result = await controller.evaluate(idleAgain) { _ in }
+        let result = await controller.evaluate(idleAgain, pruneStale: true) { _ in }
         XCTAssertEqual(result, c.id)
     }
 }

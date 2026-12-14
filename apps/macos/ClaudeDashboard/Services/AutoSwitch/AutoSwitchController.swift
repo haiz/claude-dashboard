@@ -34,7 +34,7 @@ struct AutoSwitchEvent: Equatable {
 /// this never touches the Keychain and never opens a browser.
 ///
 ///     let controller = AutoSwitchController(settings: settings, logStore: AutoSwitchLogStore(), profileId: nil)
-///     await controller.evaluate(accounts) { id in try await vm.performAutoSwitch(to: id) }
+///     await controller.evaluate(accounts, pruneStale: true) { id in try await vm.performAutoSwitch(to: id) }
 @MainActor
 final class AutoSwitchController: ObservableObject {
     static let failureCooldown: TimeInterval = 600
@@ -99,13 +99,13 @@ final class AutoSwitchController: ObservableObject {
     }
 
     /// Returns the account switched to, or nil. `busyElsewhere`: the accounts other profiles
-    /// in use run now (`AutoSwitchSnapshot.busyElsewhere`). `pruneStale` false (the account
+    /// in use run now (`AutoSwitchSnapshot.busyElsewhere`). `pruneStale` is required: false (the account
     /// list is untrusted, `ProfileCoordinator.isTrusted`) keeps a home tick and excluded ids
     /// whose account is missing from `accounts`; the home baseline still updates.
     @discardableResult
     func evaluate(_ accounts: [AutoSwitchAccount],
                   busyElsewhere: Set<UUID> = [],
-                  pruneStale: Bool = true,
+                  pruneStale: Bool,
                   perform: (UUID) async throws -> Void) async -> UUID? {
         updatePriority(accounts, dropMissing: pruneStale)
         if pruneStale { settings.pruneExcluded(keeping: Set(accounts.map(\.id))) }
