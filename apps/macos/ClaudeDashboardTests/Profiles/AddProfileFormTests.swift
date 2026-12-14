@@ -144,6 +144,29 @@ final class AddProfileFormTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: folder.path + "/.claude.json"))
     }
 
+    func testFirstRunWithNoCandidatesMarksOfferedAndNeverOpensPane() {
+        let store = makeStore()
+
+        XCTAssertFalse(store.evaluateFolderOffer(hasCandidates: false))
+        XCTAssertTrue(store.foldersOffered)
+        // A folder created later must not pull the user to the pane.
+        XCTAssertFalse(store.evaluateFolderOffer(hasCandidates: true))
+    }
+
+    func testFirstRunWithCandidatesOpensPaneOnce() {
+        let store = makeStore()
+
+        XCTAssertTrue(store.evaluateFolderOffer(hasCandidates: true))
+        XCTAssertTrue(store.foldersOffered)
+        XCTAssertFalse(store.evaluateFolderOffer(hasCandidates: true))
+    }
+
+    func testShouldOpenPaneRule() {
+        XCTAssertTrue(ProfileStore.shouldOpenPane(foldersOffered: false, hasCandidates: true))
+        XCTAssertFalse(ProfileStore.shouldOpenPane(foldersOffered: false, hasCandidates: false))
+        XCTAssertFalse(ProfileStore.shouldOpenPane(foldersOffered: true, hasCandidates: true))
+    }
+
     func testFoldersOfferedFlagPersists() {
         var store = makeStore()
         XCTAssertFalse(store.foldersOffered)

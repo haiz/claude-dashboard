@@ -203,6 +203,20 @@ final class ProfileStore: ObservableObject {
 
     func markFoldersOffered() { defaults.set(true, forKey: Self.foldersOfferedKey) }
 
+    /// The rule: open the pane only on the first evaluation, and only when folders were found.
+    static func shouldOpenPane(foldersOffered: Bool, hasCandidates: Bool) -> Bool {
+        !foldersOffered && hasCandidates
+    }
+
+    /// Runs the one-time offer check: marks it evaluated on the first call whether or not
+    /// folders were found (so a folder created later never reopens the pane), and returns
+    /// whether the pane should open now.
+    func evaluateFolderOffer(hasCandidates: Bool) -> Bool {
+        let open = Self.shouldOpenPane(foldersOffered: foldersOffered, hasCandidates: hasCandidates)
+        markFoldersOffered()
+        return open
+    }
+
     // MARK: - Persistence
 
     private func mutate(_ id: UUID, _ body: (inout Profile) -> Void) {

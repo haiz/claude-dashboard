@@ -57,16 +57,16 @@ struct MainWindow: View {
         }
     }
 
-    /// Once: when `~/.claude-*` folders can be adopted and none were ever offered, open
-    /// Settings > Profiles, which lists them. Not under XCTest (it would scan the real home).
+    /// First launch only: when `~/.claude-*` folders can be adopted, open
+    /// Settings > Profiles, which lists them. The check is recorded even when nothing is found. Not under XCTest (it would scan the real home).
     private func offerExistingFolders() {
         let store = viewModel.profileStore
         guard !AppDefaults.isRunningTests(), !store.foldersOffered else { return }
         let found = ExistingFolderScanner(home: URL(fileURLWithPath: NSHomeDirectory()))
             .candidates(excluding: Set(store.profiles.compactMap(\.configDir)), declined: store.declinedFolders)
-        guard !found.isEmpty else { return }
-        store.markFoldersOffered()
-        viewModel.selection = .settingsProfiles
+        if store.evaluateFolderOffer(hasCandidates: !found.isEmpty) {
+            viewModel.selection = .settingsProfiles
+        }
     }
 
     @ViewBuilder private var pane: some View {
