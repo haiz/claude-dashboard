@@ -294,6 +294,10 @@ final class ClaudeCodeSwitcher: @unchecked Sendable {
                     // Overwriting it is safe only if its owner's vault already holds it.
                     Self.logMismatch(owner: owner.account.id, activeId: activeAccount.id)
                     guard owner.entry.oauth == live else { throw SwitchError.activeAccountUnknown }
+                } else if isCopiedChain(activeAccount.id, live) {
+                    // Another profile's vault holds this chain: filing it here too would make the
+                    // app the one keeping two copies. Overwriting the slot below is the cleanup.
+                    print("[ClaudeCodeSwitcher] switch: active credential of \(activeAccount.id) is a copy of another profile's chain, not saved")
                 } else {
                     let current = VaultEntry(oauth: live, oauthAccount: activeJSON)
                     if try vault.load(activeAccount.id) != current { try vault.save(current, for: activeAccount.id) }

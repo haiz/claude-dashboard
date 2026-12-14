@@ -159,6 +159,20 @@ final class ClaudeCodeSwitcherTests: XCTestCase {
         XCTAssertEqual(sleeps, [])
     }
 
+    /// The active login is a copy of another profile's chain: the switch overwrites the slot but
+    /// never files the copy in this profile's vault.
+    func testSwitchDoesNotVaultACopiedActiveChain() async throws {
+        try signIn("frontend@gotitapp.co", cred("f1"))
+        try vault.save(VaultEntry(oauth: cred("b1"), oauthAccount: accountJSON("backend@gotitapp.co")), for: backend.id)
+        let frontendId = frontend.id
+        let switcher = makeSwitcher(isCopiedChain: { id, oauth in id == frontendId && oauth.refreshToken == "f1" })
+
+        try await switcher.switchTo(backend, accounts: [frontend, backend])
+
+        XCTAssertEqual(try slot.readOAuth()?.refreshToken, "b1")
+        XCTAssertNil(try vault.load(frontend.id), "the copied chain is not saved")
+    }
+
     func testSwitchRefusesUncapturedOrExpiredTarget() async throws {
         try signIn("frontend@gotitapp.co", cred("f1"))
         do { try await makeSwitcher().switchTo(backend, accounts: [frontend, backend]); XCTFail() }
