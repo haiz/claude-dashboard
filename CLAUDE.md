@@ -77,7 +77,7 @@ No external dependencies — pure native Swift (SwiftUI, AppKit, Combine, Securi
   since Claude Code rotates refresh tokens; Switch saves the active account, writes the target's
   credential (keeping `mcpOAuth`) and its `oauthAccount` in the folder's `.claude.json` (`~/.claude.json` for Default). Capture and switch
   are serialized by a lock. Switch refuses when Claude Code's active login is not a dashboard
-  account or `~/.claude.json` names no account, while it holds a live login. All Keychain access
+  account or the profile folder's `.claude.json` (`~/.claude.json` for Default) names no account, while it holds a live login. All Keychain access
   goes through `/usr/bin/security` (no access prompt); writes send hex on stdin of `security -i` when the
   command line is at most 4032 characters (it truncates longer lines), otherwise hex in argv,
   matching Claude Code's own rule. Disabled under XCTest (`ClaudeCodeSwitcher.live(isRunningTests:)`
@@ -188,7 +188,7 @@ No external dependencies — pure native Swift (SwiftUI, AppKit, Combine, Securi
   JS `apps/linux/lib/limitResets.js` and `lib/timestamp.js`.
 
 ### ViewModel
-- **DashboardViewModel** — `@MainActor` observable. Parallel refresh via `TaskGroup`. Sorts accounts by burn rate (utilization / time-remaining). The menu bar label follows `menuBarState` (pinned account, else the top one); after 3 failed refreshes in a row of that account (`consecutiveFailures`, in memory) or when it is expired, `menuBarSyncFailing` swaps the percentage for a red sync mark and the popover shows a "Sync failing" banner.
+- **DashboardViewModel** — `@MainActor` observable. Parallel refresh via `TaskGroup`. Sorts accounts by burn rate (utilization / time-remaining). The menu bar label follows `menuBarState` (the selected profile's pinned member, else its active account, else its top member by burn rate, each preferring one with usage); after 3 failed refreshes in a row of that account (`consecutiveFailures`, in memory) or when it is expired, `menuBarSyncFailing` swaps the percentage for a red sync mark and the popover shows a "Sync failing" banner.
 
 ### Views
 - **ClaudeDashboardApp** — Entry point. `MenuBarExtra` with `AppDelegate` managing window lifecycle.
