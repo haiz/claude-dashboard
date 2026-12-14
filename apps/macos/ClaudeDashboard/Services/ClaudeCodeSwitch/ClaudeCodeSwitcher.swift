@@ -58,6 +58,9 @@ enum CaptureResult: Equatable {
     /// The entry holds another dashboard account's credential while `~/.claude.json` names
     /// this account (after `verifyFailed` or `rollbackFailed`); nothing was saved.
     case mismatch(UUID)
+    /// The entry holds a refresh-token chain another profile already owns for this account
+    /// (a copied `.credentials` or Keychain item); nothing was saved.
+    case copiedChain(UUID)
 }
 
 /// Keeps every account's Claude Code login alive and swaps it into `~/.claude`.
@@ -90,27 +93,49 @@ final class ClaudeCodeSwitcher: @unchecked Sendable {
     /// Serializes `capture` and the synchronous part of `switchTo`. Never held across an `await`.
     private let lock = NSLock()
     private let sleep: (TimeInterval) async -> Void
+    /// True when the account's credential in this profile's slot is a copy of a chain another
+    /// profile owns: two copies of one refresh-token chain kill each other, so capture saves nothing.
+    private let isCopiedChain: (UUID, OAuthCredential) -> Bool
 
     init(slot: ClaudeCodeCredentialSlot, vault: CredentialVaulting, config: ClaudeConfigAccountFile,
-         now: @escaping () -> Date, sleep: @escaping (TimeInterval) async -> Void) {
+         now: @escaping () -> Date, sleep: @escaping (TimeInterval) async -> Void,
+         isCopiedChain: @escaping (UUID, OAuthCredential) -> Bool = { _, _ in false }) {
         self.slot = slot
         self.vault = vault
         self.config = config
         self.now = now
         self.sleep = sleep
+        self.isCopiedChain = isCopiedChain
     }
 
-    /// The real switcher, or nil under XCTest: the test host is the real app, and its
-    /// startup refresh must not read or write the developer's Keychain.
+    /// The real switcher for the Default profile, or nil under XCTest.
     static func live(isRunningTests: Bool) -> ClaudeCodeSwitcher? {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let profile = Profile(id: Profile.defaultId, name: "Default", configDir: nil, accountIds: [],
+                              autoSwitch: ProfileAutoSwitchSettings())
+        return live(profile: profile, home: home, onVaultSave: { _ in },
+                    isCopiedChain: { _, _ in false }, isRunningTests: isRunningTests)
+    }
+
+    /// The real switcher for one profile: its Keychain slot (`ConfigDirectory.keychainService`),
+    /// its `.claude.json`, and its own vault keys. Nil under XCTest: the test host is the real
+    /// app, and its startup refresh must not read or write the developer's Keychain.
+    ///
+    ///     ClaudeCodeSwitcher.live(profile: p, home: home, onVaultSave: { store.recordVaultKey($0, for: p.id) },
+    ///                             isCopiedChain: { id, oauth in ... }, isRunningTests: AppDefaults.isRunningTests())
+    static func live(profile: Profile, home: URL, onVaultSave: @escaping (String) -> Void,
+                     isCopiedChain: @escaping (UUID, OAuthCredential) -> Bool,
+                     isRunningTests: Bool) -> ClaudeCodeSwitcher? {
         guard !isRunningTests else { return nil }
         let keychain = SecurityCLIKeychain()
         return ClaudeCodeSwitcher(
-            slot: KeychainClaudeCodeSlot(keychain: keychain, account: NSUserName(), service: ConfigDirectory.defaultService),
-            vault: KeychainCredentialVault(keychain: keychain),
-            config: ClaudeConfigFile(fileURL: ClaudeConfigFile.defaultURL),
+            slot: KeychainClaudeCodeSlot(keychain: keychain, account: NSUserName(),
+                                         service: ConfigDirectory.keychainService(for: profile.configDir)),
+            vault: ProfileCredentialVault(keychain: keychain, profileId: profile.id, onSave: onVaultSave),
+            config: ClaudeConfigFile(fileURL: ConfigDirectory.claudeJSONURL(for: profile.configDir, home: home)),
             now: Date.init,
-            sleep: { seconds in try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) })
+            sleep: { seconds in try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) },
+            isCopiedChain: isCopiedChain)
     }
 
     // MARK: Capture
@@ -130,6 +155,10 @@ final class ClaudeCodeSwitcher: @unchecked Sendable {
         if let owner = try otherOwner(of: oauth, activeId: account.id, accounts: accounts) {
             Self.logMismatch(owner: owner.account.id, activeId: account.id)
             return .mismatch(account.id)
+        }
+        if isCopiedChain(account.id, oauth) {
+            print("[ClaudeCodeSwitcher] capture skipped: credential of \(account.id) is a copy of another profile's chain")
+            return .copiedChain(account.id)
         }
         let entry = VaultEntry(oauth: oauth, oauthAccount: accountJSON)
         if try vault.load(account.id) == entry { return .unchanged(account.id) }

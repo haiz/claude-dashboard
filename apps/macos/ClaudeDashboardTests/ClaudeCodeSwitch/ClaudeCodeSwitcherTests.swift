@@ -37,12 +37,14 @@ final class ClaudeCodeSwitcherTests: XCTestCase {
     private var slot: KeychainClaudeCodeSlot { KeychainClaudeCodeSlot(keychain: kc, account: "me", service: ConfigDirectory.defaultService) }
     private var vault: KeychainCredentialVault { KeychainCredentialVault(keychain: kc) }
 
-    private func makeSwitcher(config: ClaudeConfigAccountFile? = nil) -> ClaudeCodeSwitcher {
+    private func makeSwitcher(config: ClaudeConfigAccountFile? = nil,
+                              isCopiedChain: @escaping (UUID, OAuthCredential) -> Bool = { _, _ in false }) -> ClaudeCodeSwitcher {
         ClaudeCodeSwitcher(
             slot: slot, vault: vault,
             config: config ?? ClaudeConfigFile(fileURL: configURL),
             now: { [unowned self] in self.now },
-            sleep: { [unowned self] seconds in self.sleeps.append(seconds); self.onSleep?() })
+            sleep: { [unowned self] seconds in self.sleeps.append(seconds); self.onSleep?() },
+            isCopiedChain: isCopiedChain)
     }
 
     /// `refreshTokenExpiresAt` is fixed per grant (spec fact 4), so by default it is derived
@@ -74,6 +76,27 @@ final class ClaudeCodeSwitcherTests: XCTestCase {
         XCTAssertEqual(try makeSwitcher().capture(accounts: [frontend, backend]), .saved(frontend.id))
         XCTAssertEqual(try vault.load(frontend.id)?.oauth.refreshToken, "f1")
         XCTAssertEqual(try makeSwitcher().capture(accounts: [frontend, backend]), .unchanged(frontend.id))
+    }
+
+    func testCaptureRefusesCopiedChain() throws {
+        try signIn("frontend@gotitapp.co", cred("f1"))
+        var asked: [(UUID, String?)] = []
+        let switcher = makeSwitcher(isCopiedChain: { id, oauth in asked.append((id, oauth.refreshToken)); return true })
+
+        XCTAssertEqual(try switcher.capture(accounts: [frontend, backend]), .copiedChain(frontend.id))
+
+        XCTAssertNil(try vault.load(frontend.id))
+        XCTAssertEqual(asked.count, 1)
+        XCTAssertEqual(asked.first?.0, frontend.id)
+        XCTAssertEqual(asked.first?.1, "f1")
+    }
+
+    func testCaptureSavesWhenNotCopied() throws {
+        try signIn("frontend@gotitapp.co", cred("f1"))
+        let switcher = makeSwitcher(isCopiedChain: { _, _ in false })
+
+        XCTAssertEqual(try switcher.capture(accounts: [frontend, backend]), .saved(frontend.id))
+        XCTAssertEqual(try vault.load(frontend.id)?.oauth.refreshToken, "f1")
     }
 
     func testCaptureMatchesEmailCaseInsensitively() throws {
