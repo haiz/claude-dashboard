@@ -99,6 +99,22 @@ final class ProfileRemovalSwitchTests: XCTestCase {
         vm.accountStates[index].error = nil
     }
 
+    /// c is used up (5h at 100%, resetting at `resetsAt`).
+    private func fillUp(_ account: Account, resetsAt: Date?) throws {
+        let index = try XCTUnwrap(vm.accountStates.firstIndex { $0.id == account.id })
+        vm.accountStates[index].usage = UsageData(
+            fiveHour: UsageLimit(utilization: 100, resetsAt: resetsAt),
+            sevenDay: UsageLimit(utilization: 10, resetsAt: Date().addingTimeInterval(86_400)))
+    }
+
+    /// The dialog's time rule: "HH:mm" on today's date, else "d MMM HH:mm".
+    private func stamp(_ date: Date) -> String {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.dateFormat = Calendar.current.isDateInToday(date) ? "HH:mm" : "d MMM HH:mm"
+        return df.string(from: date)
+    }
+
     private func state(_ account: Account) throws -> AccountUsageState {
         try XCTUnwrap(vm.accountStates.first { $0.id == account.id })
     }
@@ -131,13 +147,65 @@ final class ProfileRemovalSwitchTests: XCTestCase {
 
         let prompt = try await prompt()
 
-        XCTAssertEqual(prompt.message, "No other account can take over: the others are excluded, used up (5h or 7d at 100%), or need a sign-in. "
+        XCTAssertEqual(prompt.message, "No other account can take over: the others are excluded or need a sign-in. "
                        + "Claude Code in this folder stays signed in to this account and the profile page will warn.")
         XCTAssertEqual(prompt.confirmTitle, "Remove")
         XCTAssertNil(prompt.replacementId)
     }
 
+    func testDialogFallsBackToTheUsedUpMemberAndSaysWhenItResets() async throws {
+        let resets = Date().addingTimeInterval(3 * 3600)
+        try fillUp(c, resetsAt: resets)
+
+        let prompt = try await prompt()
+
+        XCTAssertEqual(prompt.message, "Claude Code in this folder will switch to c@x.com first. "
+                       + "c@x.com is used up until \(stamp(resets)).")
+        XCTAssertEqual(prompt.confirmTitle, "Switch and Remove")
+        XCTAssertEqual(prompt.replacementId, c.id)
+    }
+
+    func testDialogFallbackWithoutAResetTimeStillSaysUsedUp() async throws {
+        try fillUp(c, resetsAt: nil)
+
+        let prompt = try await prompt()
+
+        XCTAssertEqual(prompt.message, "Claude Code in this folder will switch to c@x.com first. "
+                       + "c@x.com is used up or its usage is unknown.")
+        XCTAssertEqual(prompt.replacementId, c.id)
+    }
+
+    func testDialogWithAnExcludedUsedUpMemberOffersNoSwitch() async throws {
+        try fillUp(c, resetsAt: Date().addingTimeInterval(3600))
+        vm.setExcludedFromAutoSwitch(c.id, true, in: p.id)
+
+        let prompt = try await prompt()
+
+        XCTAssertNil(prompt.replacementId)
+        XCTAssertEqual(prompt.confirmTitle, "Remove")
+    }
+
+    func testDialogPrefersAHealthyMemberOverAUsedUpOne() async throws {
+        try fillUp(c, resetsAt: Date().addingTimeInterval(60))
+        let usedUp = try await prompt()
+        XCTAssertEqual(usedUp.replacementId, c.id, "c is the only ready member")
+        try setUsage(c, five: 10, seven: 10)
+        let healthy = try await prompt()
+        XCTAssertEqual(healthy.message, "Claude Code in this folder will switch to c@x.com first.")
+    }
+
     // MARK: Confirm
+
+    func testConfirmSwitchesToTheUsedUpFallbackThenRemoves() async throws {
+        try fillUp(c, resetsAt: Date().addingTimeInterval(3600))
+        let prompt = try await prompt()
+
+        await vm.confirmRemoval(of: try state(b), from: p, as: prompt)
+
+        XCTAssertEqual(members(), [c.id, d.id])
+        XCTAssertEqual(signedInEmail(), "c@x.com")
+        XCTAssertEqual(try slot.readOAuth()?.refreshToken, "p-c")
+    }
 
     func testConfirmSwitchesThenRemoves() async throws {
         let prompt = try await prompt()

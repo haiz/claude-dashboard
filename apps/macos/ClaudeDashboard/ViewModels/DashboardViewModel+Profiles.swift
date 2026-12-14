@@ -72,7 +72,8 @@ extension DashboardViewModel {
     }
 
     /// What the profile page asks before removing an account. `replacementId`: the member Claude
-    /// Code there switches to first (nil: no one can take over, the removal leaves it signed in).
+    /// Code there switches to first (nil: every other member is excluded or needs a sign-in, so the
+    /// removal leaves it signed in).
     struct RemovalPrompt: Equatable {
         let title: String
         let message: String
@@ -83,30 +84,48 @@ extension DashboardViewModel {
     static let removalReplacementGoneMessage = "The account to switch to is no longer available. Try again."
 
     /// Removal is never refused; the profile's active account needs a confirmation that names the
-    /// member Claude Code switches to first (`AutoSwitchPlanner.replacementTarget`), or says no one can
-    /// take over. Nil: not the active account, remove at once. As of the last refresh.
+    /// member Claude Code switches to first (`AutoSwitchPlanner.replacementTarget`: a candidate, else the
+    /// used-up ready member that resets soonest, which the message says), or says no one can take over.
+    /// Nil: not the active account, remove at once. As of the last refresh.
     ///
     ///     await vm.removalPrompt(for: state, from: profile)?.title   // "Remove a@x.com from Work?"
     func removalPrompt(for state: AccountUsageState, from profile: Profile) async -> RemovalPrompt? {
         guard isActive(state, in: profile.id) else { return nil }
         let title = "Remove \(state.account.email ?? state.account.name) from \(profile.name)?"
-        guard let replacementId = await replacementId(for: state, in: profile),
-              let target = accountStates.first(where: { $0.id == replacementId }) else {
+        guard let replacement = await replacement(for: state, in: profile),
+              let target = accountStates.first(where: { $0.id == replacement.id }) else {
             return RemovalPrompt(
                 title: title,
-                message: "No other account can take over: the others are excluded, used up (5h or 7d at 100%), or need a sign-in. "
+                message: "No other account can take over: the others are excluded or need a sign-in. "
                     + "Claude Code in this folder stays signed in to this account and the profile page will warn.",
                 confirmTitle: "Remove", replacementId: nil)
         }
-        return RemovalPrompt(
-            title: title,
-            message: "Claude Code in this folder will switch to \(target.account.email ?? target.account.name) first.",
-            confirmTitle: "Switch and Remove", replacementId: replacementId)
+        let name = target.account.email ?? target.account.name
+        var message = "Claude Code in this folder will switch to \(name) first."
+        if replacement.isUsedUp {
+            message += " \(name) is used up "
+                + (replacement.resetsAt.map { "until \(Self.resetStamp($0, now: now(), calendar: .current))." }
+                   ?? "or its usage is unknown.")
+        }
+        return RemovalPrompt(title: title, message: message,
+                             confirmTitle: "Switch and Remove", replacementId: replacement.id)
+    }
+
+    /// A reset time for the removal dialog: "14:02" on the day of `now`, else "7 Nov 14:02".
+    ///
+    ///     DashboardViewModel.resetStamp(date, now: Date(), calendar: .current)
+    static func resetStamp(_ date: Date, now: Date, calendar: Calendar) -> String {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.calendar = calendar
+        df.timeZone = calendar.timeZone
+        df.dateFormat = calendar.isDate(date, inSameDayAs: now) ? "HH:mm" : "d MMM HH:mm"
+        return df.string(from: date)
     }
 
     /// The member that takes over the profile's Claude Code when `state` leaves it. Reads the
     /// profile's current members from the store, not from the (possibly older) value passed in.
-    private func replacementId(for state: AccountUsageState, in profile: Profile) async -> UUID? {
+    private func replacement(for state: AccountUsageState, in profile: Profile) async -> ReplacementTarget? {
         guard let current = profileStore.profile(profile.id) else { return nil }
         let busy = await profileCoordinator.busyElsewhere(for: current.id)
         return AutoSwitchPlanner.replacementTarget(

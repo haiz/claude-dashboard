@@ -24,6 +24,16 @@ struct AutoSwitchAccount: Equatable {
     var sevenDay: Double { usage?.sevenDay.utilization ?? 100 }
 }
 
+/// Who takes over Claude Code when a profile's active account is removed. `isUsedUp`: no account was
+/// below 100% and ready, so this one (5h or 7d at 100%, or stale usage) was picked for resetting
+/// soonest; `resetsAt` is then when its blocking window resets (nil: unknown). Both are
+/// `false` / nil for a normal candidate.
+struct ReplacementTarget: Equatable {
+    let id: UUID
+    let isUsedUp: Bool
+    let resetsAt: Date?
+}
+
 struct AutoSwitchThresholds: Equatable {
     let fiveHour: Double
     let sevenDay: Double
@@ -276,18 +286,40 @@ enum AutoSwitchPlanner {
         return .stay(.noCandidate)
     }
 
-    /// Who takes over Claude Code in a profile when its active account `removedId` is removed: the
-    /// threshold tiers' pick over the candidates (`isCandidate`, so not excluded, ready, fresh and
-    /// below 100%) other than the removed account. Idle before busy within a tier, as in `decide`.
-    /// Tier 1's random pick is the first account of the top group (dashboard order), so a dialog can
-    /// name the account that is then used.
+    /// Who takes over Claude Code in a profile when its active account `removedId` is removed, in order:
+    /// 1. the threshold tiers' pick over the candidates (`isCandidate`, so not excluded, ready, fresh and
+    ///    below 100%) other than the removed account. Idle before busy within a tier, as in `decide`.
+    ///    Tier 1's random pick is the first account of the top group (dashboard order), so a dialog can
+    ///    name the account that is then used;
+    /// 2. else the used-up fallback: the other member that is ready, usable and not excluded (so at 100%
+    ///    or stale) whose blocking window resets soonest (`blockingReset`), ties by lower 7d, then list order;
+    /// 3. else nil: every other member is excluded or not ready.
     ///
     ///     AutoSwitchPlanner.replacementTarget(replacing: active.id, in: accounts, excluded: settings.excluded,
-    ///                                         busyElsewhere: busy, now: Date())   // UUID? or nil
+    ///                                         busyElsewhere: busy, now: Date())   // ReplacementTarget? or nil
     static func replacementTarget(replacing removedId: UUID, in accounts: [AutoSwitchAccount],
-                                  excluded: Set<UUID>, busyElsewhere: Set<UUID>, now: Date) -> UUID? {
+                                  excluded: Set<UUID>, busyElsewhere: Set<UUID>, now: Date) -> ReplacementTarget? {
         let candidates = accounts.filter { $0.id != removedId && isCandidate($0, excluded: excluded) }
-        return thresholdTarget(candidates, busy: busyElsewhere, now: now, pickIndex: { _ in 0 })?.0
+        if let (id, _) = thresholdTarget(candidates, busy: busyElsewhere, now: now, pickIndex: { _ in 0 }) {
+            return ReplacementTarget(id: id, isUsedUp: false, resetsAt: nil)
+        }
+        let usedUp = accounts.enumerated().filter {
+            $0.element.id != removedId && !$0.element.isActive && $0.element.availability == .ready
+                && $0.element.isUsable && !excluded.contains($0.element.id)
+        }.map { (index: $0.offset, account: $0.element, resetsAt: blockingReset($0.element)) }
+        guard let pick = usedUp.min(by: {
+            ($0.resetsAt ?? .distantPast, $0.account.sevenDay, $0.index)
+                < ($1.resetsAt ?? .distantPast, $1.account.sevenDay, $1.index)
+        }) else { return nil }
+        return ReplacementTarget(id: pick.account.id, isUsedUp: true, resetsAt: pick.resetsAt)
+    }
+
+    /// When a used-up account can take over again: the latest `resetsAt` among its windows at 100%
+    /// (a window with no `resetsAt` adds nothing). Nil: unknown, no window at 100% (stale usage) or
+    /// no usage, which sorts as soonest.
+    private static func blockingReset(_ a: AutoSwitchAccount) -> Date? {
+        [(a.fiveHour, a.usage?.fiveHour.resetsAt), (a.sevenDay, a.usage?.sevenDay.resetsAt)]
+            .filter { $0.0 >= 100 }.compactMap(\.1).max()
     }
 
     /// The threshold tiers, healthiest first: 1 = 5h < 91 and 7d < 99 (random within `groupRatio`

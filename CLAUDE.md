@@ -121,7 +121,8 @@ No external dependencies — pure native Swift (SwiftUI, AppKit, Combine, Securi
   global Auto Switch keys on first launch, reconciles accounts on every launch). An account may
   belong to **no** profile: only a never-seen account (not in the `claude-dashboard.placedAccountIds`
   set that reconcile keeps) joins Default; one the user removed from every profile stays in none.
-  Remove from profile is always possible (the active account asks for confirmation first; only that
+  Remove from profile is always possible (the active account asks for confirmation first and Claude Code there switches
+  to a replacement: a candidate, else the used-up ready member that resets soonest, else none; only that
   profile's vault copy is deleted). An account in no profile is still refreshed and listed in Settings
   > Accounts, never an Auto Switch candidate, and shows dimmed and sorted last in the sidebar and on the
   general dashboard (`DashboardViewModel.accountStatesMembersFirst`, caption "In no profile" on the card).

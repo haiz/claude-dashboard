@@ -194,20 +194,30 @@ reconcile (it is new, so not placed). A pasted key that repairs a stored account
 - Remove from profile is **always** possible, Default and the profile's active account included. It
   deletes only that (profile, account) vault copy. For the profile's active account the app asks
   first, and switches that profile's Claude Code away before removing:
-  - **Replacement.** A member of that profile other than the removed account, not excluded from Auto
-    Switch in that profile, that is an Auto Switch candidate there (switch availability `ready`, so
-    a vault login exists and no browser opens; usable, fresh usage below 100% in both windows),
-    ranked by the threshold tiers Auto Switch uses (idle before busy within each tier, `busyElsewhere`
-    as in "Shared accounts across profiles"). Tier 1's random pick is replaced by the first account
-    in dashboard order, so the dialog names the account that is then used. Implemented as
-    `AutoSwitchPlanner.replacementTarget`.
+  - **Replacement**, in order. Implemented as `AutoSwitchPlanner.replacementTarget`, deterministic.
+    1. A member of that profile other than the removed account, not excluded from Auto Switch in
+       that profile, that is an Auto Switch candidate there (switch availability `ready`, so a
+       vault login exists and no browser opens; usable, fresh usage below 100% in both windows),
+       ranked by the threshold tiers Auto Switch uses (idle before busy within each tier,
+       `busyElsewhere` as in "Shared accounts across profiles"). Tier 1's random pick is replaced by
+       the first account in dashboard order, so the dialog names the account that is then used.
+    2. Else the **used-up fallback**: among the other members that are ready (availability `ready`),
+       usable and not excluded, but not candidates (5h or 7d at 100%, or stale or missing usage),
+       the one whose blocking window resets soonest. Its blocking reset is the latest `resetsAt`
+       among its windows at 100%; a window with no `resetsAt`, no window at 100% (stale usage) and
+       missing usage give no time and count as soonest. Ties go to the lower 7d, then dashboard
+       order. Candidates always beat this fallback.
+    3. Else none: every other member is excluded or not ready (see "Without one").
   - **With a replacement.** Title "Remove <email> from <profile>?", message "Claude Code in this
-    folder will switch to <target email> first.", button "Switch and Remove". On confirm the app
+    folder will switch to <target email> first.", and for the used-up fallback this is followed by
+    "<target email> is used up until <time>." (<time> is "HH:mm" when the reset is today, else
+    "d MMM HH:mm"; with no reset time known: "<target email> is used up or its usage is unknown."),
+    button "Switch and Remove". On confirm the app
     switches the profile to the target (the per-profile manual Switch: Switch Log row tagged Manual,
     the profile's in-progress flag) and only after that succeeds removes the account. A failed or
     refused switch removes nothing and shows the switch's error alert.
-  - **Without one.** Message "No other account can take over: the others are excluded, used up (5h or 7d at
-    100%), or need a sign-in. Claude Code in this folder stays signed in to this account and the profile page will warn.", button
+  - **Without one.** Message "No other account can take over: the others are excluded or need a
+    sign-in. Claude Code in this folder stays signed in to this account and the profile page will warn.", button
     "Remove". Removal then only deletes the vault copy; the profile page warns until Claude Code
     there uses a member (the "not a member" warning above).
   - **Recheck at confirm.** The replacement is computed again when the user confirms. A dialog that

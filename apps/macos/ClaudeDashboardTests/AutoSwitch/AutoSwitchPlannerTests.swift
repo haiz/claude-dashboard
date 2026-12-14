@@ -584,10 +584,15 @@ final class AutoSwitchPlannerTests: XCTestCase {
 
     // MARK: Replacement when the active account is removed from a profile
 
-    private func replacement(_ removed: AutoSwitchAccount, _ accounts: [AutoSwitchAccount],
-                             excluded: Set<UUID> = [], busy: Set<UUID> = []) -> UUID? {
+    private func replacementTarget(_ removed: AutoSwitchAccount, _ accounts: [AutoSwitchAccount],
+                                   excluded: Set<UUID> = [], busy: Set<UUID> = []) -> ReplacementTarget? {
         AutoSwitchPlanner.replacementTarget(replacing: removed.id, in: [removed] + accounts,
                                             excluded: excluded, busyElsewhere: busy, now: now)
+    }
+
+    private func replacement(_ removed: AutoSwitchAccount, _ accounts: [AutoSwitchAccount],
+                             excluded: Set<UUID> = [], busy: Set<UUID> = []) -> UUID? {
+        replacementTarget(removed, accounts, excluded: excluded, busy: busy)?.id
     }
 
     func testReplacementPicksTheBestTier() {
@@ -650,11 +655,99 @@ final class AutoSwitchPlannerTests: XCTestCase {
         XCTAssertEqual(replacement(removed, [second, first]), second.id, "first of the group, in list order")
     }
 
-    func testReplacementIsNilWithoutCandidates() {
+    func testReplacementIsNilWhenNoMemberIsReadyAndUsable() {
         let removed = account("a", five: 10, seven: 10, active: true)
-        let full = account("b", five: 100, seven: 10)
-        let noUsage = account("c", five: 0, seven: 0, hasUsage: false)
         let unusable = account("d", five: 0, seven: 0, usable: false)
-        XCTAssertNil(replacement(removed, [full, noUsage, unusable]))
+        let notReady = account("e", five: 100, seven: 10, availability: .notCaptured)
+        let excludedFull = account("f", five: 100, seven: 10)
+        XCTAssertNil(replacement(removed, [unusable, notReady, excludedFull], excluded: [excludedFull.id]))
+    }
+
+    func testReplacementOfACandidateIsNotMarkedUsedUp() {
+        let removed = account("a", five: 10, seven: 10, active: true)
+        let b = account("b", five: 10, seven: 10)
+        XCTAssertEqual(replacementTarget(removed, [b]), ReplacementTarget(id: b.id, isUsedUp: false, resetsAt: nil))
+    }
+
+    // MARK: Used-up fallback (no candidate: every other ready member is at 100% or stale)
+
+    private func at(_ hours: Double) -> Date { now.addingTimeInterval(hours * 3600) }
+
+    func testFallbackPicksTheSoonestResettingUsedUpAccount() {
+        let removed = account("a", five: 10, seven: 10, active: true)
+        let late = account("b", five: 100, seven: 20, fiveResets: at(4))
+        let soon = account("c", five: 100, seven: 20, fiveResets: at(1))
+        XCTAssertEqual(replacementTarget(removed, [late, soon]),
+                       ReplacementTarget(id: soon.id, isUsedUp: true, resetsAt: at(1)))
+    }
+
+    func testFallbackUsesTheLatestResetAmongWindowsAtOneHundred() {
+        let removed = account("a", five: 10, seven: 10, active: true)
+        // Both windows full: blocked until the later one, the week (day 3). The other is blocked
+        // only by its 5h window (2 h) although its 7d reset (day 6) is later but not at 100%.
+        let bothFull = account("b", five: 100, seven: 100, fiveResets: at(1), sevenResets: at(72))
+        let fiveOnly = account("c", five: 100, seven: 40, fiveResets: at(2), sevenResets: at(144))
+        XCTAssertEqual(replacementTarget(removed, [bothFull, fiveOnly]),
+                       ReplacementTarget(id: fiveOnly.id, isUsedUp: true, resetsAt: at(2)))
+    }
+
+    func testFallbackTreatsAnUnknownResetAsSoonest() {
+        let removed = account("a", five: 10, seven: 10, active: true)
+        let dated = account("b", five: 100, seven: 20, fiveResets: at(1))
+        let unknown = account("c", five: 100, seven: 20, fiveResets: nil)
+        XCTAssertEqual(replacementTarget(removed, [dated, unknown]),
+                       ReplacementTarget(id: unknown.id, isUsedUp: true, resetsAt: nil))
+    }
+
+    func testFallbackIgnoresAnUnknownResetOfAWindowWhenTheOtherIsDated() {
+        let removed = account("a", five: 10, seven: 10, active: true)
+        let mixed = account("b", five: 100, seven: 100, fiveResets: nil, sevenResets: at(5))
+        XCTAssertEqual(replacementTarget(removed, [mixed]),
+                       ReplacementTarget(id: mixed.id, isUsedUp: true, resetsAt: at(5)))
+    }
+
+    func testFallbackBreaksResetTiesByLowerSevenDayThenListOrder() {
+        let removed = account("a", five: 10, seven: 10, active: true)
+        let higherWeek = account("b", five: 100, seven: 60, fiveResets: at(1))
+        let lowerWeek = account("c", five: 100, seven: 30, fiveResets: at(1))
+        XCTAssertEqual(replacement(removed, [higherWeek, lowerWeek]), lowerWeek.id)
+        let first = account("d", five: 100, seven: 30, fiveResets: at(1))
+        let second = account("e", five: 100, seven: 30, fiveResets: at(1))
+        XCTAssertEqual(replacement(removed, [first, second]), first.id)
+        XCTAssertEqual(replacement(removed, [second, first]), second.id)
+    }
+
+    func testFallbackCoversStaleAndUnknownUsage() {
+        let removed = account("a", five: 10, seven: 10, active: true)
+        var stale = account("b", five: 20, seven: 20)
+        stale.isFresh = false
+        let noUsage = account("c", five: 0, seven: 0, hasUsage: false)
+        // Both have an unknown reset (soonest); no usage reads as 7d 100, so the stale one wins the tie.
+        XCTAssertEqual(replacementTarget(removed, [noUsage, stale]),
+                       ReplacementTarget(id: stale.id, isUsedUp: true, resetsAt: nil))
+        XCTAssertEqual(replacementTarget(removed, [noUsage]),
+                       ReplacementTarget(id: noUsage.id, isUsedUp: true, resetsAt: nil))
+    }
+
+    func testFallbackSkipsExcludedNotReadyAndUnusableAccounts() {
+        let removed = account("a", five: 10, seven: 10, active: true)
+        let excluded = account("b", five: 100, seven: 20, fiveResets: at(1))
+        let notReady = account("c", five: 100, seven: 20, fiveResets: at(1), availability: .loginExpired)
+        let unusable = account("d", five: 100, seven: 20, fiveResets: at(1), usable: false)
+        let ok = account("e", five: 100, seven: 20, fiveResets: at(9))
+        XCTAssertEqual(replacement(removed, [excluded, notReady, unusable, ok], excluded: [excluded.id]), ok.id)
+    }
+
+    func testACandidateAlwaysBeatsTheFallback() {
+        let removed = account("a", five: 10, seven: 10, active: true)
+        let usedUp = account("b", five: 100, seven: 20, fiveResets: at(0.1))
+        let candidate = account("c", five: 99, seven: 99)
+        XCTAssertEqual(replacementTarget(removed, [usedUp, candidate]),
+                       ReplacementTarget(id: candidate.id, isUsedUp: false, resetsAt: nil))
+    }
+
+    func testFallbackNeverReturnsTheRemovedAccount() {
+        let removed = account("a", five: 100, seven: 100, fiveResets: at(1), availability: .ready)
+        XCTAssertNil(replacement(removed, []))
     }
 }
