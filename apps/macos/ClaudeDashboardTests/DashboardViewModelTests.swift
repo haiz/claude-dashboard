@@ -1604,7 +1604,7 @@ final class DashboardViewModelTests: XCTestCase {
         // it is classified, so a new static row cannot silently miss its section.
         func isStatic(_ item: SidebarItem) -> Bool {
             switch item {
-            case .account: return false
+            case .account, .profile: return false
             case .dashboard, .overview, .pingLog, .switchLog, .help,
                  .settingsProfiles, .settingsAccounts, .settingsGeneral: return true
             }

@@ -123,3 +123,18 @@ exists; an account in no profile joins Default.
   `.claude.json` becomes a member when it is in the account list; otherwise the profile starts empty.
 - Import then runs a refresh, so capture goes through the copied-chain guard: a login that is a copy of
   another profile's vault chain saves nothing and sets `copiedChainFrom`.
+
+## Profile page
+
+- The page lists the profile's member accounts only (dashboard order). Switch, the home tick and the
+  Exclude control act on that profile; Auto Switch (on/off, 5h and 7d thresholds, popover toggle) is
+  that profile's own, Default's included. Home and Exclude exist for members only, on the page and
+  on the account page (the account page shows them for Default members only).
+- Warnings, in this order: `Folder not found: <path>`; `Claude Code may be using '<path>/' (with a
+  trailing slash). Launch it with the line above.`; `This folder's login was copied from <profile
+  name>. Sign in again in this folder.`; the folder's active email is not a member: `Claude Code here
+  uses <email>, which is not in this profile.` plus an "Add to profile" action when the email is a
+  known account (case-insensitive), else `Signed in as <email>, not in your accounts. Add it first.`
+- Remove from profile is disabled while the account is the profile's active one ("Switch this profile
+  to another account first"), and for Default while the account is in no other profile (a reconcile
+  would put it back).

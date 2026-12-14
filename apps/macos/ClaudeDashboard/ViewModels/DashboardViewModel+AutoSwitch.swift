@@ -56,8 +56,7 @@ extension DashboardViewModel {
 
     /// Turning it on near a limit acts now, not at the next refresh.
     func setAutoSwitchEnabled(_ on: Bool) {
-        autoSwitchSettings.isEnabled = on
-        Task { await runAutoSwitch() }
+        setAutoSwitchEnabled(on, in: Profile.defaultId)
     }
 
     /// The account-page and card controls below are Default's: they apply only to its members,
@@ -67,50 +66,33 @@ extension DashboardViewModel {
     }
 
     func isPriorityTarget(_ id: UUID) -> Bool {
-        autoSwitchSettings.priority?.accountId == id
+        isPriorityTarget(id, in: Profile.defaultId)
     }
 
     /// A tick needs the active account or one auto switch could move to, with loaded usage
     /// for the baseline.
     func canTickPriority(_ state: AccountUsageState) -> Bool {
-        isDefaultMember(state.id)
-            && (switchAvailability[state.id] == .ready || isActiveClaudeCodeAccount(state)) && state.usage != nil
-            && !isExcludedFromAutoSwitch(state.id)
+        canTickPriority(state, in: Profile.defaultId)
     }
 
     func isExcludedFromAutoSwitch(_ id: UUID) -> Bool {
-        autoSwitchSettings.excluded.contains(id)
+        isExcludedFromAutoSwitch(id, in: Profile.defaultId)
     }
 
     /// Excluding also unticks the home account; including may make `id` a target now.
     func setExcludedFromAutoSwitch(_ id: UUID, _ on: Bool) {
-        guard isDefaultMember(id) else { return }
-        autoSwitchSettings.setExcluded(id, on)
-        Task { await runAutoSwitch() }
+        setExcludedFromAutoSwitch(id, on, in: Profile.defaultId)
     }
 
     /// The home (bolt) control shows only while auto switch is on, the only thing that reads the
     /// tick. Turning auto switch off hides it but keeps the tick for when it comes back on.
     func showsPriorityControl(_ state: AccountUsageState) -> Bool {
-        isDefaultMember(state.id) && autoSwitchSettings.isEnabled
-            && (canTickPriority(state) || isPriorityTarget(state.id))
+        showsPriorityControl(state, in: Profile.defaultId)
     }
 
     /// Ticks `id` (moving the tick off any other account) or unticks it.
     func togglePriority(for id: UUID) {
-        guard isDefaultMember(id) else { return }
-        if isPriorityTarget(id) {
-            autoSwitchSettings.setPriority(nil)
-            return
-        }
-        let state = accountStates.first { $0.id == id }
-        let baseline = state.flatMap { state in
-            isActiveClaudeCodeAccount(state)
-                ? state.usage.map { AutoSwitchPlanner.priorityBaseline($0, now: Date()) }
-                : state.usage?.fiveHour.resetsAt
-        }
-        autoSwitchSettings.setPriority(AutoSwitchPriority(accountId: id, baseline: baseline))
-        Task { await runAutoSwitch() }
+        togglePriority(for: id, in: Profile.defaultId)
     }
 
     /// Runs every profile's auto switch (`ProfileCoordinator.evaluateAll`). Only Default's

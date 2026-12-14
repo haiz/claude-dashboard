@@ -1,16 +1,27 @@
 import SwiftUI
 
-/// The main window's sidebar, grouped like System Settings. Selecting a row
+/// The main window's sidebar, grouped like System Settings: Usage, Profiles, Accounts, Tools, Settings. Selecting a row
 /// goes through `DashboardViewModel.selectFromSidebar`; `MainWindow` renders the matching pane.
 ///
 ///     NavigationSplitView { SidebarView(viewModel: vm) } detail: { ... }
 struct SidebarView: View {
     @ObservedObject var viewModel: DashboardViewModel
+    @ObservedObject private var profileStore: ProfileStore
+
+    init(viewModel: DashboardViewModel) {
+        self.viewModel = viewModel
+        profileStore = viewModel.profileStore
+    }
 
     var body: some View {
         List(selection: selectionBinding) {
             Section("Usage") {
                 ForEach(SidebarItem.usageItems, id: \.self) { staticRow($0) }
+            }
+            Section("Profiles") {
+                ForEach(profileStore.profiles) { profile in
+                    profileRow(profile).tag(SidebarItem.profile(profile.id))
+                }
             }
             if !viewModel.accountStates.isEmpty {
                 Section("Accounts") {
@@ -48,6 +59,31 @@ struct SidebarView: View {
             }
         }
         .tag(item)
+    }
+
+    /// Name, a "Default" badge on Default, and a star on the selected profile.
+    private func profileRow(_ profile: Profile) -> some View {
+        HStack(spacing: 8) {
+            SettingsIcon(systemImage: "terminal", color: .purple)
+            Text(profile.name)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            if profile.isDefault {
+                Text("Default")
+                    .font(.caption2.bold())
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(Color.secondary.opacity(0.18), in: Capsule())
+            }
+            Spacer(minLength: 4)
+            if profileStore.selectedId == profile.id {
+                Image(systemName: "star.fill")
+                    .font(.caption)
+                    .foregroundStyle(.yellow)
+                    .help("Selected profile")
+                    .accessibilityLabel("Selected profile")
+            }
+        }
     }
 
     private func accountRow(_ state: AccountUsageState) -> some View {

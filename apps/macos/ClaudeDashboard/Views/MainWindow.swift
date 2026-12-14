@@ -80,6 +80,9 @@ struct MainWindow: View {
                 AccountPane(dashboardViewModel: viewModel, state: state)
                     .id(id)
             }
+        case .profile(let id):
+            ProfilePane(viewModel: viewModel, profileId: id)
+                .id(id)
         case .pingLog:
             PingLogView(viewModel: pingLogViewModel)
         case .switchLog:

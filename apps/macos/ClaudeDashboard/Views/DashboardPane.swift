@@ -27,36 +27,8 @@ struct DashboardPane: View {
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
-                        LazyVGrid(
-                            // Cards can show up to three gauges (5h, 7d, and the
-                            // Fable model window when present). Size the column to fit
-                            // three and cap the max so cards don't stretch and leave a
-                            // blank band on the right. Two-gauge cards center their
-                            // gauges within the same width.
-                            columns: [GridItem(.adaptive(minimum: 420, maximum: 480), spacing: 12, alignment: .top)],
-                            alignment: .leading,
-                            spacing: 12
-                        ) {
-                            ForEach(viewModel.accountStates) { state in
-                                AccountCard(
-                                    state: state,
-                                    onResync: { Task { await viewModel.resyncAccount(state.id) } },
-                                    onTogglePin: { viewModel.togglePin(for: state.id) },
-                                    onRefresh: { Task { await viewModel.refreshAll() } },
-                                    onOpenChart: { window in viewModel.openAccount(state.id, window: window) },
-                                    isActiveClaudeCodeAccount: viewModel.isActiveClaudeCodeAccount(state),
-                                    switchAvailability: viewModel.switchAvailability[state.id],
-                                    onSwitchClaudeCode: { Task { await viewModel.requestSwitchClaudeCode(to: state.id) } },
-                                    isSwitchingClaudeCode: viewModel.isSwitchingClaudeCode,
-                                    isPriorityTarget: viewModel.isPriorityTarget(state.id),
-                                    onTogglePriority: viewModel.showsPriorityControl(state)
-                                        ? { viewModel.togglePriority(for: state.id) } : nil,
-                                    critical: viewModel.criticalBadge(for: state),
-                                    burnAnimal: viewModel.burnAnimalSource(for: state),
-                                    isCompact: false
-                                )
-                            }
-                        }
+                        AccountCardGrid(viewModel: viewModel, states: viewModel.accountStates,
+                                        profileId: Profile.defaultId)
                         .padding(.horizontal, 20)
                         .padding(.bottom, 20)
                         .id(Self.scrollTopID)
@@ -90,5 +62,62 @@ struct DashboardPane: View {
         }
         .padding()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// The grid of account cards, for the general dashboard and for a profile page. Switch, the
+/// home tick and the active dot act on `profileId`; the general dashboard passes Default.
+///
+///     AccountCardGrid(viewModel: vm, states: vm.accountStates(in: profile.id), profileId: profile.id,
+///                     onRemove: { state in ... })
+struct AccountCardGrid: View {
+    @ObservedObject var viewModel: DashboardViewModel
+    let states: [AccountUsageState]
+    let profileId: UUID
+    /// Non-nil on a profile page: the card menu gets Exclude from Auto Switch (bound to that
+    /// profile) and Remove from profile.
+    var onRemove: ((AccountUsageState) -> Void)? = nil
+
+    var body: some View {
+        LazyVGrid(
+            // Cards can show up to three gauges (5h, 7d, and the
+            // Fable model window when present). Size the column to fit
+            // three and cap the max so cards don't stretch and leave a
+            // blank band on the right. Two-gauge cards center their
+            // gauges within the same width.
+            columns: [GridItem(.adaptive(minimum: 420, maximum: 480), spacing: 12, alignment: .top)],
+            alignment: .leading,
+            spacing: 12
+        ) {
+            ForEach(states) { state in card(state) }
+        }
+    }
+
+    private func card(_ state: AccountUsageState) -> some View {
+        let isProfilePage = onRemove != nil
+        return AccountCard(
+            state: state,
+            onResync: { Task { await viewModel.resyncAccount(state.id) } },
+            onTogglePin: { viewModel.togglePin(for: state.id) },
+            onRefresh: { Task { await viewModel.refreshAll() } },
+            onOpenChart: { window in viewModel.openAccount(state.id, window: window) },
+            isActiveClaudeCodeAccount: viewModel.isActive(state, in: profileId),
+            switchAvailability: viewModel.switchAvailability(for: state.id, in: profileId),
+            onSwitchClaudeCode: { Task { await viewModel.requestSwitchClaudeCode(to: state.id, in: profileId) } },
+            isSwitchingClaudeCode: viewModel.isSwitchingClaudeCode,
+            isPriorityTarget: viewModel.isPriorityTarget(state.id, in: profileId),
+            onTogglePriority: viewModel.showsPriorityControl(state, in: profileId)
+                ? { viewModel.togglePriority(for: state.id, in: profileId) } : nil,
+            isExcluded: viewModel.isExcludedFromAutoSwitch(state.id, in: profileId),
+            onToggleExcluded: isProfilePage ? {
+                viewModel.setExcludedFromAutoSwitch(
+                    state.id, !viewModel.isExcludedFromAutoSwitch(state.id, in: profileId), in: profileId)
+            } : nil,
+            onRemoveFromProfile: onRemove.map { remove in { remove(state) } },
+            removeBlock: isProfilePage ? viewModel.removalBlock(for: state.id, from: profileId) : nil,
+            critical: viewModel.criticalBadge(for: state),
+            burnAnimal: viewModel.burnAnimalSource(for: state),
+            isCompact: false
+        )
     }
 }

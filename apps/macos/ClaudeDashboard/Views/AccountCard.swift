@@ -16,6 +16,15 @@ struct AccountCard: View {
     var isPriorityTarget: Bool = false
     /// nil hides the tick button (account cannot be ticked).
     var onTogglePriority: (() -> Void)? = nil
+    /// Profile page only: this account is excluded from that profile's Auto Switch.
+    var isExcluded: Bool = false
+    /// Profile page only: non-nil adds "Exclude from Auto Switch" to the card menu (and, while
+    /// excluded, a marker that includes it again).
+    var onToggleExcluded: (() -> Void)? = nil
+    /// Profile page only: non-nil adds "Remove from profile" to the card menu.
+    var onRemoveFromProfile: (() -> Void)? = nil
+    /// Why "Remove from profile" is disabled; nil enables it.
+    var removeBlock: String? = nil
     /// Non-nil shows the flame: orange for critical, red for high critical.
     var critical: CriticalBadge? = nil
     /// The 5h ring's animal (`DashboardViewModel.burnAnimalSource(for:)`); no default, so a
@@ -65,6 +74,18 @@ struct AccountCard: View {
                                 .padding(.horizontal, 3)
                                 .help(critical.help)
                                 .accessibilityLabel(critical.level.label)
+                        }
+                        if isExcluded, let onToggleExcluded {
+                            Button {
+                                onToggleExcluded()
+                            } label: {
+                                Image(systemName: "nosign")
+                                    .font(.callout)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(Self.iconButtonStyle)
+                            .help("Excluded from Auto Switch in this profile. Click to include it again")
+                            .accessibilityLabel("Excluded from Auto Switch")
                         }
                         if let onTogglePriority {
                             Button {
@@ -142,6 +163,20 @@ struct AccountCard: View {
                     state.account.isPinned ? "Unpin" : "Pin to Top",
                     systemImage: state.account.isPinned ? "pin.slash" : "pin"
                 )
+            }
+            if let onToggleExcluded {
+                Toggle("Exclude from Auto Switch", isOn: Binding(get: { isExcluded }, set: { _ in onToggleExcluded() }))
+                .help("Auto Switch never moves Claude Code in this profile to this account; a manual Switch still can")
+            }
+            if let onRemoveFromProfile {
+                Divider()
+                Button(role: .destructive) {
+                    onRemoveFromProfile()
+                } label: {
+                    Label("Remove from profile", systemImage: "minus.circle")
+                }
+                .disabled(removeBlock != nil)
+                .help(removeBlock ?? "Take this account out of this profile; its login copy here is deleted")
             }
         }
         .contentShape(Rectangle())

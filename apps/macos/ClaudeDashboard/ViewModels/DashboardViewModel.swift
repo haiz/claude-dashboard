@@ -302,6 +302,12 @@ final class DashboardViewModel: ObservableObject {
                 self?.syncStates(with: accounts)
             }
             .store(in: &cancellables)
+        // A deleted profile cannot stay selected in the sidebar.
+        profiles.$profiles
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.reselectIfProfileGone() }
+            .store(in: &cancellables)
         // Views observe this model only; forward the nested objects' changes to them.
         switchSettings.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
@@ -875,7 +881,7 @@ final class DashboardViewModel: ObservableObject {
 
     /// Each profile copies its active Claude Code login into its vault and recomputes what
     /// each member's Switch button can do (`ProfileCoordinator`); `switchAvailability` is Default's.
-    private func refreshClaudeCodeSwitchState() async {
+    func refreshClaudeCodeSwitchState() async {
         await profileCoordinator.refreshSwitchState()
         guard let runtime = profileCoordinator.runtimes[Profile.defaultId], runtime.switcher != nil else { return }
         switchAvailability = runtime.availability
@@ -961,7 +967,7 @@ final class DashboardViewModel: ObservableObject {
 
     /// Claude Code in the profile uses the account now: Default's view model copy, else the
     /// profile's runtime (as of its last refresh).
-    private func isActive(_ state: AccountUsageState, in profileId: UUID) -> Bool {
+    func isActive(_ state: AccountUsageState, in profileId: UUID) -> Bool {
         profileId == Profile.defaultId
             ? isActiveClaudeCodeAccount(state)
             : profileCoordinator.isActive(state.id, in: profileId)
