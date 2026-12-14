@@ -43,7 +43,7 @@ final class ProfileCoordinatorTests: XCTestCase {
 
     // MARK: Fixtures
 
-    private func makeCoordinator() -> ProfileCoordinator {
+    private func makeCoordinator(defaultAutoSwitch: AutoSwitchController? = nil) -> ProfileCoordinator {
         let kc = self.kc, user = self.user, home = self.home!
         return ProfileCoordinator(
             profileStore: profileStore, accountStore: accountStore, keychain: kc, keychainAccount: user,
@@ -56,7 +56,7 @@ final class ProfileCoordinatorTests: XCTestCase {
                     config: ClaudeConfigFile(fileURL: ConfigDirectory.claudeJSONURL(for: profile.configDir, home: home)),
                     now: Date.init, sleep: { _ in }, isCopiedChain: hooks.isCopiedChain)
             },
-            now: Date.init)
+            now: Date.init, defaultAutoSwitch: defaultAutoSwitch)
     }
 
     private func signIn(_ configDir: String?, as account: Account, token: String) throws {
@@ -271,6 +271,28 @@ final class ProfileCoordinatorTests: XCTestCase {
         XCTAssertEqual(pSettings.excluded, [])
         XCTAssertNil(defaultSettings.priority)
         XCTAssertNil(try vault(p.id).load(a.id))
+    }
+
+    func testLaunchReconcileReloadsInjectedDefaultSettings() throws {
+        let gone = UUID()
+        profileStore.updateAutoSwitch(Profile.defaultId) {
+            $0.excluded = [a.id, gone]
+            $0.priorityAccountId = gone
+        }
+        // Built (and read) before the coordinator's launch reconcile prunes `gone`.
+        let controller = AutoSwitchController(
+            settings: AutoSwitchSettings(profileStore: profileStore, profileId: Profile.defaultId),
+            logStore: AutoSwitchLogStore(dbPath: home.appendingPathComponent("default-log.db").path))
+        XCTAssertEqual(controller.settings.excluded, [a.id, gone])
+
+        let coordinator = makeCoordinator(defaultAutoSwitch: controller)
+
+        XCTAssertTrue(coordinator.runtimes[Profile.defaultId]?.autoSwitch === controller)
+        XCTAssertEqual(controller.settings.excluded, [a.id])
+        XCTAssertNil(controller.settings.priority)
+        // A later write does not bring the pruned id back.
+        controller.settings.setExcluded(b.id, true)
+        XCTAssertEqual(profileStore.profile(Profile.defaultId)?.autoSwitch.excluded, [a.id, b.id])
     }
 
     func testRuntimesFollowTheProfileList() async throws {

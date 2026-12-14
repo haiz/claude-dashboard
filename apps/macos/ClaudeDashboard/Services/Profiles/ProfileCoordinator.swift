@@ -75,6 +75,8 @@ final class ProfileCoordinator: ObservableObject {
         }
         deleteVaultKeys(profileStore.reconcile(existingAccountIds: accountIds))
         syncRuntimes()
+        // The injected Default controller read its settings before the reconcile above pruned them.
+        for runtime in runtimes.values { runtime.autoSwitch.settings.reload() }
 
         // After the hop the store's `profiles` already holds the new value (`@Published`
         // emits before the write), so a new runtime's settings read the new profile.
