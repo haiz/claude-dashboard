@@ -727,7 +727,8 @@ final class DashboardViewModel: ObservableObject {
     /// Why Re-sync refused the profile's session: it belongs to another Claude
     /// account. Names both accounts when known and the two ways out, so the card's
     /// standing "login, then re-sync" line is not followed in a loop.
-    /// Same text as Windows `resync::different_account_message`.
+    /// Windows `resync::different_account_message` has the same text except that it says
+    /// "profile" where macOS says "Browser profile".
     ///
     ///     differentAccountMessage(.chrome, profileName: "Work",
     ///                             signedInEmail: "b@x.com", expectedEmail: "a@x.com")

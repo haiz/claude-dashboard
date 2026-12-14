@@ -73,12 +73,16 @@ gets `invalid_grant` and Claude Code clears the login).
   that profile's vault copy, only for accounts that belong to the profile. The mismatch check
   compares against the same profile's vault.
 - **Copied-chain guard:** an imported or captured refresh token that equals the same account's vault
-  copy in another profile means the login was copied between folders: refuse the import, do not save
-  the capture, and tell the user to sign in again in that folder.
+  copy in another profile means the login was copied between folders. An import still creates the
+  profile, with a warning (`copiedChainFrom`, "This folder's login was copied from ..."), but the login
+  is not captured; a capture saves nothing; a Switch away from that login overwrites the slot without
+  saving the copy into this profile's vault. The user is told to sign in again in that folder.
 - A Switch to an account with no usable vault copy for that profile runs the browser authorization
   flow and stores the new grant under that profile's key.
 - Copying credentials between directories by hand stays unsafe; the app never does it.
 - Deleting a profile removes its vault copies only; never its folder, Keychain entry or `.claude.json`.
+- A non-member signed in to a profile: switching away captures its chain into that profile's vault,
+  and the next reconcile deletes that copy as a non-member key. (Known; whether to keep it is open.)
 
 ## Migration
 
@@ -94,11 +98,27 @@ Trigger: the `profiles` key is absent. Automatic on the first launch of the new 
 4. Vault: nothing to do (Default keeps bare UUID keys).
 5. Switch Log: columns added on open; old rows read as Default.
 
+Downgrade then upgrade: Auto Switch settings changed in the older build (it writes only the legacy
+keys) are not read back; the stored Default settings win and their next write-back overwrites the
+legacy keys. (Known; whether to re-import them is open.)
+
 **Reconcile** on every launch and account-store change: drop account ids that no longer exist from
 every profile; delete vault items (bare and `<profileId>:<accountId>` keys) whose account no longer
 exists; an account in no profile joins Default. Reconcile runs against the account store's
 current list, not the snapshot an earlier change emitted (several adds in one turn emit one
 snapshot each, and a stale one would drop the later accounts).
+
+Reconcile is destructive (it drops members, prunes excluded and home ticks, which Default writes back
+over the legacy keys, and deletes vault copies), so it never runs on an untrusted account list:
+
+- The account store was quarantined this launch (its bytes were unreadable and moved aside), or
+- the list is empty while some profile still names accounts (for example a newer schema this build
+  cannot read).
+
+Then only the safe half runs: an account in no profile joins Default; nothing is dropped or deleted.
+After an unreadable `profiles` blob was backed up and the list started over (Default only), that
+launch deletes only Default's (bare-UUID) vault keys; the other profiles' copies stay, so restoring
+the backup restores their logins.
 
 **Adding accounts** (Add Account wizard, scan and pasted key): an "Add to profiles" checklist, one
 toggle per profile, shown when more than one profile exists. The profile the wizard was opened from
@@ -119,13 +139,19 @@ reconcile. A pasted key that repairs a stored account changes no profile.
 - Each evaluation runs every profile's controller sequentially (Default first, then creation order)
   on the latest usage, each seeing `busyElsewhere` updated by the decisions before it, so two
   profiles never pick the same non-critical account in one evaluation.
+- Evaluations are serial: one that starts while another runs waits for it, then reads the state its
+  switch left, so overlapping evaluations never switch a profile twice.
+- A switch (manual or auto) claims its profile for its duration; an evaluation skips a profile whose
+  switch is running, and a second switch into it does not start. A manual Switch waiting on a
+  browser sign-in in one profile does not hold up the other profiles' auto switch.
 - Claude Desktop switching applies to Default only.
 
 ## Existing folders
 
 - Candidates: direct children of home named `.claude-*` that are directories holding a `.claude.json`,
-  sorted by path. `~/.claude` never matches. Paths already used by a profile (canonical compare) and
-  declined folders are left out.
+  sorted by path. `~/.claude` never matches. Paths already used by a profile (canonical compare) are
+  left out. Declining a folder ("Not now") removes it from the automatic offer only; Settings >
+  Profiles still lists it, dimmed, after the others.
 - Import names the profile after the folder with the leading `.claude-` removed (`.claude-backend` is
   `backend`); an empty remainder keeps the folder name.
 - The account whose email (case-insensitive) matches `oauthAccount.emailAddress` in the folder's
@@ -152,8 +178,9 @@ reconcile. A pasted key that repairs a stored account changes no profile.
 
 - **General dashboard:** each card shows one chip per profile where the account is active (a profile
   where Claude Code's `.claude.json` names its email, member or not). Switch acts on the profiles that
-  contain the account and offer a Switch (`.active` offers none): one is a plain button, two or more
-  a menu with an item "Switch <profile> to this account" each. The home tick stays Default's.
+  contain the account and offer a Switch (`.active` offers none): one is a plain button (its help
+  names the profile, "Switch <profile> to this account", unless it is Default), two or more a menu
+  with an item "Switch <profile> to this account" each. The home tick stays Default's.
 - **Menu bar label** (and the red sync-failing mark) follows the selected profile, among its members
   only: the pinned account with usage, else the profile's active account with usage, else its first
   account by burn rate with usage; with no usage anywhere the same order without that condition. A

@@ -110,8 +110,9 @@ No external dependencies — pure native Swift (SwiftUI, AppKit, Combine, Securi
   `auto_switch_logs.db`: each switch and failed attempt, and one row per no-candidate stretch; manual Switch presses are logged
   there too, tagged Manual via the `trig` column, 0 auto / 1 manual). It only uses `.ready` accounts via
   `ClaudeCodeSwitcher.switchTo`: never a browser, never `switchMessage`. An account with
-  **Exclude from Auto Switch** on (account page; `autoSwitchExcludedAccountIds`, joined to the
-  planner's `excluded` set) is never a target at any tier; excluding the home account unticks it.
+  **Exclude from Auto Switch** on is never a target at any tier; excluding the home account unticks it.
+  The account page's Exclude (and home tick) are Default's (its settings, written back to
+  `autoSwitchExcludedAccountIds`); each other profile's excludes live on that profile's page.
   Spec: `docs/superpowers/specs/2026-10-13-auto-switch-design.md`.
 - **Profiles** (`Services/Profiles/`): a profile is one Claude Code config folder
   (`CLAUDE_CONFIG_DIR`) with its accounts and its own Auto Switch. **Default** (`configDir` nil,
@@ -119,7 +120,9 @@ No external dependencies — pure native Swift (SwiftUI, AppKit, Combine, Securi
   the profiles, the selected one, vault keys written and declined folders (migrates from the
   global Auto Switch keys on first launch, reconciles accounts on every launch).
   `ProfileCoordinator` builds one `ProfileRuntime` per profile (its switcher, `AutoSwitchController`
-  and last refresh result) and evaluates them sequentially, Default first. `ConfigDirectory` is pure:
+  and last refresh result) and evaluates them sequentially, Default first; evaluations are serial and a
+  profile whose switch is running (`ProfileRuntime.isSwitching`) is skipped. Reconcile never runs its
+  destructive part on an untrusted account list (quarantined store, or empty while profiles name accounts). `ConfigDirectory` is pure:
   canonical path (`~` expanded, trailing `/` removed, symlinks not resolved), Keychain service
   (`Claude Code-credentials-` + first 8 hex of SHA-256 of the literal path; Default has no suffix),
   file locations, slug and launch line. `ProfileCredentialVault` is the vault per profile: key is the
@@ -128,7 +131,8 @@ No external dependencies — pure native Swift (SwiftUI, AppKit, Combine, Securi
   offers `~/.claude-*` folders holding a `.claude.json`; `ProfileActivityProbe` tells whether a
   folder is in use (a `projects/*/*.jsonl` changed in the last 30 minutes), which feeds
   `busyElsewhere`: a non-critical target is chosen among accounts not active in an in-use
-  profile first. The menu bar, popover and dashboard cards follow the selected profile. The
+  profile first. The menu bar and popover follow the selected profile; the general dashboard shows
+  every account (with a chip per profile where it is active), a profile page only its members. The
   `chromeProfilePath` / `chromeProfileName` JSON keys of `Account` do not change. Claude Desktop
   switching stays Default only.
   Spec: `docs/superpowers/specs/2026-12-14-claude-code-profiles-design.md`; rules and fixture:
