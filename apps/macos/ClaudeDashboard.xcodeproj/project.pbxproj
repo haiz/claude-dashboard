@@ -67,6 +67,7 @@
 		3BF60AFACFB6A826612DEFD2 /* UsageAPIService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D57AC22215AA530FAC3ED67 /* UsageAPIService.swift */; };
 		3C3CF42B72A7A13FC4F55746 /* ProfilesSettingsPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA6A19E506A1C5F02A38CBF5 /* ProfilesSettingsPane.swift */; };
 		3E7D4FD384102D8991B29124 /* AnimalDisplayClock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41196DD985C3895A403E9F40 /* AnimalDisplayClock.swift */; };
+		3E9963951359376BDD88C9B6 /* MainQueueDrain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84D55F89B78A03F78DB1F082 /* MainQueueDrain.swift */; };
 		3ECCDE9D2749D5C1C2BA5A8B /* Profile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17490BA2A5BB219999135CA0 /* Profile.swift */; };
 		40B53D7BDE58E7D4BDB21ED5 /* UsageRatioStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDC2FF15CF85CB89A6E8154A /* UsageRatioStore.swift */; };
 		411CACBC4F1791E139BDF4BA /* AccountDetailViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CC442D5CD274FE704D4AC0F /* AccountDetailViewModel.swift */; };
@@ -448,6 +449,7 @@
 		82BD8EADA1A53C63A8745853 /* MainWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainWindow.swift; sourceTree = "<group>"; };
 		839A2FFF474675F3980B7B6F /* UsageRatioChartTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageRatioChartTests.swift; sourceTree = "<group>"; };
 		8454A54E81908E1F697644E4 /* UsageLogModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageLogModels.swift; sourceTree = "<group>"; };
+		84D55F89B78A03F78DB1F082 /* MainQueueDrain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainQueueDrain.swift; sourceTree = "<group>"; };
 		84D76299585A3672F3ADD331 /* PingService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PingService.swift; sourceTree = "<group>"; };
 		8539697E193D19F4B3E8F24C /* SidebarItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarItem.swift; sourceTree = "<group>"; };
 		85466D536408CB51A8662E02 /* CriticalSettingsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CriticalSettingsTests.swift; sourceTree = "<group>"; };
@@ -924,6 +926,7 @@
 				E79918B674CD362BA9D015E4 /* AddProfileFormTests.swift */,
 				803D99148CE1B79DF403BE3D /* ConfigDirectoryContractTests.swift */,
 				FB63394CDC133F8D8DE5BFEE /* ExistingFolderScannerTests.swift */,
+				84D55F89B78A03F78DB1F082 /* MainQueueDrain.swift */,
 				B9D66F573E4F1657418726BE /* MenuBarProfileTests.swift */,
 				64310F0DB532184E8CFE3597 /* ProfileActivityProbeTests.swift */,
 				2A00D64E2B0ECCA86FE8989D /* ProfileAutoSwitchTests.swift */,
@@ -1062,7 +1065,7 @@
 			path = LaunchAtLogin;
 			sourceTree = "<group>";
 		};
-		"TEMP_1EF4D662-58C8-417B-AA4F-B81CB9A04928" /* Resources */ = {
+		"TEMP_032310C8-3EA5-4F6D-89F5-B736E7EAF0F4" /* Resources */ = {
 			isa = PBXGroup;
 			children = (
 			);
@@ -1267,6 +1270,7 @@
 				9951FC8BB5ECA8BE4B220B65 /* LimitResetBadgeLayoutTests.swift in Sources */,
 				8246B1B60BADC71E3376B02E /* LimitResetsContractTests.swift in Sources */,
 				DB5123E2218A55B612C26724 /* LimitResetsTextTests.swift in Sources */,
+				3E9963951359376BDD88C9B6 /* MainQueueDrain.swift in Sources */,
 				924D219F90D34BE86951B7DB /* ManualKeyContractTests.swift in Sources */,
 				E54289326B8471DAABA189CF /* ManualKeyInputTests.swift in Sources */,
 				667F013D8C979684131DD6D2 /* ManualKeyOutcomeTests.swift in Sources */,

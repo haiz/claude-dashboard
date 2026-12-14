@@ -43,7 +43,7 @@ final class ProfilePaneModelTests: XCTestCase {
             autoSwitchLogStore: AutoSwitchLogStore(dbPath: home.appendingPathComponent("switch.db").path),
             home: home)
         // The store's first emission re-syncs the states on the next main-queue turn; let it land first.
-        try await Task.sleep(nanoseconds: 50_000_000)
+        await drainMainQueue()
         // Burn-rate order as the dashboard shows it: c, a, b.
         vm.accountStates = [c, a, b].map { AccountUsageState(id: $0.id, account: $0) }
     }

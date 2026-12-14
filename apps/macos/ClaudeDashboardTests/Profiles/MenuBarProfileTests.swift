@@ -47,7 +47,7 @@ final class MenuBarProfileTests: XCTestCase {
             home: home)
         // Burn-rate order as the dashboard shows it: a, c, b; every account has usage.
         // The store's first emission re-syncs the states on the next main-queue turn; let it land first.
-        try await Task.sleep(nanoseconds: 50_000_000)
+        await drainMainQueue()
         vm.accountStates = [a, c, b].map { AccountUsageState(id: $0.id, account: $0, usage: Self.usage()) }
     }
 
