@@ -276,6 +276,20 @@ enum AutoSwitchPlanner {
         return .stay(.noCandidate)
     }
 
+    /// Who takes over Claude Code in a profile when its active account `removedId` is removed: the
+    /// threshold tiers' pick over the candidates (`isCandidate`, so not excluded, ready, fresh and
+    /// below 100%) other than the removed account. Idle before busy within a tier, as in `decide`.
+    /// Tier 1's random pick is the first account of the top group (dashboard order), so a dialog can
+    /// name the account that is then used.
+    ///
+    ///     AutoSwitchPlanner.replacementTarget(replacing: active.id, in: accounts, excluded: settings.excluded,
+    ///                                         busyElsewhere: busy, now: Date())   // UUID? or nil
+    static func replacementTarget(replacing removedId: UUID, in accounts: [AutoSwitchAccount],
+                                  excluded: Set<UUID>, busyElsewhere: Set<UUID>, now: Date) -> UUID? {
+        let candidates = accounts.filter { $0.id != removedId && isCandidate($0, excluded: excluded) }
+        return thresholdTarget(candidates, busy: busyElsewhere, now: now, pickIndex: { _ in 0 })?.0
+    }
+
     /// The threshold tiers, healthiest first: 1 = 5h < 91 and 7d < 99 (random within `groupRatio`
     /// of the top score), 2 = 7d < 99 with the lowest 5h, 3 = the lowest 7d. Within a tier the
     /// candidates not in `busy` (active in another profile in use) are tried before the busy ones,

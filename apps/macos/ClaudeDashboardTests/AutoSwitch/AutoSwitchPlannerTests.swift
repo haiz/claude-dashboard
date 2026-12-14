@@ -581,4 +581,80 @@ final class AutoSwitchPlannerTests: XCTestCase {
         let b = account("b", five: 0, seven: 10)
         XCTAssertEqual(decide(snapshot([a, b], priority: home(a))), .switchTo(b.id, .threshold(tier: 1)))
     }
+
+    // MARK: Replacement when the active account is removed from a profile
+
+    private func replacement(_ removed: AutoSwitchAccount, _ accounts: [AutoSwitchAccount],
+                             excluded: Set<UUID> = [], busy: Set<UUID> = []) -> UUID? {
+        AutoSwitchPlanner.replacementTarget(replacing: removed.id, in: [removed] + accounts,
+                                            excluded: excluded, busyElsewhere: busy, now: now)
+    }
+
+    func testReplacementPicksTheBestTier() {
+        let removed = account("a", five: 10, seven: 10, active: true)
+        let tier3 = account("b", five: 10, seven: 99.5)
+        let tier2 = account("c", five: 92, seven: 10)
+        let tier1 = account("d", five: 10, seven: 10)
+        XCTAssertEqual(replacement(removed, [tier3, tier2, tier1]), tier1.id)
+        XCTAssertEqual(replacement(removed, [tier3, tier2]), tier2.id)
+        XCTAssertEqual(replacement(removed, [tier3]), tier3.id)
+    }
+
+    func testReplacementSkipsExcludedAccounts() {
+        let removed = account("a", five: 10, seven: 10, active: true)
+        let b = account("b", five: 0, seven: 5)
+        let c = account("c", five: 50, seven: 50)
+        XCTAssertEqual(replacement(removed, [b, c], excluded: [b.id]), c.id)
+        XCTAssertNil(replacement(removed, [b, c], excluded: [b.id, c.id]))
+    }
+
+    func testReplacementSkipsAccountsThatAreNotReady() {
+        let removed = account("a", five: 10, seven: 10, active: true)
+        let notCaptured = account("b", five: 0, seven: 5, availability: .notCaptured)
+        let expired = account("c", five: 0, seven: 5, availability: .loginExpired)
+        let unknown = account("d", five: 0, seven: 5, availability: nil)
+        let ready = account("e", five: 60, seven: 60)
+        XCTAssertEqual(replacement(removed, [notCaptured, expired, unknown, ready]), ready.id)
+        XCTAssertNil(replacement(removed, [notCaptured, expired, unknown]))
+    }
+
+    func testReplacementNeverReturnsTheRemovedAccount() {
+        // Even if the list marks it as an ordinary ready account, and it is the healthiest.
+        let removed = account("a", five: 0, seven: 0, availability: .ready)
+        let other = account("b", five: 80, seven: 80)
+        XCTAssertEqual(replacement(removed, [other]), other.id)
+        XCTAssertNil(replacement(removed, []))
+    }
+
+    func testReplacementPrefersIdleOverBusyInTheSameTier() {
+        let removed = account("a", five: 10, seven: 10, active: true)
+        let busyOne = account("b", five: 0, seven: 5)
+        let idleOne = account("c", five: 40, seven: 40)
+        XCTAssertEqual(replacement(removed, [busyOne, idleOne], busy: [busyOne.id]), idleOne.id)
+    }
+
+    func testReplacementHealthierTierBeatsIdle() {
+        let removed = account("a", five: 10, seven: 10, active: true)
+        let busyTier1 = account("b", five: 0, seven: 5)
+        let idleTier2 = account("c", five: 92, seven: 10)
+        XCTAssertEqual(replacement(removed, [busyTier1, idleTier2], busy: [busyTier1.id]), busyTier1.id)
+        XCTAssertEqual(replacement(removed, [busyTier1], busy: [busyTier1.id]), busyTier1.id,
+                       "a busy account is still the answer when nothing else exists")
+    }
+
+    func testReplacementIsDeterministicWithinTierOne() {
+        let removed = account("a", five: 10, seven: 10, active: true)
+        let first = account("b", five: 10, seven: 10)
+        let second = account("c", five: 10, seven: 10)
+        XCTAssertEqual(replacement(removed, [first, second]), first.id)
+        XCTAssertEqual(replacement(removed, [second, first]), second.id, "first of the group, in list order")
+    }
+
+    func testReplacementIsNilWithoutCandidates() {
+        let removed = account("a", five: 10, seven: 10, active: true)
+        let full = account("b", five: 100, seven: 10)
+        let noUsage = account("c", five: 0, seven: 0, hasUsage: false)
+        let unusable = account("d", five: 0, seven: 0, usable: false)
+        XCTAssertNil(replacement(removed, [full, noUsage, unusable]))
+    }
 }

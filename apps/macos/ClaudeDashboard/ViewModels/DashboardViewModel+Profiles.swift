@@ -35,7 +35,7 @@ struct ProfileSwitchTarget: Identifiable, Equatable {
 ///
 ///     vm.accountStates(in: profile.id)                  // member cards, burn-rate order
 ///     vm.setExcludedFromAutoSwitch(id, true, in: profile.id)
-///     vm.removalPrompt(for: state, from: profile)       // nil, or the confirmation for the active account
+///     await vm.removalPrompt(for: state, from: profile) // nil, or the confirmation for the active account
 extension DashboardViewModel {
 
     // MARK: - Members
@@ -71,22 +71,75 @@ extension DashboardViewModel {
         return placed + accountStates.filter { isInNoProfile($0.id) }
     }
 
-    /// What the profile page asks before removing an account.
+    /// What the profile page asks before removing an account. `replacementId`: the member Claude
+    /// Code there switches to first (nil: no one can take over, the removal leaves it signed in).
     struct RemovalPrompt: Equatable {
         let title: String
         let message: String
+        let confirmTitle: String
+        let replacementId: UUID?
     }
 
-    /// Removal is never refused; the profile's active account only needs a confirmation (Claude
-    /// Code there stays signed in to it). Nil: remove at once. As of the last refresh.
+    static let removalReplacementGoneMessage = "The account to switch to is no longer available. Try again."
+
+    /// Removal is never refused; the profile's active account needs a confirmation that names the
+    /// member Claude Code switches to first (`AutoSwitchPlanner.replacementTarget`), or says no one can
+    /// take over. Nil: not the active account, remove at once. As of the last refresh.
     ///
-    ///     vm.removalPrompt(for: state, from: profile)?.title   // "Remove a@x.com from Work?"
-    func removalPrompt(for state: AccountUsageState, from profile: Profile) -> RemovalPrompt? {
+    ///     await vm.removalPrompt(for: state, from: profile)?.title   // "Remove a@x.com from Work?"
+    func removalPrompt(for state: AccountUsageState, from profile: Profile) async -> RemovalPrompt? {
         guard isActive(state, in: profile.id) else { return nil }
+        let title = "Remove \(state.account.email ?? state.account.name) from \(profile.name)?"
+        guard let replacementId = await replacementId(for: state, in: profile),
+              let target = accountStates.first(where: { $0.id == replacementId }) else {
+            return RemovalPrompt(
+                title: title,
+                message: "No other account can take over (none ready, or all excluded). "
+                    + "Claude Code in this folder stays signed in to this account and the profile page will warn.",
+                confirmTitle: "Remove", replacementId: nil)
+        }
         return RemovalPrompt(
-            title: "Remove \(state.account.email ?? state.account.name) from \(profile.name)?",
-            message: "Claude Code in this folder stays signed in to this account. "
-                + "The profile page will warn until you switch it to a member.")
+            title: title,
+            message: "Claude Code in this folder will switch to \(target.account.email ?? target.account.name) first.",
+            confirmTitle: "Switch and Remove", replacementId: replacementId)
+    }
+
+    /// The member that takes over the profile's Claude Code when `state` leaves it. Reads the
+    /// profile's current members from the store, not from the (possibly older) value passed in.
+    private func replacementId(for state: AccountUsageState, in profile: Profile) async -> UUID? {
+        guard let current = profileStore.profile(profile.id) else { return nil }
+        let busy = await profileCoordinator.busyElsewhere(for: current.id)
+        return AutoSwitchPlanner.replacementTarget(
+            replacing: state.id, in: autoSwitchAccounts(for: current),
+            excluded: autoSwitchSettings(for: profile.id)?.excluded ?? [], busyElsewhere: busy, now: now())
+    }
+
+    /// Runs the removal the user confirmed in `prompt` (what the dialog showed). The replacement is
+    /// computed again: a named target that changed or vanished stops with an alert and removes
+    /// nothing; the no-replacement message still removes without switching. A named target is
+    /// switched to first (the profile's manual Switch), and the account is removed only if that
+    /// worked; a failure shows the switch's alert. An account no longer active there is just removed.
+    ///
+    ///     await vm.confirmRemoval(of: state, from: profile, as: prompt)
+    func confirmRemoval(of state: AccountUsageState, from profile: Profile, as prompt: RemovalPrompt) async {
+        if let seen = prompt.replacementId {
+            guard let fresh = await removalPrompt(for: state, from: profile) else {
+                profileCoordinator.removeAccount(state.id, from: profile.id)
+                return
+            }
+            guard fresh.replacementId == seen else {
+                switchMessage = Self.removalReplacementGoneMessage
+                return
+            }
+            guard await switchClaudeCode(to: seen, in: profile.id) else {
+                // A refused switch (another one running) sets no message of its own.
+                if switchMessage == nil {
+                    switchMessage = "Could not switch Claude Code in \(profile.name). The account was not removed."
+                }
+                return
+            }
+        }
+        profileCoordinator.removeAccount(state.id, from: profile.id)
     }
 
     /// Drops a `.profile` selection whose profile was deleted.

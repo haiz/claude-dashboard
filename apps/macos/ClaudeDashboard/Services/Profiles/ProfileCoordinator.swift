@@ -168,13 +168,7 @@ final class ProfileCoordinator: ObservableObject {
         // An untrusted list (see `isTrusted`) is a missing view of the accounts, not a deletion
         // of them: evaluate as usual, but never prune home ticks or excluded ids against it.
         let pruneStale = isTrusted(accountStore.accounts.map(\.id))
-        var busy: [UUID: UUID] = [:]   // profile id -> the account it runs, while in use
-        // Alone, Default has no other profile to avoid: skip the transcript scans.
-        for profile in profiles where profiles.count > 1 {
-            guard let runtime = runtimes[profile.id], !runtime.folderMissing, await runtime.inUse(),
-                  let active = activeAccountId(in: profile.id) else { continue }
-            busy[profile.id] = active
-        }
+        var busy = await busyAccounts()   // profile id -> the account it runs, while in use
         for profile in profiles {
             guard let runtime = runtimes[profile.id], !runtime.folderMissing, !runtime.isSwitching else { continue }
             let elsewhere = Set(busy.filter { $0.key != profile.id }.values)
@@ -184,6 +178,25 @@ final class ProfileCoordinator: ObservableObject {
                 busy[profile.id] = target
             }
         }
+    }
+
+    /// Profile id -> the active account of each profile that is in use (folder present, a transcript
+    /// written in the last 30 minutes). Alone, Default has no other profile to avoid: no transcript scans.
+    private func busyAccounts() async -> [UUID: UUID] {
+        var busy: [UUID: UUID] = [:]
+        let profiles = profileStore.profiles
+        for profile in profiles where profiles.count > 1 {
+            guard let runtime = runtimes[profile.id], !runtime.folderMissing, await runtime.inUse(),
+                  let active = activeAccountId(in: profile.id) else { continue }
+            busy[profile.id] = active
+        }
+        return busy
+    }
+
+    /// The accounts active in the profiles in use other than `profileId`: what Auto Switch passes
+    /// as `busyElsewhere` for that profile.
+    func busyElsewhere(for profileId: UUID) async -> Set<UUID> {
+        Set(await busyAccounts().filter { $0.key != profileId }.values)
     }
 
     /// Waits until no evaluation runs, then owns the turn.

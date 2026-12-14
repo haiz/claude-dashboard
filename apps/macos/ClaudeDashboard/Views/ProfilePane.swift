@@ -38,8 +38,13 @@ private struct ProfilePaneContent: View {
 
     @State private var showingAdd = false
     @State private var copied = false
-    /// The active account the user asked to remove; set while the confirmation is up.
-    @State private var pendingRemoval: AccountUsageState?
+    /// The active account the user asked to remove, with the prompt the dialog shows.
+    @State private var pendingRemoval: PendingRemoval?
+
+    private struct PendingRemoval {
+        let state: AccountUsageState
+        let prompt: DashboardViewModel.RemovalPrompt
+    }
 
     private static let scrollTopID = "profile-top"
 
@@ -115,14 +120,16 @@ private struct ProfilePaneContent: View {
                 .buttonStyle(HoverBorderedButtonStyle())
         }
         .confirmationDialog(
-            pendingRemoval.flatMap { viewModel.removalPrompt(for: $0, from: profile)?.title } ?? "",
+            pendingRemoval?.prompt.title ?? "",
             isPresented: Binding(get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } }),
             titleVisibility: .visible, presenting: pendingRemoval
-        ) { state in
-            Button("Remove", role: .destructive) { remove(state) }
+        ) { pending in
+            Button(pending.prompt.confirmTitle, role: .destructive) {
+                Task { await viewModel.confirmRemoval(of: pending.state, from: profile, as: pending.prompt) }
+            }
             Button("Cancel", role: .cancel) {}
-        } message: { state in
-            Text(viewModel.removalPrompt(for: state, from: profile)?.message ?? "")
+        } message: { pending in
+            Text(pending.prompt.message)
         }
     }
 
@@ -211,17 +218,16 @@ private struct ProfilePaneContent: View {
         Task { await viewModel.refreshClaudeCodeSwitchState() }
     }
 
-    /// The profile's active account is confirmed first; any other account goes at once.
+    /// The profile's active account is confirmed first (the dialog names who takes over); any
+    /// other account goes at once.
     private func requestRemove(_ state: AccountUsageState) {
-        if viewModel.removalPrompt(for: state, from: profile) != nil {
-            pendingRemoval = state
-        } else {
-            remove(state)
+        Task {
+            if let prompt = await viewModel.removalPrompt(for: state, from: profile) {
+                pendingRemoval = PendingRemoval(state: state, prompt: prompt)
+            } else {
+                viewModel.profileCoordinator.removeAccount(state.id, from: profile.id)
+            }
         }
-    }
-
-    private func remove(_ state: AccountUsageState) {
-        viewModel.profileCoordinator.removeAccount(state.id, from: profile.id)
     }
 
     private func openHelp(_ topic: HelpTopic) {

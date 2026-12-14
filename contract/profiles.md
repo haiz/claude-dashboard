@@ -193,9 +193,28 @@ reconcile (it is new, so not placed). A pasted key that repairs a stored account
   known account (case-insensitive), else `Signed in as <email>, not in your accounts. Add it first.`
 - Remove from profile is **always** possible, Default and the profile's active account included. It
   deletes only that (profile, account) vault copy. For the profile's active account the app asks
-  first: "Remove <email> from <profile>?" / "Claude Code in this folder stays signed in to this
-  account. The profile page will warn until you switch it to a member." (the warning is the
-  "not a member" one above).
+  first, and switches that profile's Claude Code away before removing:
+  - **Replacement.** A member of that profile other than the removed account, not excluded from Auto
+    Switch in that profile, that is an Auto Switch candidate there (switch availability `ready`, so
+    a vault login exists and no browser opens; usable, fresh usage below 100% in both windows),
+    ranked by the threshold tiers Auto Switch uses (idle before busy within each tier, `busyElsewhere`
+    as in "Shared accounts across profiles"). Tier 1's random pick is replaced by the first account
+    in dashboard order, so the dialog names the account that is then used. Implemented as
+    `AutoSwitchPlanner.replacementTarget`.
+  - **With a replacement.** Title "Remove <email> from <profile>?", message "Claude Code in this
+    folder will switch to <target email> first.", button "Switch and Remove". On confirm the app
+    switches the profile to the target (the per-profile manual Switch: Switch Log row tagged Manual,
+    the profile's in-progress flag) and only after that succeeds removes the account. A failed or
+    refused switch removes nothing and shows the switch's error alert.
+  - **Without one.** Message "No other account can take over (none ready, or all excluded). Claude
+    Code in this folder stays signed in to this account and the profile page will warn.", button
+    "Remove". Removal then only deletes the vault copy; the profile page warns until Claude Code
+    there uses a member (the "not a member" warning above).
+  - **Recheck at confirm.** The replacement is computed again when the user confirms. A dialog that
+    named a target and now finds a different one, or none, removes nothing and shows "The account to
+    switch to is no longer available. Try again." A dialog that showed the no-replacement message
+    still removes without switching, even if a candidate has appeared since. If the account is no
+    longer the profile's active one, it is removed at once.
 
 ## Dashboard, menu bar and popover
 

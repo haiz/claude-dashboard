@@ -153,20 +153,25 @@ final class ProfilePaneModelTests: XCTestCase {
         try XCTUnwrap(vm.accountStates.first { $0.id == account.id })
     }
 
-    func testRemovingTheProfilesActiveAccountAsksFirst() throws {
+    /// No switcher exists under XCTest, so no member is ready: the no-replacement wording.
+    func testRemovingTheProfilesActiveAccountAsksFirst() async throws {
         try signIn(b)
-        let prompt = try XCTUnwrap(vm.removalPrompt(for: state(b), from: p))
+        let found = await vm.removalPrompt(for: try state(b), from: p)
+        let prompt = try XCTUnwrap(found)
         XCTAssertEqual(prompt.title, "Remove b@x.com from P?")
-        XCTAssertEqual(prompt.message, "Claude Code in this folder stays signed in to this account. "
-                       + "The profile page will warn until you switch it to a member.")
+        XCTAssertEqual(prompt.message, "No other account can take over (none ready, or all excluded). "
+                       + "Claude Code in this folder stays signed in to this account and the profile page will warn.")
+        XCTAssertEqual(prompt.confirmTitle, "Remove")
+        XCTAssertNil(prompt.replacementId)
         XCTAssertTrue(vm.isActive(try state(b), in: p.id))
     }
 
-    func testRemovingAnyOtherAccountNeedsNoConfirmation() throws {
+    func testRemovingAnyOtherAccountNeedsNoConfirmation() async throws {
         try signIn(b)
-        XCTAssertNil(vm.removalPrompt(for: try state(c), from: p))
-        XCTAssertNil(vm.removalPrompt(for: try state(b), from: vm.profileStore.defaultProfile),
-                     "b is not active in Default")
+        let other = await vm.removalPrompt(for: try state(c), from: p)
+        XCTAssertNil(other)
+        let notActiveInDefault = await vm.removalPrompt(for: try state(b), from: vm.profileStore.defaultProfile)
+        XCTAssertNil(notActiveInDefault, "b is not active in Default")
     }
 
     // MARK: Accounts in no profile

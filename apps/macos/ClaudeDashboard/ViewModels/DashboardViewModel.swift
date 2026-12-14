@@ -208,7 +208,8 @@ final class DashboardViewModel: ObservableObject {
     var autoPingTask: Task<Void, Never>?
     private let burnRateTracker: BurnRateTracker
     /// Wall clock stamped on burn-rate measurements; injected so tests can space refreshes.
-    private let now: () -> Date
+    /// The clock; internal so the profile extension reads it.
+    let now: () -> Date
     let logStore: UsageLogStore
     /// X, the 7d cost of a full 5h window; recomputed hourly (`UsageRatioController`).
     let ratioController: UsageRatioController
