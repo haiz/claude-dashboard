@@ -799,3 +799,22 @@ undocumented claude.ai internals and may change; every outcome is logged so a ch
 
 Observed 2026-10-14: before a ping `five_hour.resets_at` was `null`; right after, it was the
 ping time plus 5 h rounded down to a 10-minute boundary, while utilization stayed 0.
+
+## Shared accounts across profiles
+
+Claude Code profiles (see `profiles.md`) can share one dashboard account. An account that is
+active in another profile that is currently in use is "busy elsewhere" (`busyElsewhere` in the
+macOS planner snapshot). Auto Switch treats it as follows:
+
+- High critical, critical and home (priority reset) targets **ignore** busy: a busy account is
+  still switched to by those rules.
+- Threshold tiers (1 to 3, unchanged) first run over the candidates that are **not** busy. Only
+  when that yields no candidate in any tier are the busy candidates considered, with the same
+  tier rules. So a non-busy tier 3 candidate beats a busy tier 1 candidate.
+
+Case file: `cases/auto-switch-shared.json`, driven by
+`AutoSwitchSharedContractTests` (macOS). Each case has `accounts` (`id`, `five`, `seven`
+utilization; optional `active`, `busy`, `home` for a due priority reset, `critical` of
+`critical` or `high` with `waste`, `sevenResetsInDays`) and `expected` (`account` and
+`reason`: `threshold-1`, `threshold-2`, `threshold-3`, `critical`, `critical-high` or
+`priority-reset`). Decided with the first pick of a tied group.

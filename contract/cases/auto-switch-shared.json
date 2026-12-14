@@ -1,0 +1,52 @@
+[
+  {
+    "name": "over threshold: a busy best-score candidate loses to a non-busy one",
+    "accounts": [
+      {"id": "A", "five": 96, "seven": 10, "active": true},
+      {"id": "B", "five": 10, "seven": 10, "sevenResetsInDays": 3, "busy": true},
+      {"id": "C", "five": 10, "seven": 80, "sevenResetsInDays": 3}
+    ],
+    "expected": {"account": "C", "reason": "threshold-1"}
+  },
+  {
+    "name": "over threshold: the only candidate is busy, so it is used",
+    "accounts": [
+      {"id": "A", "five": 96, "seven": 10, "active": true},
+      {"id": "B", "five": 10, "seven": 10, "sevenResetsInDays": 3, "busy": true}
+    ],
+    "expected": {"account": "B", "reason": "threshold-1"}
+  },
+  {
+    "name": "high critical target ignores busy",
+    "accounts": [
+      {"id": "A", "five": 10, "seven": 10, "active": true},
+      {"id": "B", "five": 0, "seven": 10, "critical": "high", "waste": 20, "busy": true}
+    ],
+    "expected": {"account": "B", "reason": "critical-high"}
+  },
+  {
+    "name": "critical target ignores busy",
+    "accounts": [
+      {"id": "A", "five": 10, "seven": 10, "active": true},
+      {"id": "B", "five": 0, "seven": 10, "critical": "critical", "waste": 20, "busy": true}
+    ],
+    "expected": {"account": "B", "reason": "critical"}
+  },
+  {
+    "name": "home account ignores busy when its priority reset is due",
+    "accounts": [
+      {"id": "A", "five": 10, "seven": 10, "active": true},
+      {"id": "B", "five": 0, "seven": 10, "busy": true, "home": true}
+    ],
+    "expected": {"account": "B", "reason": "priority-reset"}
+  },
+  {
+    "name": "a busy tier 1 candidate loses to a non-busy tier 3 candidate",
+    "accounts": [
+      {"id": "A", "five": 96, "seven": 10, "active": true},
+      {"id": "B", "five": 10, "seven": 10, "sevenResetsInDays": 3, "busy": true},
+      {"id": "C", "five": 50, "seven": 99.5, "sevenResetsInDays": 3}
+    ],
+    "expected": {"account": "C", "reason": "threshold-3"}
+  }
+]
