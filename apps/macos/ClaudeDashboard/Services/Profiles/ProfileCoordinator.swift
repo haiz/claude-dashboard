@@ -88,7 +88,13 @@ final class ProfileCoordinator: ObservableObject {
         accountStore.$accounts
             .dropFirst()
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] accounts in self?.accountsChanged(accounts.map(\.id)) }
+            // The emitted snapshot can be stale after the hop (several adds in one turn emit one
+            // snapshot each, the first before the later accounts and their memberships existed);
+            // reconcile against the store's current list, or it would drop the later accounts.
+            .sink { [weak self] _ in
+                guard let self else { return }
+                accountsChanged(accountStore.accounts.map(\.id))
+            }
             .store(in: &cancellables)
     }
 

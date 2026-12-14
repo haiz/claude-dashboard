@@ -15,11 +15,23 @@ struct DetectedAccount: Identifiable {
     var isSelected: Bool = true
 }
 
+/// The Add Account wizard. `preselectedProfileId` is the profile ticked in "Add to profiles":
+/// the profile pane it was opened from, else the selected profile.
+///
+///     SetupView(viewModel: vm, preselectedProfileId: vm.profileStore.selectedId) { showing = false }
 struct SetupView: View {
     @ObservedObject var viewModel: DashboardViewModel
     var onDone: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
 
+    init(viewModel: DashboardViewModel, preselectedProfileId: UUID, onDone: (() -> Void)? = nil) {
+        self.viewModel = viewModel
+        self.onDone = onDone
+        _profileIds = State(initialValue: [preselectedProfileId])
+    }
+
+    /// Ticked in "Add to profiles"; shared with the paste-a-key sheet.
+    @State private var profileIds: Set<UUID>
     @State private var detectedAccounts: [DetectedAccount] = []
     @State private var isScanning = false
     @State private var scanError: String?
@@ -69,6 +81,8 @@ struct SetupView: View {
                 }
             }
 
+            AddToProfilesChecklist(profiles: viewModel.profileStore.profiles, selection: $profileIds)
+
             // Outside the chooser branch on purpose: a user with two browsers and
             // no saved preference lands on the chooser, and this feature exists to
             // route around the cookie scan its buttons trigger.
@@ -101,7 +115,7 @@ struct SetupView: View {
             }
         }
         .padding(24)
-        .frame(width: 520, height: 450)
+        .frame(width: 520, height: viewModel.profileStore.profiles.count > 1 ? 540 : 450)
         .onAppear {
             installedBrowsers = BrowserCookieService.installedBrowsers()
 
@@ -123,7 +137,7 @@ struct SetupView: View {
             }
         }
         .sheet(isPresented: $showingPasteKey) {
-            PasteKeyView(viewModel: viewModel) { showingPasteKey = false }
+            PasteKeyView(viewModel: viewModel, profileIds: $profileIds) { showingPasteKey = false }
                 .buttonStyle(HoverBorderedButtonStyle())
         }
     }
@@ -352,13 +366,14 @@ struct SetupView: View {
     }
 
     private func addSelectedAccounts() async {
+        var newAccounts: [Account] = []
         for detected in detectedAccounts where detected.isSelected {
             // Belt-and-suspenders: scan() already skips duplicates, but in case
             // the store changed between scan and add (or for safety), re-check here.
             let dup = AccountIdentity.isDuplicate(
                 candidateUuid: detected.accountUuid,
                 candidateEmail: detected.email,
-                against: viewModel.accountStore.accounts.map(StoredIdentity.init)
+                against: (viewModel.accountStore.accounts + newAccounts).map(StoredIdentity.init)
             )
             if dup { continue }
 
@@ -382,8 +397,11 @@ struct SetupView: View {
                 source: .browser
             )
 
-            viewModel.accountStore.addAccount(account)
+            newAccounts.append(account)
         }
+
+        // One call: the accounts and their profiles are written in the same main-actor turn.
+        viewModel.addAccounts(newAccounts, toProfiles: profileIds)
 
         // Auto-refresh after adding
         Task {

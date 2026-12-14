@@ -50,11 +50,17 @@ struct MainWindow: View {
             offerExistingFolders()
         }
         .sheet(isPresented: $showingSetup) {
-            SetupView(viewModel: viewModel) {
+            SetupView(viewModel: viewModel, preselectedProfileId: wizardProfileId) {
                 showingSetup = false
             }
             .buttonStyle(HoverBorderedButtonStyle())
         }
+    }
+
+    /// The profile the Add Account wizard starts with ticked: the open profile pane's, else the selected one.
+    private var wizardProfileId: UUID {
+        if case .profile(let id) = viewModel.selection, viewModel.profileStore.profile(id) != nil { return id }
+        return viewModel.profileStore.selectedId
     }
 
     /// First launch only: when `~/.claude-*` folders can be adopted, open

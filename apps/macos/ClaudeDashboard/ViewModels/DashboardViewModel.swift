@@ -767,12 +767,34 @@ final class DashboardViewModel: ObservableObject {
         }
     }
 
+    /// Adds accounts to the store and to the profiles the user ticked in the Add Account wizard.
+    ///
+    /// Membership is written in the same main-actor turn as the accounts. The profile reconcile
+    /// that follows an account-store change runs one main-queue hop later and puts any account
+    /// that is in no profile into Default, so writing membership afterwards would leave a
+    /// ticked-P account in Default too. An empty set (or only unknown ids) leaves the accounts
+    /// to that reconcile, which places them in Default.
+    ///
+    ///     vm.addAccounts([account], toProfiles: [pipeline.id])   // in Pipeline only
+    ///     vm.addAccounts([account], toProfiles: [])              // in Default only
+    func addAccounts(_ accounts: [Account], toProfiles profileIds: Set<UUID>) {
+        for account in accounts { accountStore.addAccount(account) }
+        let ids = accounts.map(\.id)
+        for profile in profileStore.profiles where profileIds.contains(profile.id) {
+            profileStore.addAccounts(ids, to: profile.id)
+        }
+    }
+
     /// Adds or repairs an account from a session key the user pasted.
+    ///
+    /// `toProfiles` applies to the add branch only (see `addAccounts`); a repair keeps the
+    /// account's profiles. It defaults to none because an account in no profile joins Default,
+    /// which is the right outcome for a caller with no checklist.
     ///
     /// Which of the two happens is decided by the dedupe rule, not by the user:
     /// `contract/cases/dedupe.json` says whether this key names a stored account.
     /// What the repair branch may write is `contract/cases/manual-key.json`.
-    func applyManualKey(_ raw: String) async -> ManualKeyOutcome {
+    func applyManualKey(_ raw: String, toProfiles profileIds: Set<UUID> = []) async -> ManualKeyOutcome {
         guard let sessionKey = ManualKeyInput.trimmedKey(from: raw) else { return .emptyKey }
 
         let stored = accountStore.accounts
@@ -812,7 +834,7 @@ final class DashboardViewModel: ObservableObject {
                 status: .active,
                 source: .manual
             )
-            accountStore.addAccount(account)
+            addAccounts([account], toProfiles: profileIds)
             await refreshAll(only: [account.id])
             return .added(name: name)
 

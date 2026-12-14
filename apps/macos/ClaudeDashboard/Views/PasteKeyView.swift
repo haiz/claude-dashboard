@@ -7,6 +7,8 @@ import SwiftUI
 /// stored account is the main thing this screen is for.
 struct PasteKeyView: View {
     @ObservedObject var viewModel: DashboardViewModel
+    /// Ticked in "Add to profiles"; the wizard's selection, so both paths use one checklist.
+    @Binding var profileIds: Set<UUID>
     let onClose: () -> Void
 
     @State private var key: String = ""
@@ -26,6 +28,8 @@ struct PasteKeyView: View {
             SecureField("sessionKey", text: $key)
                 .textFieldStyle(.roundedBorder)
                 .disabled(isWorking)
+
+            AddToProfilesChecklist(profiles: viewModel.profileStore.profiles, selection: $profileIds)
 
             if let outcome {
                 Text(outcome.message)
@@ -54,7 +58,7 @@ struct PasteKeyView: View {
 
     private func submit() async {
         isWorking = true
-        let result = await viewModel.applyManualKey(key)
+        let result = await viewModel.applyManualKey(key, toProfiles: profileIds)
         isWorking = false
         outcome = result
         guard !result.isFailure else { return }

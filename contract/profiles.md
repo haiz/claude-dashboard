@@ -96,7 +96,16 @@ Trigger: the `profiles` key is absent. Automatic on the first launch of the new 
 
 **Reconcile** on every launch and account-store change: drop account ids that no longer exist from
 every profile; delete vault items (bare and `<profileId>:<accountId>` keys) whose account no longer
-exists; an account in no profile joins Default.
+exists; an account in no profile joins Default. Reconcile runs against the account store's
+current list, not the snapshot an earlier change emitted (several adds in one turn emit one
+snapshot each, and a stale one would drop the later accounts).
+
+**Adding accounts** (Add Account wizard, scan and pasted key): an "Add to profiles" checklist, one
+toggle per profile, shown when more than one profile exists. The profile the wizard was opened from
+is ticked (the open profile page, else the selected profile). The ticked profiles receive the new
+accounts in the same turn the accounts are stored, so reconcile never also puts them in Default.
+Nothing ticked, or an account added outside the wizard (helper CLI), joins Default through
+reconcile. A pasted key that repairs a stored account changes no profile.
 
 ## Shared accounts across profiles (Auto Switch)
 
