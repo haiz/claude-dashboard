@@ -61,10 +61,11 @@ final class DashboardViewModelAutoSwitchTests: XCTestCase {
                                                 "refreshTokenExpiresAt": later + 1000])!,
                 oauthAccount: OAuthAccountJSON.canonical(["emailAddress": "backend@gotitapp.co"])!), for: backend.id)
         }
-        let settings = AutoSwitchSettings(defaults: defaults)
+        let profiles = ProfileStore(defaults: defaults, home: NSTemporaryDirectory())
+        let settings = AutoSwitchSettings(profileStore: profiles, profileId: Profile.defaultId)
         let vm = DashboardViewModel(accountStore: store, logStore: UsageLogStore(dbPath: usageLogPath),
                                     ccDetector: ClaudeCodeAccountDetector(fileURL: configURL),
-                                    ccSwitcher: switcher, autoSwitchSettings: settings,
+                                    ccSwitcher: switcher, profileStore: profiles, autoSwitchSettings: settings,
                                     autoSwitchLogStore: AutoSwitchLogStore(dbPath: logPath))
         await vm.refreshAll()
         return Harness(vm: vm, slot: slot, frontend: frontend, backend: backend, settings: settings)

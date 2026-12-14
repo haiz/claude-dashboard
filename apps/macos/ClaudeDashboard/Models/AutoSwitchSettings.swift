@@ -1,9 +1,11 @@
 import Foundation
 
-/// Auto switch settings and the priority tick, persisted as soon as they change.
-/// The app passes `AppDefaults.shared`; tests pass a suite of their own.
+/// One profile's auto switch settings and priority tick, persisted as soon as they change.
+/// A view over `ProfileStore`: every change is written to the profile's
+/// `ProfileAutoSwitchSettings` (Default's are also written back to the legacy global keys
+/// by the store). Tests pass a store on a suite of their own.
 ///
-///     let settings = AutoSwitchSettings(defaults: AppDefaults.shared)
+///     let settings = AutoSwitchSettings(profileStore: store, profileId: Profile.defaultId)
 ///     settings.isEnabled = true
 ///     settings.thresholds   // AutoSwitchThresholds(fiveHour: 95, sevenDay: 99)
 ///     settings.setPriority(AutoSwitchPriority(accountId: id, baseline: resetsAt))
@@ -22,20 +24,21 @@ final class AutoSwitchSettings: ObservableObject {
     static let defaultFiveHour = 95
     static let defaultSevenDay = 99
 
-    private let defaults: UserDefaults
+    private let profileStore: ProfileStore
+    private let profileId: UUID
 
     @Published var isEnabled: Bool {
-        didSet { defaults.set(isEnabled, forKey: Self.enabledKey) }
+        didSet { update { $0.isEnabled = isEnabled } }
     }
     @Published var fiveHourThreshold: Int {
-        didSet { defaults.set(fiveHourThreshold, forKey: Self.fiveHourKey) }
+        didSet { update { $0.fiveHourThreshold = fiveHourThreshold } }
     }
     @Published var sevenDayThreshold: Int {
-        didSet { defaults.set(sevenDayThreshold, forKey: Self.sevenDayKey) }
+        didSet { update { $0.sevenDayThreshold = sevenDayThreshold } }
     }
     /// Lets the popover footer show the toggle when the active account nears a limit.
     @Published var showWidgetToggle: Bool {
-        didSet { defaults.set(showWidgetToggle, forKey: Self.showWidgetToggleKey) }
+        didSet { update { $0.showWidgetToggle = showWidgetToggle } }
     }
     @Published private(set) var priority: AutoSwitchPriority?
     /// Accounts auto switch never moves Claude Code to (a manual Switch still can).
@@ -45,19 +48,21 @@ final class AutoSwitchSettings: ObservableObject {
         AutoSwitchThresholds(fiveHour: Double(fiveHourThreshold), sevenDay: Double(sevenDayThreshold))
     }
 
-    init(defaults: UserDefaults) {
-        self.defaults = defaults
-        isEnabled = defaults.object(forKey: Self.enabledKey) as? Bool ?? true
-        fiveHourThreshold = Self.stored(defaults, Self.fiveHourKey, in: Self.fiveHourRange, default: Self.defaultFiveHour)
-        sevenDayThreshold = Self.stored(defaults, Self.sevenDayKey, in: Self.sevenDayRange, default: Self.defaultSevenDay)
-        showWidgetToggle = defaults.object(forKey: Self.showWidgetToggleKey) as? Bool ?? true
-        priority = defaults.string(forKey: Self.priorityIdKey).flatMap(UUID.init(uuidString:)).map { id in
-            AutoSwitchPriority(
-                accountId: id,
-                baseline: (defaults.object(forKey: Self.priorityBaselineKey) as? Double)
-                    .map(Date.init(timeIntervalSince1970:)))
+    /// A profile the store no longer has reads as the defaults, and writes to it are dropped.
+    init(profileStore: ProfileStore, profileId: UUID) {
+        self.profileStore = profileStore
+        self.profileId = profileId
+        let stored = profileStore.profile(profileId)?.autoSwitch ?? ProfileAutoSwitchSettings()
+        isEnabled = stored.isEnabled
+        fiveHourThreshold = Self.fiveHourRange.contains(stored.fiveHourThreshold)
+            ? stored.fiveHourThreshold : Self.defaultFiveHour
+        sevenDayThreshold = Self.sevenDayRange.contains(stored.sevenDayThreshold)
+            ? stored.sevenDayThreshold : Self.defaultSevenDay
+        showWidgetToggle = stored.showWidgetToggle
+        priority = stored.priorityAccountId.map {
+            AutoSwitchPriority(accountId: $0, baseline: stored.priorityBaseline)
         }
-        excluded = Set((defaults.stringArray(forKey: Self.excludedKey) ?? []).compactMap(UUID.init(uuidString:)))
+        excluded = stored.excluded
     }
 
     /// Restores every setting to its default; the home account (`priority`) and the
@@ -69,18 +74,12 @@ final class AutoSwitchSettings: ObservableObject {
         showWidgetToggle = true
     }
 
+    /// Clearing the home account clears its baseline too, so a baseline never outlives it.
     func setPriority(_ priority: AutoSwitchPriority?) {
         self.priority = priority
-        guard let priority else {
-            defaults.removeObject(forKey: Self.priorityIdKey)
-            defaults.removeObject(forKey: Self.priorityBaselineKey)
-            return
-        }
-        defaults.set(priority.accountId.uuidString, forKey: Self.priorityIdKey)
-        if let baseline = priority.baseline {
-            defaults.set(baseline.timeIntervalSince1970, forKey: Self.priorityBaselineKey)
-        } else {
-            defaults.removeObject(forKey: Self.priorityBaselineKey)
+        update {
+            $0.priorityAccountId = priority?.accountId
+            $0.priorityBaseline = priority?.baseline
         }
     }
 
@@ -88,23 +87,28 @@ final class AutoSwitchSettings: ObservableObject {
     func setExcluded(_ id: UUID, _ on: Bool) {
         var ids = excluded
         if on { ids.insert(id) } else { ids.remove(id) }
-        store(excluded: ids)
-        if on, priority?.accountId == id { setPriority(nil) }
+        excluded = ids
+        let unticks = on && priority?.accountId == id
+        if unticks { priority = nil }
+        update {
+            $0.excluded = ids
+            if unticks {
+                $0.priorityAccountId = nil
+                $0.priorityBaseline = nil
+            }
+        }
     }
 
     /// Drops the ids of accounts that no longer exist.
     func pruneExcluded(keeping ids: Set<UUID>) {
         let kept = excluded.intersection(ids)
-        if kept != excluded { store(excluded: kept) }
+        guard kept != excluded else { return }
+        excluded = kept
+        update { $0.excluded = kept }
     }
 
-    private func store(excluded ids: Set<UUID>) {
-        excluded = ids
-        if ids.isEmpty {
-            defaults.removeObject(forKey: Self.excludedKey)
-        } else {
-            defaults.set(ids.map(\.uuidString).sorted(), forKey: Self.excludedKey)
-        }
+    private func update(_ change: (inout ProfileAutoSwitchSettings) -> Void) {
+        profileStore.updateAutoSwitch(profileId, change)
     }
 
     /// Also used by `ProfileStore` to read the legacy global keys.

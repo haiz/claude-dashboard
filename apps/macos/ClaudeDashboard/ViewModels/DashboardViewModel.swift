@@ -205,6 +205,8 @@ final class DashboardViewModel: ObservableObject {
     let logStore: UsageLogStore
     /// X, the 7d cost of a full 5h window; recomputed hourly (`UsageRatioController`).
     let ratioController: UsageRatioController
+    /// The Claude Code profiles; Auto Switch settings live in them (`autoSwitchSettings` is Default's).
+    let profileStore: ProfileStore
     /// Settings > General "Open at login" (`SMAppService.mainApp`; in memory under XCTest).
     let launchAtLogin: LaunchAtLoginController
 
@@ -223,6 +225,7 @@ final class DashboardViewModel: ObservableObject {
         desktopSwitcher: ClaudeDesktopSwitcher? = ClaudeDesktopSwitcher.live(isRunningTests: AppDefaults.isRunningTests()),
         ccProvisioner: ClaudeCodeLoginProvisioner? =
             AppDefaults.isRunningTests() ? nil : ClaudeCodeLoginProvisioner.live(),
+        profileStore: ProfileStore? = nil,
         autoSwitchSettings: AutoSwitchSettings? = nil,
         autoSwitchLogStore: AutoSwitchLogStore? = nil,
         pingController: PingController? = nil,
@@ -255,7 +258,10 @@ final class DashboardViewModel: ObservableObject {
         self.logStore = store
         self.burnRateTracker = BurnRateTracker(logStore: store)
         self.ratioController = UsageRatioController.live(logStore: store, isRunningTests: AppDefaults.isRunningTests())
-        let switchSettings = autoSwitchSettings ?? AutoSwitchSettings(defaults: AppDefaults.shared)
+        let profiles = profileStore ?? ProfileStore(defaults: AppDefaults.shared, home: NSHomeDirectory())
+        self.profileStore = profiles
+        let switchSettings = autoSwitchSettings
+            ?? AutoSwitchSettings(profileStore: profiles, profileId: Profile.defaultId)
         self.autoSwitchSettings = switchSettings
         let switchLog = autoSwitchLogStore ?? AutoSwitchLogStore()
         self.switchLogStore = switchLog

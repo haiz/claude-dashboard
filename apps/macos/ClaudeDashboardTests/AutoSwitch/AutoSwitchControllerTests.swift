@@ -13,7 +13,8 @@ final class AutoSwitchControllerTests: XCTestCase {
     override func setUp() async throws {
         try await super.setUp()
         suite = StoreFixture.makeSuiteName()
-        settings = AutoSwitchSettings(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
+        let store = ProfileStore(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)), home: NSTemporaryDirectory())
+        settings = AutoSwitchSettings(profileStore: store, profileId: Profile.defaultId)
         settings.isEnabled = true
         logPath = NSTemporaryDirectory() + "auto_switch_logs_\(UUID().uuidString).db"
         controller = AutoSwitchController(settings: settings, logStore: AutoSwitchLogStore(dbPath: logPath),
