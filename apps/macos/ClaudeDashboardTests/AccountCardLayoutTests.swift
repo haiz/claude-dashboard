@@ -28,7 +28,7 @@ final class AccountCardLayoutTests: XCTestCase {
         )
         let account = Account(
             id: UUID(), name: "a@b.co", email: "a@b.co",
-            chromeProfilePath: "Profile 1", chromeProfileName: nil,
+            browserProfilePath: "Profile 1", browserProfileName: nil,
             orgId: nil, accountUuid: nil, plan: .max5x, lastSynced: nil,
             status: .active, isPinned: false, source: .browser
         )

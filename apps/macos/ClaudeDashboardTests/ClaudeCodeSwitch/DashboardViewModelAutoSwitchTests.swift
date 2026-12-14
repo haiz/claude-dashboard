@@ -43,9 +43,9 @@ final class DashboardViewModelAutoSwitchTests: XCTestCase {
                                           now: Date.init, sleep: { _ in })
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         let store = AccountStore(defaults: defaults)
-        let frontend = Account(id: frontendId, name: "fe", email: "frontend@gotitapp.co", chromeProfilePath: "",
+        let frontend = Account(id: frontendId, name: "fe", email: "frontend@gotitapp.co", browserProfilePath: "",
                                plan: .max5x, status: .active, source: .manual)
-        let backend = Account(id: UUID(), name: "be", email: "backend@gotitapp.co", chromeProfilePath: "",
+        let backend = Account(id: UUID(), name: "be", email: "backend@gotitapp.co", browserProfilePath: "",
                               plan: .max5x, status: .active, source: .manual)
         store.addAccount(frontend)
         store.addAccount(backend)

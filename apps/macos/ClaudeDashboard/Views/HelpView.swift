@@ -77,7 +77,7 @@ struct HelpView: View {
         VStack(alignment: .leading, spacing: 12) {
             HelpText("Claude Dashboard reads your claude.ai sessions straight from your browser. No passwords, nothing to type.")
             HelpSteps([
-                "Sign in to claude.ai in **Chrome, Chrome Dev, Arc, Brave or Edge**. Use one browser profile per account.",
+                "Sign in to claude.ai in **Chrome, Chrome Dev, Arc, Brave or Edge**. Use one Browser profile per account.",
                 "Open **Settings › Accounts** and click **Add Account…**",
                 "Pick your browser, check the accounts it finds, then click **Add Selected**.",
             ])
@@ -177,7 +177,7 @@ struct HelpView: View {
             HelpText("Click \(Image(systemName: "arrow.left.arrow.right")) on a card, or **Switch** on the account page, then confirm. Claude Code now uses that account.")
             HelpSubheading("The first time for an account")
             HelpSteps([
-                "The app opens **that account's own browser profile** on Claude's sign-in page.",
+                "The app opens **that account's own Browser profile** on Claude's sign-in page.",
                 "Sign in and click **Authorize**.",
                 "The switch finishes by itself. From then on it is instant, no browser, for about 30 days.",
             ], color: .pink)
@@ -196,7 +196,7 @@ struct HelpView: View {
                 HelpSymbol(name: "moon.zzz", color: .secondary)
             }
             HelpSubheading("The first time for an account")
-            HelpText("Claude Desktop gets **its own login**, separate from Claude Code's, so the two never sign each other out. The first switch to an account opens its browser profile once more: sign in and click **Authorize**. After that it is instant for about 30 days, and each refresh keeps Desktop's login fresh.")
+            HelpText("Claude Desktop gets **its own login**, separate from Claude Code's, so the two never sign each other out. The first switch to an account opens its Browser profile once more: sign in and click **Authorize**. After that it is instant for about 30 days, and each refresh keeps Desktop's login fresh.")
             HelpRow(symbol: "arrow.left.arrow.right", color: .mint, "**Switch Desktop to this account**: on the page of the account Claude Code uses, shown when Desktop is on another account. Use it to move Desktop later, for example after unticking the box mid-conversation.")
             HelpRow(symbol: "arrow.triangle.swap", color: .teal, "**Let auto switch move Desktop when it is closed** (off by default): an auto switch also moves Desktop, only while Desktop is closed and only to an account Desktop has signed in to before. A running Desktop is never quit.")
             HelpCallout(.note, "If Desktop is signed in to an account that is not on the dashboard, the switch leaves Desktop alone so that login is not lost. Add that account first.")
@@ -218,7 +218,7 @@ struct HelpView: View {
                 "Before you press **Switch**, finish or save what you are doing in Desktop, then close it yourself.",
             ], color: .mint)
 
-            HelpCallout(.tip, "Add accounts from the browser, not with a pasted key: the first switch needs the account's own browser profile. About once a month an account's login runs out and its next switch opens the browser again; that is expected.")
+            HelpCallout(.tip, "Add accounts from the browser, not with a pasted key: the first switch needs the account's own Browser profile. About once a month an account's login runs out and its next switch opens the browser again; that is expected.")
         }
     }
 
@@ -302,7 +302,7 @@ struct HelpView: View {
             HelpRow(symbol: "arrow.triangle.2.circlepath", color: .blue, "**Re-sync**: read a fresh session key from the browser. One account from its page, or every account with **Re-sync All**.")
             HelpRow(symbol: "pin", color: .secondary, "**Pin to Top**: right-click a card, or the toggle on the account page.")
             HelpRow(symbol: "trash", color: .red, "**Remove**: the trash icon in **Settings › Accounts**, or **Remove Account…** on the account page.")
-            HelpCallout(.note, "Account names come from the account's email (or the browser profile name) and update on each sync.")
+            HelpCallout(.note, "Account names come from the account's email (or the Browser profile name) and update on each sync.")
         }
     }
 
@@ -316,10 +316,10 @@ struct HelpView: View {
 
     private var troubleshooting: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HelpFAQ("\"No profiles found\" when adding",
+            HelpFAQ("\"No Browser profiles found\" when adding",
                     "Make sure you are signed in to claude.ai in that browser, pick the right browser at the top, then click **Retry Scan**.")
             HelpFAQ("A card says \"Session expired\"",
-                    "Click **Re-sync**. If the browser profile named on the card is signed out, Re-sync opens it on claude.ai: sign in there, then click **Re-sync** again. A pasted key can't be re-synced: add it again with **Paste a session key instead**.")
+                    "Click **Re-sync**. If the Browser profile named on the card is signed out, Re-sync opens it on claude.ai: sign in there, then click **Re-sync** again. A pasted key can't be re-synced: add it again with **Paste a session key instead**.")
             HelpFAQ("Re-sync says macOS blocked the app",
                     "macOS 27 blocks apps from reading a browser's data until you allow it, and shows a \"Data Access Blocked\" notice. Re-sync opens System Settings › Privacy & Security › **Files & Folders**: under ClaudeDashboard, turn on the browser (for example Google Chrome), then click **Re-sync** again. Adding accounts by scanning needs the same switch. **Full Disk Access** works too, but allows far more.")
             HelpFAQ("Switch asks me to run /login",

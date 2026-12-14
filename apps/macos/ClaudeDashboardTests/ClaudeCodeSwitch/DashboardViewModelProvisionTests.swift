@@ -47,10 +47,10 @@ final class DashboardViewModelProvisionTests: XCTestCase {
 
     private func makeStore() throws -> (AccountStore, Account, Account) {
         let store = AccountStore(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
-        let frontend = Account(id: UUID(), name: "fe", email: "frontend@gotitapp.co", chromeProfilePath: "Default",
+        let frontend = Account(id: UUID(), name: "fe", email: "frontend@gotitapp.co", browserProfilePath: "Default",
                                orgId: "org-fe", sessionKey: "sk-fe", browser: .chrome,
                                plan: .max5x, status: .active, source: .browser)
-        let backend = Account(id: UUID(), name: "be", email: "backend@gotitapp.co", chromeProfilePath: "Profile 1",
+        let backend = Account(id: UUID(), name: "be", email: "backend@gotitapp.co", browserProfilePath: "Profile 1",
                               orgId: "org-be", sessionKey: "sk-be", browser: .chrome,
                               plan: .max5x, status: .active, source: .browser)
         store.addAccount(frontend)
@@ -115,10 +115,10 @@ final class DashboardViewModelProvisionTests: XCTestCase {
     func testSwitchWithoutABrowserProfileAsksForResync() async throws {
         let kc = InMemoryKeychain()
         let store = AccountStore(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
-        let frontend = Account(id: UUID(), name: "fe", email: "frontend@gotitapp.co", chromeProfilePath: "Default",
+        let frontend = Account(id: UUID(), name: "fe", email: "frontend@gotitapp.co", browserProfilePath: "Default",
                                orgId: "org-fe", sessionKey: "sk-fe", browser: .chrome,
                                plan: .max5x, status: .active, source: .browser)
-        let manual = Account(id: UUID(), name: "manual", email: "manual@x.co", chromeProfilePath: "",
+        let manual = Account(id: UUID(), name: "manual", email: "manual@x.co", browserProfilePath: "",
                              plan: .max5x, status: .active, source: .manual)
         store.addAccount(frontend)
         store.addAccount(manual)

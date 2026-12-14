@@ -580,7 +580,7 @@ final class DashboardViewModel: ObservableObject {
             return .failed
         }
 
-        let cookies = cookieProvider(account.chromeProfilePath, account.browser)
+        let cookies = cookieProvider(account.browserProfilePath, account.browser)
 
         // No cookie could be read at all. Not a signed-out profile, so the login
         // page would not help (the loop seen on macOS 27 before this branch).
@@ -596,7 +596,7 @@ final class DashboardViewModel: ObservableObject {
             break
         }
 
-        let profileName = account.chromeProfileName ?? account.chromeProfilePath
+        let profileName = account.browserProfileName ?? account.browserProfilePath
         guard let sessionKey = cookies.sessionKey else {
             // Re-sync failed — keep expired status, update error message
             setError("Re-sync failed. Open \(account.browser.displayName) profile \"\(profileName)\" and login to claude.ai first.",
@@ -715,7 +715,7 @@ final class DashboardViewModel: ObservableObject {
     private func openLoginPage(_ accountId: UUID) {
         guard let account = accountStore.accounts.first(where: { $0.id == accountId }),
               loginPageOpener(account) else { return }
-        let profileName = account.chromeProfileName ?? account.chromeProfilePath
+        let profileName = account.browserProfileName ?? account.browserProfilePath
         setError("Opened \(account.browser.displayName) profile \"\(profileName)\" on claude.ai. Log in there, then press Re-sync.",
                  for: accountId)
     }
@@ -725,7 +725,7 @@ final class DashboardViewModel: ObservableObject {
     /// shows. Say why instead: the browser still has a cookie claude.ai has revoked.
     private func reportRejectedKeys(_ ids: Set<UUID>) {
         for account in accountStore.accounts where ids.contains(account.id) && account.status == .expired {
-            let profileName = account.chromeProfileName ?? account.chromeProfilePath
+            let profileName = account.browserProfileName ?? account.browserProfilePath
             setError("Re-sync read a session key, but claude.ai rejected it. Log in to claude.ai again in \(account.browser.displayName) profile \"\(profileName)\", then re-sync.",
                      for: account.id)
         }
@@ -765,8 +765,8 @@ final class DashboardViewModel: ObservableObject {
                 id: UUID(),
                 name: name,
                 email: email,
-                chromeProfilePath: "",
-                chromeProfileName: nil,
+                browserProfilePath: "",
+                browserProfileName: nil,
                 orgId: orgId,
                 accountUuid: candidate.identity.uuid,
                 sessionKey: CryptoService.encrypt(sessionKey) ?? sessionKey,
@@ -1223,10 +1223,10 @@ final class DashboardViewModel: ObservableObject {
     }
 
     /// Everything the provisioner needs for one account, or nil for a record with no browser
-    /// profile behind it (a manual add has an empty `chromeProfilePath`).
+    /// profile behind it (a manual add has an empty `browserProfilePath`).
     private func provisionInput(for account: Account) -> ProvisionInput? {
-        guard let email = account.email, !account.chromeProfilePath.isEmpty else { return nil }
-        return ProvisionInput(email: email, browser: account.browser, profilePath: account.chromeProfilePath)
+        guard let email = account.email, !account.browserProfilePath.isEmpty else { return nil }
+        return ProvisionInput(email: email, browser: account.browser, profilePath: account.browserProfilePath)
     }
 
     /// Alert text for a failed provision; nil when the user cancelled (no alert).

@@ -6,7 +6,7 @@ final class UsagePageTests: XCTestCase {
     private struct Failed: Error {}
 
     private func account(source: AccountSource, browser: Browser = .chrome, path: String = "Profile 2") -> Account {
-        Account(id: UUID(), name: "a@x.com", email: "a@x.com", chromeProfilePath: path,
+        Account(id: UUID(), name: "a@x.com", email: "a@x.com", browserProfilePath: path,
                 browser: browser, plan: .pro, status: .active, source: source)
     }
 

@@ -968,7 +968,7 @@
 			path = LaunchAtLogin;
 			sourceTree = "<group>";
 		};
-		"TEMP_4445C349-CF2C-48F4-AB57-F404CBAA3105" /* Resources */ = {
+		"TEMP_1C913732-25C0-42E2-BCC9-C91D05B88CD3" /* Resources */ = {
 			isa = PBXGroup;
 			children = (
 			);

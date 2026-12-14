@@ -16,8 +16,8 @@ enum UsagePage {
     }
 
     static func target(for account: Account) -> Target {
-        guard account.source == .browser, !account.chromeProfilePath.isEmpty else { return .defaultBrowser }
-        return .profile(account.browser, path: account.chromeProfilePath)
+        guard account.source == .browser, !account.browserProfilePath.isEmpty else { return .defaultBrowser }
+        return .profile(account.browser, path: account.browserProfilePath)
     }
 
     /// `opener` and `openDefault` are injectable so tests never launch a browser.

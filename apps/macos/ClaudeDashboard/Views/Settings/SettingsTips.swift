@@ -23,7 +23,7 @@ enum SettingsTips {
         topic: .refreshUpdates)
     static let switchDesktop = SettingTip(
         summary: "Also move Claude Desktop when you press Switch.",
-        detail: "When on, Switch also signs Claude Desktop in to the same account as Claude Code. A running Desktop is closed only after you agree; a closed one is switched straight away. The first switch to an account opens its browser profile so you can authorize Desktop.",
+        detail: "When on, Switch also signs Claude Desktop in to the same account as Claude Code. A running Desktop is closed only after you agree; a closed one is switched straight away. The first switch to an account opens its Browser profile so you can authorize Desktop.",
         example: "Switching to B moves Claude Code and Claude Desktop to B; with this off only Claude Code moves.",
         topic: .switchClaudeDesktop)
     static let autoSwitchDesktop = SettingTip(

@@ -167,8 +167,8 @@ struct AccountCard: View {
                 Text("This key was pasted by hand. Add it again from Settings \u{203A} Accounts, Add Account, \"Paste a session key instead\".")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-            } else if let profileName = state.account.chromeProfileName {
-                Text("Open \(state.account.browser.displayName) profile \"\(profileName)\" and login to claude.ai, then re-sync.")
+            } else if let profileName = state.account.browserProfileName {
+                Text("Open \(state.account.browser.displayName) Browser profile \"\(profileName)\" and login to claude.ai, then re-sync.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -196,7 +196,7 @@ extension SwitchAvailability {
         switch self {
         case .active: return nil
         case .ready: return "Use this account in Claude Code"
-        case .notCaptured: return "Sign this account in (opens its browser profile), then switch"
+        case .notCaptured: return "Sign this account in (opens its Browser profile), then switch"
         case .loginExpired: return "Login expired (~30 days); sign in again in the browser, then switch"
         case .needsLogin: return "Claude Code lost this login. Run /login with this account"
         }
@@ -222,7 +222,7 @@ extension View {
         )) {
             Button("Cancel", role: .cancel) { viewModel.cancelClaudeCodeProvisioning() }
         } message: {
-            Text("Claude Dashboard opened your browser profile for this account. Sign in and "
+            Text("Claude Dashboard opened your Browser profile for this account. Sign in and "
                 + "click Authorize to finish, then it switches automatically.")
         }
         // `presenting` hands the button its own copy of the pending switch (see `confirmSwitch`).
@@ -285,7 +285,7 @@ extension View {
                 }
             } else if viewModel.awaitingBrowserAccount != nil {
                 InlinePrompt(title: "Finish signing in",
-                             message: "Claude Dashboard opened your browser profile for this account. Sign in and "
+                             message: "Claude Dashboard opened your Browser profile for this account. Sign in and "
                                 + "click Authorize to finish, then it switches automatically.",
                              button: "Cancel",
                              buttonHelp: "Stop waiting for the browser sign-in") {

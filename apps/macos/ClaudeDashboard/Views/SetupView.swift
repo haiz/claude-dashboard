@@ -1,13 +1,13 @@
 import SwiftUI
 
 struct DetectedAccount: Identifiable {
-    var id: String { "\(browser.rawValue):\(chromeProfilePath)" }
+    var id: String { "\(browser.rawValue):\(browserProfilePath)" }
     let browser: Browser
     let orgId: String
     let accountUuid: String
-    let chromeProfilePath: String
-    let chromeProfileName: String
-    let chromeProfileGoogleEmail: String
+    let browserProfilePath: String
+    let browserProfileName: String
+    let browserProfileGoogleEmail: String
     let sessionKey: String
     var accountName: String
     var email: String?
@@ -58,7 +58,7 @@ struct SetupView: View {
                 if isScanning {
                     VStack(spacing: 8) {
                         ProgressView()
-                        Text("Scanning \(selectedBrowser.displayName) profiles and detecting accounts...")
+                        Text("Scanning \(selectedBrowser.displayName) Browser profiles and detecting accounts...")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -180,7 +180,7 @@ struct SetupView: View {
                         .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(HoverableButtonStyle(prominent: true, horizontalPadding: 14, verticalPadding: 10, cornerRadius: 8))
-                    .help("Scan \(browser.displayName) profiles for Claude sessions")
+                    .help("Scan \(browser.displayName) Browser profiles for Claude sessions")
                 }
             }
             .frame(maxWidth: 320)
@@ -197,12 +197,12 @@ struct SetupView: View {
 
             Text(scanError ?? (installedBrowsers.isEmpty
                 ? "No supported browser found (Chrome, Chrome Dev, Arc, Brave, Edge)."
-                : "No \(selectedBrowser.displayName) profiles found with active Claude sessions."))
+                : "No \(selectedBrowser.displayName) Browser profiles found with active Claude sessions."))
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
 
             Button("Retry Scan") { scan() }
-                .help("Scan the browser profiles again")
+                .help("Scan the Browser profiles again")
                 .padding(.top, 8)
         }
     }
@@ -226,8 +226,8 @@ struct SetupView: View {
                                 }
                             }
                             let browserLabel = account.browser.displayName
-                            let chromeEmail = account.chromeProfileGoogleEmail
-                            Text("\(browserLabel): \(chromeEmail.isEmpty ? account.chromeProfilePath : chromeEmail)")
+                            let chromeEmail = account.browserProfileGoogleEmail
+                            Text("\(browserLabel): \(chromeEmail.isEmpty ? account.browserProfilePath : chromeEmail)")
                                 .font(.caption)
                                 .foregroundStyle(.tertiary)
                         }
@@ -262,7 +262,7 @@ struct SetupView: View {
                     self.isScanning = false
                     self.scanError = blocked
                         ? "macOS blocked ClaudeDashboard from reading \(browser.displayName)'s data. In System Settings > Privacy & Security > Files & Folders, turn on \(browser.displayName) under ClaudeDashboard, then scan again."
-                        : "No \(selectedBrowser.displayName) profiles found with active Claude sessions. Make sure you're logged into claude.ai in \(selectedBrowser.displayName)."
+                        : "No \(selectedBrowser.displayName) Browser profiles found with active Claude sessions. Make sure you're logged into claude.ai in \(selectedBrowser.displayName)."
                 }
                 return
             }
@@ -329,9 +329,9 @@ struct SetupView: View {
                     browser: item.profile.browser,
                     orgId: orgId,
                     accountUuid: info.uuid,
-                    chromeProfilePath: item.profile.path,
-                    chromeProfileName: item.profile.displayName,
-                    chromeProfileGoogleEmail: item.profile.googleEmail,
+                    browserProfilePath: item.profile.path,
+                    browserProfileName: item.profile.displayName,
+                    browserProfileGoogleEmail: item.profile.googleEmail,
                     sessionKey: sessionKey,
                     accountName: accountName,
                     email: email,
@@ -363,15 +363,15 @@ struct SetupView: View {
             if dup { continue }
 
             let displayName = detected.email ?? detected.accountName
-            let chromeLabel = detected.chromeProfileGoogleEmail.isEmpty ? detected.chromeProfileName : detected.chromeProfileGoogleEmail
+            let chromeLabel = detected.browserProfileGoogleEmail.isEmpty ? detected.browserProfileName : detected.browserProfileGoogleEmail
             let encryptedSession = CryptoService.encrypt(detected.sessionKey) ?? detected.sessionKey
 
             let account = Account(
                 id: UUID(),
                 name: displayName,
                 email: detected.email,
-                chromeProfilePath: detected.chromeProfilePath,
-                chromeProfileName: chromeLabel,
+                browserProfilePath: detected.browserProfilePath,
+                browserProfileName: chromeLabel,
                 orgId: detected.orgId,
                 accountUuid: detected.accountUuid,
                 sessionKey: encryptedSession,

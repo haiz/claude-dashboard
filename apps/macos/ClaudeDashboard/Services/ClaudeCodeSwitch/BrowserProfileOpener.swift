@@ -8,7 +8,7 @@ import Foundation
 /// profile cannot be forced.
 ///
 ///     try BrowserProfileOpener().open(browser: account.browser,
-///                                     profilePath: account.chromeProfilePath, url: authorizeURL)
+///                                     profilePath: account.browserProfilePath, url: authorizeURL)
 struct BrowserProfileOpener {
     struct Command: Equatable {
         let launchPath: String

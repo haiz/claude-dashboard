@@ -18,7 +18,7 @@ final class AccountCodableTests: XCTestCase {
 
         let account = try JSONDecoder().decode(Account.self, from: json)
         XCTAssertEqual(account.browser, .chrome)
-        XCTAssertEqual(account.chromeProfilePath, "Profile 1")
+        XCTAssertEqual(account.browserProfilePath, "Profile 1")
     }
 
     func testRoundTripPreservesBrowser() throws {
@@ -26,8 +26,8 @@ final class AccountCodableTests: XCTestCase {
             id: UUID(),
             name: "Personal",
             email: "me@example.com",
-            chromeProfilePath: "Default",
-            chromeProfileName: "me@example.com",
+            browserProfilePath: "Default",
+            browserProfileName: "me@example.com",
             orgId: "org-1",
             sessionKey: "sk-1",
             browser: .brave,
@@ -54,10 +54,27 @@ final class AccountCodableTests: XCTestCase {
         XCTAssertNil(accounts[0].accountUuid)
     }
 
+    // The stored JSON keys predate the browserProfile* rename and must never change.
+    func testEncodingKeepsChromeProfileJSONKeys() throws {
+        let account = Account(
+            id: UUID(), name: "Work", email: nil,
+            browserProfilePath: "Profile 1", browserProfileName: "Work",
+            orgId: nil, sessionKey: nil, browser: .chrome, plan: .pro,
+            lastSynced: nil, status: .active, source: .browser
+        )
+
+        let data = try JSONEncoder().encode(account)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+
+        XCTAssertEqual(object["chromeProfilePath"] as? String, "Profile 1")
+        XCTAssertEqual(object["chromeProfileName"] as? String, "Work")
+        XCTAssertTrue(object.keys.filter { $0.hasPrefix("browserProfile") }.isEmpty)
+    }
+
     func testRoundTripPreservesAccountUuid() throws {
         var account = Account(
             id: UUID(), name: "person@example.com", email: "person@example.com",
-            chromeProfilePath: "Profile 1", chromeProfileName: "Profile 1",
+            browserProfilePath: "Profile 1", browserProfileName: "Profile 1",
             orgId: "org-1", sessionKey: nil, browser: .chrome, plan: .max200,
             lastSynced: nil, status: .active, source: .browser
         )

@@ -30,7 +30,7 @@ final class ClaudeCodeSwitcherTests: XCTestCase {
     // MARK: helpers
 
     private static func account(_ email: String?) -> Account {
-        Account(id: UUID(), name: email ?? "no-email", email: email, chromeProfilePath: "",
+        Account(id: UUID(), name: email ?? "no-email", email: email, browserProfilePath: "",
                 plan: .max5x, status: .active, source: .manual)
     }
 

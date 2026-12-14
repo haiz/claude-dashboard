@@ -49,7 +49,7 @@ struct AccountsSettingsPane: View {
                         .padding(.vertical, 2)
                         .background(.secondary.opacity(0.15))
                         .clipShape(Capsule())
-                    Text(account.source == .manual ? "Pasted key" : account.chromeProfilePath)
+                    Text(account.source == .manual ? "Pasted key" : account.browserProfilePath)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

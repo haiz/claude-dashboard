@@ -58,8 +58,8 @@ final class PingLogViewModelTests: XCTestCase {
     }
 
     func testAccountNameForALiveAndARemovedAccount() async {
-        let account = Account(id: UUID(), name: "Work", email: nil, chromeProfilePath: "Profile 1",
-                              chromeProfileName: nil, orgId: "org-1", plan: .pro, lastSynced: nil,
+        let account = Account(id: UUID(), name: "Work", email: nil, browserProfilePath: "Profile 1",
+                              browserProfileName: nil, orgId: "org-1", plan: .pro, lastSynced: nil,
                               status: .active, source: .browser)
         accountStore.addAccount(account)
         let vm = PingLogViewModel(store: store, accountStore: accountStore)

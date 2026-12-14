@@ -34,8 +34,8 @@ final class DashboardViewModelTests: XCTestCase {
             id: UUID(),
             name: name,
             email: email,
-            chromeProfilePath: profilePath,
-            chromeProfileName: nil,
+            browserProfilePath: profilePath,
+            browserProfileName: nil,
             orgId: orgId,
             accountUuid: accountUuid,
             plan: .max5x,
@@ -948,7 +948,7 @@ final class DashboardViewModelTests: XCTestCase {
         var account = makeAccount(orgId: "org-good", email: "person@example.com",
                                   accountUuid: "acct-1")
         account.source = .manual
-        account.chromeProfilePath = ""
+        account.browserProfilePath = ""
         store.addAccount(account)
         respond(accountBody: Self.accountBody(uuid: "acct-1"))
         await Task.yield()
@@ -1172,7 +1172,7 @@ final class DashboardViewModelTests: XCTestCase {
             cookies: ChromeCookieResult(sessionKey: nil, orgId: nil),
             loginPageOpener: { opened.value.append($0.id); return true })
         var account = makeAccount(orgId: "org-good", email: "person@example.com", accountUuid: "acct-1")
-        account.chromeProfileName = "Shared.Engineer"
+        account.browserProfileName = "Shared.Engineer"
         account.status = .expired
         store.addAccount(account)
         await Task.yield()
@@ -1330,8 +1330,8 @@ final class DashboardViewModelTests: XCTestCase {
         XCTAssertEqual(outcome, .added(name: "person@example.com"))
         let added = try XCTUnwrap(store.accounts.first)
         XCTAssertEqual(added.source, .manual)
-        XCTAssertEqual(added.chromeProfilePath, "")
-        XCTAssertNil(added.chromeProfileName)
+        XCTAssertEqual(added.browserProfilePath, "")
+        XCTAssertNil(added.browserProfileName)
         XCTAssertEqual(added.orgId, "org-good", "no lastActiveOrg, so rule 2: the first chat org")
         XCTAssertEqual(added.accountUuid, "acct-1")
         XCTAssertEqual(store.loadSessionKey(for: added.id), "sk-pasted",

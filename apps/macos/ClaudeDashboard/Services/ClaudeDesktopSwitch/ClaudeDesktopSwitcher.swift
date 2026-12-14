@@ -159,10 +159,10 @@ final class ClaudeDesktopSwitcher: @unchecked Sendable {
             if !isExpired(entry) { return entry }
             expired = true
         }
-        guard let provision, let email = target.email, !target.chromeProfilePath.isEmpty else {
+        guard let provision, let email = target.email, !target.browserProfilePath.isEmpty else {
             throw expired ? DesktopSwitchError.loginExpired : DesktopSwitchError.notCaptured
         }
-        let input = ProvisionInput(email: email, browser: target.browser, profilePath: target.chromeProfilePath)
+        let input = ProvisionInput(email: email, browser: target.browser, profilePath: target.browserProfilePath)
         let entry = try await provision(input)
         guard !entry.oauth.isBlank, !isExpired(entry), Self.names(entry, target) else {
             throw DesktopSwitchError.notCaptured

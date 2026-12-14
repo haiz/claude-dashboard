@@ -28,9 +28,9 @@ final class DashboardViewModelSwitchTests: XCTestCase {
         let switcher = ClaudeCodeSwitcher(slot: slot, vault: vault, config: config,
                                           now: Date.init, sleep: { _ in })
         let store = AccountStore(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
-        let frontend = Account(id: UUID(), name: "fe", email: "frontend@gotitapp.co", chromeProfilePath: "",
+        let frontend = Account(id: UUID(), name: "fe", email: "frontend@gotitapp.co", browserProfilePath: "",
                                plan: .max5x, status: .active, source: .manual)
-        let backend = Account(id: UUID(), name: "be", email: "backend@gotitapp.co", chromeProfilePath: "",
+        let backend = Account(id: UUID(), name: "be", email: "backend@gotitapp.co", browserProfilePath: "",
                               plan: .max5x, status: .active, source: .manual)
         store.addAccount(frontend)
         store.addAccount(backend)
@@ -79,9 +79,9 @@ final class DashboardViewModelSwitchTests: XCTestCase {
         let switcher = ClaudeCodeSwitcher(slot: KeychainClaudeCodeSlot(keychain: kc, account: "me"), vault: vault,
                                           config: ClaudeConfigFile(fileURL: configURL), now: Date.init, sleep: { _ in })
         let store = AccountStore(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
-        let kept = Account(id: UUID(), name: "fe", email: "frontend@gotitapp.co", chromeProfilePath: "",
+        let kept = Account(id: UUID(), name: "fe", email: "frontend@gotitapp.co", browserProfilePath: "",
                            plan: .max5x, status: .active, source: .manual)
-        let removed = Account(id: UUID(), name: "be", email: "backend@gotitapp.co", chromeProfilePath: "",
+        let removed = Account(id: UUID(), name: "be", email: "backend@gotitapp.co", browserProfilePath: "",
                               plan: .max5x, status: .active, source: .manual)
         store.addAccount(kept)
         store.addAccount(removed)
@@ -126,9 +126,9 @@ final class DashboardViewModelSwitchTests: XCTestCase {
         let switcher = ClaudeCodeSwitcher(slot: slot, vault: vault, config: ClaudeConfigFile(fileURL: configURL),
                                           now: Date.init, sleep: { _ in })
         let store = AccountStore(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
-        let frontend = Account(id: UUID(), name: "fe", email: "frontend@gotitapp.co", chromeProfilePath: "",
+        let frontend = Account(id: UUID(), name: "fe", email: "frontend@gotitapp.co", browserProfilePath: "",
                                plan: .max5x, status: .active, source: .manual)
-        let backend = Account(id: UUID(), name: "be", email: "backend@gotitapp.co", chromeProfilePath: "",
+        let backend = Account(id: UUID(), name: "be", email: "backend@gotitapp.co", browserProfilePath: "",
                               plan: .max5x, status: .active, source: .manual)
         store.addAccount(frontend)
         store.addAccount(backend)
@@ -207,7 +207,7 @@ final class DashboardViewModelSwitchTests: XCTestCase {
     }
 
     func testErrorMessagesNameTheFix() {
-        let a = Account(id: UUID(), name: "be", email: "backend@gotitapp.co", chromeProfilePath: "",
+        let a = Account(id: UUID(), name: "be", email: "backend@gotitapp.co", browserProfilePath: "",
                         plan: .max5x, status: .active, source: .manual)
         XCTAssertTrue(DashboardViewModel.message(for: .notCaptured, target: a).contains("/login"))
         XCTAssertTrue(DashboardViewModel.message(for: .activeAccountNotInDashboard(email: "x@y.z"), target: a).contains("x@y.z"))

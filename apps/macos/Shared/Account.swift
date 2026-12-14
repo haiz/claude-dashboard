@@ -17,10 +17,10 @@ enum AccountStatus: String, Codable {
 }
 
 /// Where this record's session key comes from. `manual` means the user pasted
-/// it: there is no browser profile behind the record, so `chromeProfilePath` is
+/// it: there is no browser profile behind the record, so `browserProfilePath` is
 /// empty and `browser` is meaningless.
 ///
-/// Consumers key on this field alone. An empty `chromeProfilePath` is **not** a
+/// Consumers key on this field alone. An empty `browserProfilePath` is **not** a
 /// secondary signal for "manual" — that sentinel is what this field replaces.
 enum AccountSource: String, Codable {
     case browser
@@ -31,8 +31,8 @@ struct Account: Identifiable, Codable, Equatable {
     let id: UUID
     var name: String
     var email: String?
-    var chromeProfilePath: String
-    var chromeProfileName: String?
+    var browserProfilePath: String
+    var browserProfileName: String?
     var orgId: String?
     /// The Claude account's own uuid, from `GET /api/account`. This is the
     /// identity key — `orgId` is a query parameter and identifies nothing.
@@ -60,7 +60,8 @@ struct Account: Identifiable, Codable, Equatable {
 // thêm property mới mà quên cập nhật ở đây sẽ âm thầm mất dữ liệu khi round-trip.
 extension Account {
     private enum CodingKeys: String, CodingKey {
-        case id, name, email, chromeProfilePath, chromeProfileName
+        case id, name, email
+        case browserProfilePath = "chromeProfilePath", browserProfileName = "chromeProfileName"
         case orgId, accountUuid, sessionKey, browser, plan, lastSynced, status, isPinned, source
     }
 
@@ -69,8 +70,8 @@ extension Account {
         id = try c.decode(UUID.self, forKey: .id)
         name = try c.decode(String.self, forKey: .name)
         email = try c.decodeIfPresent(String.self, forKey: .email)
-        chromeProfilePath = try c.decode(String.self, forKey: .chromeProfilePath)
-        chromeProfileName = try c.decodeIfPresent(String.self, forKey: .chromeProfileName)
+        browserProfilePath = try c.decode(String.self, forKey: .browserProfilePath)
+        browserProfileName = try c.decodeIfPresent(String.self, forKey: .browserProfileName)
         orgId = try c.decodeIfPresent(String.self, forKey: .orgId)
         accountUuid = try c.decodeIfPresent(String.self, forKey: .accountUuid)
         sessionKey = try c.decodeIfPresent(String.self, forKey: .sessionKey)

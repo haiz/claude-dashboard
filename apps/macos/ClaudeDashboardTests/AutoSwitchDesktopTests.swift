@@ -55,9 +55,9 @@ final class AutoSwitchDesktopTests: XCTestCase {
         let ccSwitcher = ClaudeCodeSwitcher(slot: slot, vault: ccVault, config: ClaudeConfigFile(fileURL: configURL),
                                             now: Date.init, sleep: { _ in })
         let store = AccountStore(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
-        let frontend = Account(id: UUID(), name: "fe", email: "frontend@gotitapp.co", chromeProfilePath: "",
+        let frontend = Account(id: UUID(), name: "fe", email: "frontend@gotitapp.co", browserProfilePath: "",
                                orgId: "org-f", accountUuid: "uuid-f", sessionKey: "sk-f", plan: .max5x, status: .active, source: .manual)
-        backend = Account(id: UUID(), name: "be", email: "backend@gotitapp.co", chromeProfilePath: "",
+        backend = Account(id: UUID(), name: "be", email: "backend@gotitapp.co", browserProfilePath: "",
                           orgId: "org-b", accountUuid: "uuid-b", sessionKey: "sk-b", plan: .max5x, status: .active, source: .manual)
         store.addAccount(frontend)
         store.addAccount(backend)

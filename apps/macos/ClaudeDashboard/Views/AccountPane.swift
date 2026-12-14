@@ -140,8 +140,8 @@ struct AccountPane: View {
                 Text("This key was pasted by hand. Add it again from Settings \u{203A} Accounts, Add Account, \"Paste a session key instead\".")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-            } else if let profileName = state.account.chromeProfileName {
-                Text("Open \(state.account.browser.displayName) profile \"\(profileName)\" and login to claude.ai, then re-sync.")
+            } else if let profileName = state.account.browserProfileName {
+                Text("Open \(state.account.browser.displayName) Browser profile \"\(profileName)\" and login to claude.ai, then re-sync.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

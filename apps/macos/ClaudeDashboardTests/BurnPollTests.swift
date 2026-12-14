@@ -54,8 +54,8 @@ final class BurnPollTests: XCTestCase {
 
     private func makeState(level: Int?, status: AccountStatus = .active,
                            error: String? = nil) -> AccountUsageState {
-        let account = Account(id: UUID(), name: "A", email: nil, chromeProfilePath: "Profile 1",
-                              chromeProfileName: nil, orgId: "org", accountUuid: nil, plan: .max5x,
+        let account = Account(id: UUID(), name: "A", email: nil, browserProfilePath: "Profile 1",
+                              browserProfileName: nil, orgId: "org", accountUuid: nil, plan: .max5x,
                               lastSynced: nil, status: status, isPinned: false, source: .browser)
         let result: BurnRateResult?
         switch level {

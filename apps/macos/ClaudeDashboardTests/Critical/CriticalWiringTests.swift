@@ -28,8 +28,8 @@ final class CriticalWiringTests: XCTestCase {
     }
 
     private func state(seven: Double, hoursLeft: Double, error: String? = nil) -> AccountUsageState {
-        let account = Account(id: UUID(), name: "a", email: "a@x.com", chromeProfilePath: "Profile 1",
-                              chromeProfileName: nil, orgId: nil, accountUuid: nil, plan: .max5x,
+        let account = Account(id: UUID(), name: "a", email: "a@x.com", browserProfilePath: "Profile 1",
+                              browserProfileName: nil, orgId: nil, accountUuid: nil, plan: .max5x,
                               lastSynced: nil, status: .active, isPinned: false, source: .browser)
         let usage = UsageData(fiveHour: UsageLimit(utilization: 0, resetsAt: nil),
                               sevenDay: UsageLimit(utilization: seven, resetsAt: Date().addingTimeInterval(hoursLeft * 3600)))

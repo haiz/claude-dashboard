@@ -54,9 +54,9 @@ final class ClaudeDesktopSwitcherTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
     private var switcher: ClaudeDesktopSwitcher!
 
-    private let a = Account(id: UUID(), name: "a", email: "a@x.co", chromeProfilePath: "/p/a", chromeProfileName: nil,
+    private let a = Account(id: UUID(), name: "a", email: "a@x.co", browserProfilePath: "/p/a", browserProfileName: nil,
                              orgId: "org-a", accountUuid: "uuid-a", sessionKey: "sk-a", plan: .max5x, status: .active, source: .browser)
-    private let b = Account(id: UUID(), name: "b", email: "b@x.co", chromeProfilePath: "/p/b", chromeProfileName: nil,
+    private let b = Account(id: UUID(), name: "b", email: "b@x.co", browserProfilePath: "/p/b", browserProfileName: nil,
                              orgId: "org-b", accountUuid: "uuid-b", sessionKey: "sk-b", plan: .max5x, status: .active, source: .browser)
     private var accounts: [Account] { [a, b] }
 
