@@ -623,7 +623,8 @@ final class DashboardViewModel: ObservableObject {
         // corruption the dedupe rule exists to prevent. A legacy record (no
         // accountUuid) has nothing to compare against and is backfilled instead.
         if let info, let storedUuid = account.accountUuid, info.uuid != storedUuid {
-            setError("Re-sync stopped. That browser profile is now signed in to a different Claude account.",
+            setError(Self.differentAccountMessage(account.browser, profileName: profileName,
+                                                  signedInEmail: info.email, expectedEmail: account.email),
                      for: accountId)
             return .failed
         }
@@ -680,6 +681,25 @@ final class DashboardViewModel: ObservableObject {
                 setError(Self.dataAccessMessage(account.browser, opened: true), for: accountId)
             }
         }
+    }
+
+    /// Why Re-sync refused the profile's session: it belongs to another Claude
+    /// account. Names both accounts when known and the two ways out, so the card's
+    /// standing "login, then re-sync" line is not followed in a loop.
+    /// Same text as Windows `resync::different_account_message`.
+    ///
+    ///     differentAccountMessage(.chrome, profileName: "Work",
+    ///                             signedInEmail: "b@x.com", expectedEmail: "a@x.com")
+    ///     // "Re-sync stopped. Google Chrome profile "Work" is now signed in as b@x.com.
+    ///     //  Sign it back in as a@x.com, or remove this account and add b@x.com
+    ///     //  from Settings > Accounts."
+    static func differentAccountMessage(_ browser: Browser, profileName: String,
+                                        signedInEmail: String?, expectedEmail: String?) -> String {
+        let who = signedInEmail.map { "as \($0)" } ?? "to a different Claude account"
+        let back = expectedEmail.map { "Sign it back in as \($0)" } ?? "Sign it back in to this account"
+        let add = signedInEmail.map { "add \($0)" } ?? "add that account"
+        return "Re-sync stopped. \(browser.displayName) profile \"\(profileName)\" is now signed in \(who). "
+            + "\(back), or remove this account and \(add) from Settings > Accounts."
     }
 
     static func dataAccessMessage(_ browser: Browser, opened: Bool) -> String {

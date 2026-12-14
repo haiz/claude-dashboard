@@ -113,6 +113,30 @@ impl ResyncEnv for RealResyncEnv {
     }
 }
 
+/// Why Re-sync refused the profile's session: it belongs to another Claude account.
+/// Names both accounts when known and the two ways out. Same text as macOS
+/// `DashboardViewModel.differentAccountMessage`.
+///
+/// `different_account_message("Google Chrome", "Work", Some("b@x.com"), Some("a@x.com"))` is
+/// "Re-sync stopped. Google Chrome profile \"Work\" is now signed in as b@x.com. Sign it back
+/// in as a@x.com, or remove this account and add b@x.com from Settings > Accounts."
+pub fn different_account_message(
+    browser: &str,
+    profile: &str,
+    signed_in: Option<&str>,
+    expected: Option<&str>,
+) -> String {
+    let who = signed_in.map_or("to a different Claude account".to_string(), |e| format!("as {e}"));
+    let back = expected.map_or("Sign it back in to this account".to_string(), |e| {
+        format!("Sign it back in as {e}")
+    });
+    let add = signed_in.map_or("add that account".to_string(), |e| format!("add {e}"));
+    format!(
+        "Re-sync stopped. {browser} profile \"{profile}\" is now signed in {who}. \
+         {back}, or remove this account and {add} from Settings > Accounts."
+    )
+}
+
 fn failed(msg: &str) -> ResyncOutcome {
     ResyncOutcome::Failed(msg.to_string())
 }
@@ -185,9 +209,12 @@ pub fn resync(account_id: &str, env: &dyn ResyncEnv) -> ResyncOutcome {
     };
     if let (Some(info), Some(stored)) = (&info, &account.account_uuid) {
         if &info.uuid != stored {
-            return failed(
-                "Re-sync stopped. That browser profile is now signed in to a different Claude account.",
-            );
+            return ResyncOutcome::Failed(different_account_message(
+                browser.display_name(),
+                &profile,
+                info.email.as_deref(),
+                account.email.as_deref(),
+            ));
         }
     }
     // Plan hint only; a failed fetch just leaves the plan as it is.
@@ -415,15 +442,32 @@ mod tests {
     }
 
     #[test]
+    fn different_account_message_names_both_accounts_or_falls_back() {
+        assert_eq!(
+            different_account_message("Google Chrome", "Work", Some("b@x.com"), Some("a@x.com")),
+            "Re-sync stopped. Google Chrome profile \"Work\" is now signed in as b@x.com. \
+             Sign it back in as a@x.com, or remove this account and add b@x.com from Settings > Accounts."
+        );
+        assert_eq!(
+            different_account_message("Google Chrome", "Work", None, None),
+            "Re-sync stopped. Google Chrome profile \"Work\" is now signed in to a different Claude account. \
+             Sign it back in to this account, or remove this account and add that account from Settings > Accounts."
+        );
+    }
+
+    #[test]
     fn scanned_different_account_writes_nothing() {
         let _g = crate::testenv::lock();
         let _d = setup(&[account("s", AccountSource::Browser)], &[]);
         let env = fake(Ok("sk-new"), "uuid-OTHER");
         assert_eq!(
             resync("s", &env),
-            ResyncOutcome::Failed(
-                "Re-sync stopped. That browser profile is now signed in to a different Claude account.".into()
-            )
+            ResyncOutcome::Failed(different_account_message(
+                "Microsoft Edge",
+                "Profile 2",
+                Some("a@b.c"),
+                None
+            ))
         );
         let a = stored("s");
         assert_eq!(

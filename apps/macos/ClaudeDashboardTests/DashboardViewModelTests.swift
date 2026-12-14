@@ -909,7 +909,17 @@ final class DashboardViewModelTests: XCTestCase {
 
         XCTAssertEqual(store.loadSessionKey(for: account.id), "sk-mine",
                        "another account's session key must never land on this record")
-        XCTAssertNotNil(vm.accountStates.first?.error)
+        XCTAssertEqual(vm.accountStates.first?.error,
+                       "Re-sync stopped. Google Chrome profile \"Profile 1\" is now signed in as other@example.com. "
+                       + "Sign it back in as person@example.com, or remove this account and add other@example.com from Settings > Accounts.")
+    }
+
+    func testDifferentAccountMessageWithoutEmails() {
+        XCTAssertEqual(
+            DashboardViewModel.differentAccountMessage(.chrome, profileName: "Work",
+                                                       signedInEmail: nil, expectedEmail: nil),
+            "Re-sync stopped. Google Chrome profile \"Work\" is now signed in to a different Claude account. "
+            + "Sign it back in to this account, or remove this account and add that account from Settings > Accounts.")
     }
 
     func testResyncBackfillsAccountUuidAndEmailOnALegacyRecord() async throws {
