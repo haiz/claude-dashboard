@@ -50,6 +50,7 @@ final class AutoSwitchSharedContractTests: XCTestCase {
             var ids: [String: UUID] = [:]
             var names: [UUID: String] = [:]
             var busy: Set<UUID> = []
+            var excluded: Set<UUID> = []
             var priority: AutoSwitchPriority?
             var accounts: [AutoSwitchAccount] = []
             for a in c.accounts {
@@ -60,6 +61,7 @@ final class AutoSwitchSharedContractTests: XCTestCase {
                 let active = a["active"] as? Bool ?? false
                 let sevenResets = (a["sevenResetsInDays"] as? NSNumber).map { now.addingTimeInterval($0.doubleValue * 86_400) }
                 if a["busy"] as? Bool == true { busy.insert(id) }
+                if a["excluded"] as? Bool == true { excluded.insert(id) }
                 // A due home reset: the window reset since the baseline an hour ago.
                 if a["home"] as? Bool == true {
                     priority = AutoSwitchPriority(accountId: id, baseline: now.addingTimeInterval(-3600))
@@ -72,7 +74,7 @@ final class AutoSwitchSharedContractTests: XCTestCase {
                     critical: critical(a)))
             }
             let snapshot = AutoSwitchSnapshot(accounts: accounts, thresholds: thresholds, priority: priority,
-                                              excluded: [], now: now, busyElsewhere: busy)
+                                              excluded: excluded, now: now, busyElsewhere: busy)
             let decision = AutoSwitchPlanner.decide(snapshot, pickIndex: { _ in 0 })
             guard case .switchTo(let id, let reason) = decision else {
                 XCTFail("\(c.name): expected a switch, got \(decision)")

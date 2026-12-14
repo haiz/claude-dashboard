@@ -48,5 +48,23 @@
       {"id": "C", "five": 50, "seven": 99.5, "sevenResetsInDays": 3}
     ],
     "expected": {"account": "C", "reason": "threshold-3"}
+  },
+  {
+    "name": "a busy tier 2 candidate loses to a non-busy tier 3 candidate",
+    "accounts": [
+      {"id": "A", "five": 96, "seven": 10, "active": true},
+      {"id": "B", "five": 93, "seven": 10, "sevenResetsInDays": 3, "busy": true},
+      {"id": "C", "five": 50, "seven": 99.5, "sevenResetsInDays": 3}
+    ],
+    "expected": {"account": "C", "reason": "threshold-3"}
+  },
+  {
+    "name": "an excluded busy account is never used, even as the busy fallback",
+    "accounts": [
+      {"id": "A", "five": 96, "seven": 10, "active": true},
+      {"id": "B", "five": 10, "seven": 10, "sevenResetsInDays": 3, "busy": true, "excluded": true},
+      {"id": "C", "five": 10, "seven": 80, "sevenResetsInDays": 3, "busy": true}
+    ],
+    "expected": {"account": "C", "reason": "threshold-1"}
   }
 ]

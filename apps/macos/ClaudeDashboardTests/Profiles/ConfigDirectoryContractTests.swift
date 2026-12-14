@@ -6,10 +6,9 @@ final class ConfigDirectoryContractTests: XCTestCase {
 
     private func fixture() throws -> [String: Any] {
         let data = try ContractFixtures.data("cases/profile-keychain-service.json")
-        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw XCTSkip("cases/profile-keychain-service.json must be an object")
-        }
-        return root
+        // A broken contract file must fail the suite, never skip it.
+        return try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                             "cases/profile-keychain-service.json must be an object")
     }
 
     private func cases(_ key: String) throws -> [[String: Any]] {
