@@ -52,17 +52,39 @@ final class AutoSwitchSettings: ObservableObject {
     init(profileStore: ProfileStore, profileId: UUID) {
         self.profileStore = profileStore
         self.profileId = profileId
-        let stored = profileStore.profile(profileId)?.autoSwitch ?? ProfileAutoSwitchSettings()
+        let stored = Self.read(profileStore, profileId)
         isEnabled = stored.isEnabled
-        fiveHourThreshold = Self.fiveHourRange.contains(stored.fiveHourThreshold)
-            ? stored.fiveHourThreshold : Self.defaultFiveHour
-        sevenDayThreshold = Self.sevenDayRange.contains(stored.sevenDayThreshold)
-            ? stored.sevenDayThreshold : Self.defaultSevenDay
+        fiveHourThreshold = stored.fiveHourThreshold
+        sevenDayThreshold = stored.sevenDayThreshold
         showWidgetToggle = stored.showWidgetToggle
-        priority = stored.priorityAccountId.map {
-            AutoSwitchPriority(accountId: $0, baseline: stored.priorityBaseline)
-        }
+        priority = Self.priority(of: stored)
         excluded = stored.excluded
+    }
+
+    /// Re-reads every field from the store, e.g. after `ProfileStore.reconcile` or
+    /// `removeAccount` pruned the excluded set or the home tick, so a stale value here is
+    /// never written back. Only changed fields are assigned.
+    func reload() {
+        let stored = Self.read(profileStore, profileId)
+        if isEnabled != stored.isEnabled { isEnabled = stored.isEnabled }
+        if fiveHourThreshold != stored.fiveHourThreshold { fiveHourThreshold = stored.fiveHourThreshold }
+        if sevenDayThreshold != stored.sevenDayThreshold { sevenDayThreshold = stored.sevenDayThreshold }
+        if showWidgetToggle != stored.showWidgetToggle { showWidgetToggle = stored.showWidgetToggle }
+        let storedPriority = Self.priority(of: stored)
+        if priority != storedPriority { priority = storedPriority }
+        if excluded != stored.excluded { excluded = stored.excluded }
+    }
+
+    /// The profile's stored settings with out-of-range thresholds replaced by the defaults.
+    private static func read(_ store: ProfileStore, _ profileId: UUID) -> ProfileAutoSwitchSettings {
+        var stored = store.profile(profileId)?.autoSwitch ?? ProfileAutoSwitchSettings()
+        if !fiveHourRange.contains(stored.fiveHourThreshold) { stored.fiveHourThreshold = defaultFiveHour }
+        if !sevenDayRange.contains(stored.sevenDayThreshold) { stored.sevenDayThreshold = defaultSevenDay }
+        return stored
+    }
+
+    private static func priority(of stored: ProfileAutoSwitchSettings) -> AutoSwitchPriority? {
+        stored.priorityAccountId.map { AutoSwitchPriority(accountId: $0, baseline: stored.priorityBaseline) }
     }
 
     /// Restores every setting to its default; the home account (`priority`) and the

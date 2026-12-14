@@ -1,0 +1,287 @@
+import XCTest
+@testable import ClaudeDashboard
+
+/// The coordinator over a real store, an `InMemoryKeychain` and a temp home: Default at
+/// `<home>/.claude.json` and the bare Keychain service, P at `<home>/.claude-p`.
+@MainActor
+final class ProfileCoordinatorTests: XCTestCase {
+
+    private var suite: String!
+    private var defaults: UserDefaults!
+    private var home: URL!
+    private var pDir: URL!
+    private let kc = InMemoryKeychain()
+    private let user = "me"
+    private let a = Account(id: UUID(), name: "a", email: "a@x.com", browserProfilePath: "",
+                            plan: .max5x, status: .active, source: .manual)
+    private let b = Account(id: UUID(), name: "b", email: "b@x.com", browserProfilePath: "",
+                            plan: .max5x, status: .active, source: .manual)
+    private var accountStore: AccountStore!
+    private var profileStore: ProfileStore!
+    private var p: Profile!
+
+    override func setUp() async throws {
+        try await super.setUp()
+        suite = StoreFixture.makeSuiteName()
+        defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        home = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ProfileCoordinatorTests-\(UUID().uuidString)")
+        pDir = home.appendingPathComponent(".claude-p")
+        try FileManager.default.createDirectory(at: pDir, withIntermediateDirectories: true)
+        accountStore = AccountStore(defaults: defaults)
+        accountStore.addAccount(a)
+        accountStore.addAccount(b)
+        profileStore = ProfileStore(defaults: defaults, home: home.path)
+        p = try profileStore.add(name: "P", rawPath: pDir.path)
+    }
+
+    override func tearDown() async throws {
+        StoreFixture.destroy(suite: suite)
+        try? FileManager.default.removeItem(at: home)
+        try await super.tearDown()
+    }
+
+    // MARK: Fixtures
+
+    private func makeCoordinator() -> ProfileCoordinator {
+        let kc = self.kc, user = self.user, home = self.home!
+        return ProfileCoordinator(
+            profileStore: profileStore, accountStore: accountStore, keychain: kc, keychainAccount: user,
+            home: home, logStore: AutoSwitchLogStore(dbPath: home.appendingPathComponent("log.db").path),
+            makeSwitcher: { profile, hooks in
+                ClaudeCodeSwitcher(
+                    slot: KeychainClaudeCodeSlot(keychain: kc, account: user,
+                                                 service: ConfigDirectory.keychainService(for: profile.configDir)),
+                    vault: ProfileCredentialVault(keychain: kc, profileId: profile.id, onSave: hooks.onVaultSave),
+                    config: ClaudeConfigFile(fileURL: ConfigDirectory.claudeJSONURL(for: profile.configDir, home: home)),
+                    now: Date.init, sleep: { _ in }, isCopiedChain: hooks.isCopiedChain)
+            },
+            now: Date.init)
+    }
+
+    private func signIn(_ configDir: String?, as account: Account, token: String) throws {
+        try JSONSerialization.data(withJSONObject: ["oauthAccount": ["emailAddress": account.email!]])
+            .write(to: ConfigDirectory.claudeJSONURL(for: configDir, home: home))
+        let slot = KeychainClaudeCodeSlot(keychain: kc, account: user,
+                                          service: ConfigDirectory.keychainService(for: configDir))
+        try slot.overwrite(try credential(token))
+    }
+
+    private func credential(_ token: String) throws -> OAuthCredential {
+        try XCTUnwrap(OAuthCredential(object: ["refreshToken": token]))
+    }
+
+    private func vault(_ profileId: UUID) -> ProfileCredentialVault {
+        ProfileCredentialVault(keychain: kc, profileId: profileId, onSave: { _ in })
+    }
+
+    private func saveCopy(_ account: Account, in profileId: UUID, token: String) throws {
+        try vault(profileId).save(VaultEntry(oauth: try credential(token),
+                                             oauthAccount: try XCTUnwrap(OAuthAccountJSON.canonical(["emailAddress": account.email!]))),
+                                  for: account.id)
+        profileStore.recordVaultKey(ProfileCredentialVault.key(profileId: profileId, accountId: account.id))
+    }
+
+    private var vaultKeys: [String] {
+        kc.items.keys.filter { $0.hasPrefix(KeychainCredentialVault.service + "|") }
+            .map { String($0.dropFirst(KeychainCredentialVault.service.count + 1)) }.sorted()
+    }
+
+    private var recordedKeys: [String] { defaults.stringArray(forKey: ProfileStore.vaultKeysKey) ?? [] }
+
+    private func pKey(_ account: Account) -> String { "\(p.id.uuidString):\(account.id.uuidString)" }
+
+    // MARK: Tests
+
+    func testEachProfileReadsItsOwnClaudeJSONAndSlot() async throws {
+        profileStore.addAccounts([b.id], to: p.id)
+        try signIn(nil, as: a, token: "ra")
+        try signIn(pDir.path, as: b, token: "rb")
+        let coordinator = makeCoordinator()
+
+        await coordinator.refreshSwitchState()
+
+        XCTAssertTrue(coordinator.isActive(a.id, in: Profile.defaultId))
+        XCTAssertTrue(coordinator.isActive(b.id, in: p.id))
+        XCTAssertFalse(coordinator.isActive(a.id, in: p.id))
+        XCTAssertFalse(coordinator.isActive(b.id, in: Profile.defaultId))
+        XCTAssertEqual(coordinator.activeProfiles(of: a.id).map(\.id), [Profile.defaultId])
+        XCTAssertEqual(coordinator.activeProfiles(of: b.id).map(\.id), [p.id])
+        XCTAssertEqual(try vault(Profile.defaultId).load(a.id)?.oauth.refreshToken, "ra")
+        XCTAssertEqual(try vault(p.id).load(b.id)?.oauth.refreshToken, "rb")
+        XCTAssertEqual(coordinator.runtimes[p.id]?.availability[b.id], .active)
+        XCTAssertEqual(coordinator.runtimes[Profile.defaultId]?.availability[a.id], .active)
+    }
+
+    func testCaptureOnlyForMemberAccounts() async throws {
+        profileStore.addAccounts([b.id], to: p.id)
+        try signIn(pDir.path, as: a, token: "ra")
+        let coordinator = makeCoordinator()
+
+        await coordinator.refreshSwitchState()
+
+        XCTAssertNil(try vault(p.id).load(a.id))
+        XCTAssertNil(coordinator.runtimes[p.id]?.availability[a.id])
+        // A non-member signed in to the folder still reads as active there.
+        XCTAssertTrue(coordinator.isActive(a.id, in: p.id))
+    }
+
+    func testCopiedChainIsNotSaved() async throws {
+        profileStore.addAccounts([a.id], to: p.id)
+        try saveCopy(a, in: Profile.defaultId, token: "r1")
+        try signIn(pDir.path, as: a, token: "r1")
+        let coordinator = makeCoordinator()
+
+        await coordinator.refreshSwitchState()
+
+        XCTAssertEqual(coordinator.runtimes[p.id]?.copiedChainFrom, Profile.defaultId)
+        XCTAssertNil(try vault(p.id).load(a.id))
+        XCTAssertNil(coordinator.runtimes[Profile.defaultId]?.copiedChainFrom)
+
+        // A login of its own in the folder is saved and clears the warning.
+        try signIn(pDir.path, as: a, token: "r2")
+        await coordinator.refreshSwitchState()
+        XCTAssertNil(coordinator.runtimes[p.id]?.copiedChainFrom)
+        XCTAssertEqual(try vault(p.id).load(a.id)?.oauth.refreshToken, "r2")
+    }
+
+    func testFolderMissing() async throws {
+        profileStore.addAccounts([b.id], to: p.id)
+        try signIn(pDir.path, as: b, token: "rb")
+        try signIn(nil, as: a, token: "ra")
+        let coordinator = makeCoordinator()
+        try FileManager.default.removeItem(at: pDir)
+
+        await coordinator.refreshSwitchState()
+
+        let runtime = try XCTUnwrap(coordinator.runtimes[p.id])
+        XCTAssertTrue(runtime.folderMissing)
+        XCTAssertEqual(runtime.availability, [:])
+        XCTAssertNil(runtime.activeEmail)
+        XCTAssertNil(try vault(p.id).load(b.id))
+        XCTAssertFalse(coordinator.runtimes[Profile.defaultId]?.folderMissing ?? true)
+        XCTAssertEqual(coordinator.runtimes[Profile.defaultId]?.activeEmail, "a@x.com")
+        XCTAssertEqual(coordinator.runtimes[Profile.defaultId]?.availability[a.id], .active)
+    }
+
+    func testSlashVariantWarning() async throws {
+        let pipeline = try profileStore.add(name: "Pipeline", rawPath: "/Users/test/.claude-pipeline")
+        kc.items["Claude Code-credentials-63d29fe8|\(user)"] = Data("{}".utf8)
+        let coordinator = makeCoordinator()
+
+        await coordinator.refreshSwitchState()
+
+        XCTAssertEqual(coordinator.runtimes[pipeline.id]?.slashVariantWarning, true)
+        XCTAssertEqual(coordinator.runtimes[p.id]?.slashVariantWarning, false)
+        XCTAssertEqual(coordinator.runtimes[Profile.defaultId]?.slashVariantWarning, false)
+
+        // Once the expected entry exists the warning goes away.
+        kc.items["\(ConfigDirectory.keychainService(for: "/Users/test/.claude-pipeline"))|\(user)"] = Data("{}".utf8)
+        await coordinator.refreshSwitchState()
+        XCTAssertEqual(coordinator.runtimes[pipeline.id]?.slashVariantWarning, false)
+    }
+
+    func testForgetRemovesAllCopies() async throws {
+        profileStore.addAccounts([a.id], to: p.id)
+        try saveCopy(a, in: Profile.defaultId, token: "d")
+        try saveCopy(a, in: p.id, token: "p")
+        try saveCopy(b, in: Profile.defaultId, token: "b")
+        let coordinator = makeCoordinator()
+
+        coordinator.forget(accountId: a.id)
+
+        XCTAssertEqual(vaultKeys, [b.id.uuidString])
+        XCTAssertFalse(recordedKeys.contains(a.id.uuidString))
+        XCTAssertFalse(recordedKeys.contains(pKey(a)))
+        XCTAssertTrue(recordedKeys.contains(b.id.uuidString))
+    }
+
+    func testRemoveActiveAccountRefused() async throws {
+        profileStore.addAccounts([a.id, b.id], to: p.id)
+        try signIn(pDir.path, as: a, token: "ra")
+        try saveCopy(b, in: p.id, token: "pb")
+        try saveCopy(b, in: Profile.defaultId, token: "db")
+        let coordinator = makeCoordinator()
+        await coordinator.refreshSwitchState()
+
+        XCTAssertThrowsError(try coordinator.removeAccount(a.id, from: p.id)) {
+            XCTAssertEqual($0 as? ProfileCoordinatorError, .accountIsActive)
+        }
+        XCTAssertEqual(profileStore.profile(p.id)?.accountIds, [a.id, b.id])
+
+        try coordinator.removeAccount(b.id, from: p.id)
+
+        XCTAssertEqual(profileStore.profile(p.id)?.accountIds, [a.id])
+        XCTAssertNil(try vault(p.id).load(b.id))
+        XCTAssertFalse(recordedKeys.contains(pKey(b)))
+        XCTAssertEqual(try vault(Profile.defaultId).load(b.id)?.oauth.refreshToken, "db")
+        XCTAssertEqual(try vault(p.id).load(a.id)?.oauth.refreshToken, "ra")
+    }
+
+    func testDeleteProfileKeepsFolderAndClaudeEntry() async throws {
+        profileStore.addAccounts([a.id], to: p.id)
+        try signIn(pDir.path, as: a, token: "ra")
+        try saveCopy(b, in: Profile.defaultId, token: "db")
+        let coordinator = makeCoordinator()
+        await coordinator.refreshSwitchState()
+        XCTAssertNotNil(try vault(p.id).load(a.id))
+
+        try coordinator.deleteProfile(p.id)
+
+        XCTAssertNil(profileStore.profile(p.id))
+        XCTAssertNil(coordinator.runtimes[p.id])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: pDir.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: pDir.appendingPathComponent(".claude.json").path))
+        XCTAssertNotNil(kc.items["\(ConfigDirectory.keychainService(for: pDir.path))|\(user)"])
+        XCTAssertNil(try vault(p.id).load(a.id))
+        XCTAssertEqual(vaultKeys, [b.id.uuidString])
+        XCTAssertThrowsError(try coordinator.deleteProfile(Profile.defaultId))
+    }
+
+    func testLaunchDeletesOrphanCopiesBeforeBuildingRuntimes() throws {
+        let gone = UUID()
+        try saveCopy(b, in: p.id, token: "orphan")   // b is not a member of P
+        let goneKey = "\(p.id.uuidString):\(gone.uuidString)"
+        kc.items["\(KeychainCredentialVault.service)|\(goneKey)"] = Data("{}".utf8)
+        profileStore.recordVaultKey(goneKey)
+
+        _ = makeCoordinator()
+
+        XCTAssertEqual(vaultKeys, [])
+        XCTAssertFalse(recordedKeys.contains(pKey(b)))
+        XCTAssertFalse(recordedKeys.contains(goneKey))
+        // Every current account's Default key is recorded, so a later orphan is found.
+        XCTAssertTrue(recordedKeys.contains(a.id.uuidString))
+        XCTAssertTrue(recordedKeys.contains(b.id.uuidString))
+    }
+
+    func testAccountRemovalPrunesEveryRuntimesSettings() async throws {
+        profileStore.addAccounts([a.id], to: p.id)
+        let coordinator = makeCoordinator()
+        let pSettings = try XCTUnwrap(coordinator.runtimes[p.id]?.autoSwitch.settings)
+        pSettings.setExcluded(a.id, true)
+        let defaultSettings = try XCTUnwrap(coordinator.runtimes[Profile.defaultId]?.autoSwitch.settings)
+        defaultSettings.setPriority(AutoSwitchPriority(accountId: a.id, baseline: nil))
+        try saveCopy(a, in: p.id, token: "pa")
+
+        accountStore.removeAccount(id: a.id)
+        // AccountStore.$accounts reaches the coordinator via .receive(on: .main).
+        for _ in 0..<200 where pSettings.excluded.contains(a.id) { await Task.yield() }
+
+        XCTAssertEqual(pSettings.excluded, [])
+        XCTAssertNil(defaultSettings.priority)
+        XCTAssertNil(try vault(p.id).load(a.id))
+    }
+
+    func testRuntimesFollowTheProfileList() async throws {
+        let coordinator = makeCoordinator()
+        let defaultRuntime = try XCTUnwrap(coordinator.runtimes[Profile.defaultId])
+        let q = try profileStore.add(name: "Q", rawPath: home.appendingPathComponent(".claude-q").path)
+
+        await coordinator.refreshSwitchState()
+
+        XCTAssertNotNil(coordinator.runtimes[q.id])
+        XCTAssertTrue(coordinator.runtimes[Profile.defaultId] === defaultRuntime)
+        XCTAssertEqual(coordinator.runtimes[q.id]?.folderMissing, true)
+    }
+}

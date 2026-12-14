@@ -174,7 +174,8 @@ final class DashboardViewModel: ObservableObject {
     let accountStore: AccountStore
     private let apiService: UsageAPIService
     private let ccDetector: ClaudeCodeAccountDetector
-    private let ccSwitcher: ClaudeCodeSwitcher?
+    /// Default's switcher (`ccSwitcher:` in `init`, else the live one; nil under XCTest).
+    private var ccSwitcher: ClaudeCodeSwitcher? { profileCoordinator.runtimes[Profile.defaultId]?.switcher }
     /// Nil under XCTest unless a test injects one built on fakes.
     private let desktopSwitcher: ClaudeDesktopSwitcher?
     /// Mints Claude Code logins via the account's browser profile so Switch works without
@@ -207,6 +208,8 @@ final class DashboardViewModel: ObservableObject {
     let ratioController: UsageRatioController
     /// The Claude Code profiles; Auto Switch settings live in them (`autoSwitchSettings` is Default's).
     let profileStore: ProfileStore
+    /// One runtime per profile (switcher, auto switch, switch state); Default's controller is `autoSwitch`.
+    let profileCoordinator: ProfileCoordinator
     /// Settings > General "Open at login" (`SMAppService.mainApp`; in memory under XCTest).
     let launchAtLogin: LaunchAtLoginController
 
@@ -221,11 +224,12 @@ final class DashboardViewModel: ObservableObject {
             = AppDefaults.isRunningTests() ? { _ in false } : { LoginPage.open($0) },
         dataAccessSettingsOpener: @escaping () -> Bool
             = AppDefaults.isRunningTests() ? { false } : { DataAccessSettings.open() },
-        ccSwitcher: ClaudeCodeSwitcher? = ClaudeCodeSwitcher.live(isRunningTests: AppDefaults.isRunningTests()),
+        ccSwitcher: ClaudeCodeSwitcher? = nil,
         desktopSwitcher: ClaudeDesktopSwitcher? = ClaudeDesktopSwitcher.live(isRunningTests: AppDefaults.isRunningTests()),
         ccProvisioner: ClaudeCodeLoginProvisioner? =
             AppDefaults.isRunningTests() ? nil : ClaudeCodeLoginProvisioner.live(),
         profileStore: ProfileStore? = nil,
+        makeProfileSwitcher: ((Profile, ProfileSwitcherHooks) -> ClaudeCodeSwitcher?)? = nil,
         autoSwitchSettings: AutoSwitchSettings? = nil,
         autoSwitchLogStore: AutoSwitchLogStore? = nil,
         pingController: PingController? = nil,
@@ -251,7 +255,6 @@ final class DashboardViewModel: ObservableObject {
         self.cookieProvider = cookieProvider
         self.loginPageOpener = loginPageOpener
         self.dataAccessSettingsOpener = dataAccessSettingsOpener
-        self.ccSwitcher = ccSwitcher
         self.desktopSwitcher = desktopSwitcher
         self.ccProvisioner = ccProvisioner
         let store = logStore ?? UsageLogStore()
@@ -265,7 +268,22 @@ final class DashboardViewModel: ObservableObject {
         self.autoSwitchSettings = switchSettings
         let switchLog = autoSwitchLogStore ?? AutoSwitchLogStore()
         self.switchLogStore = switchLog
-        self.autoSwitch = AutoSwitchController(settings: switchSettings, logStore: switchLog)
+        let defaultAutoSwitch = AutoSwitchController(settings: switchSettings, logStore: switchLog)
+        self.autoSwitch = defaultAutoSwitch
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        self.profileCoordinator = ProfileCoordinator(
+            profileStore: profiles, accountStore: accountStore,
+            keychain: AppDefaults.isRunningTests() ? nil : SecurityCLIKeychain(),
+            keychainAccount: NSUserName(), home: home, logStore: switchLog,
+            makeSwitcher: { profile, hooks in
+                // An injected Default switcher wins; otherwise the test factory, else the live one.
+                if profile.isDefault, let ccSwitcher { return ccSwitcher }
+                if let makeProfileSwitcher { return makeProfileSwitcher(profile, hooks) }
+                return ClaudeCodeSwitcher.live(profile: profile, home: home, onVaultSave: hooks.onVaultSave,
+                                               isCopiedChain: hooks.isCopiedChain,
+                                               isRunningTests: AppDefaults.isRunningTests())
+            },
+            now: now, defaultAutoSwitch: defaultAutoSwitch, defaultDetector: ccDetector)
         self.criticalSettings = criticalSettings ?? CriticalSettings(defaults: AppDefaults.shared)
         self.pingController = pingController ?? PingController(
             service: PingService(), logStore: PingLogStore(), defaults: AppDefaults.shared)
@@ -853,16 +871,12 @@ final class DashboardViewModel: ObservableObject {
 
     // MARK: - Claude Code Switch
 
-    /// Copies the active Claude Code login into the vault, then recomputes what each
-    /// account's Switch button can do. Off the main actor: each step spawns `security`.
+    /// Each profile copies its active Claude Code login into its vault and recomputes what
+    /// each member's Switch button can do (`ProfileCoordinator`); `switchAvailability` is Default's.
     private func refreshClaudeCodeSwitchState() async {
-        guard let ccSwitcher else { return }
-        let accounts = accountStore.accounts
-        switchAvailability = await Task.detached {
-            do { try ccSwitcher.capture(accounts: accounts) }
-            catch { print("[ClaudeCodeSwitcher] capture failed: \(error)") }
-            return ccSwitcher.availability(for: accounts)
-        }.value
+        await profileCoordinator.refreshSwitchState()
+        guard let runtime = profileCoordinator.runtimes[Profile.defaultId], runtime.switcher != nil else { return }
+        switchAvailability = runtime.availability
     }
 
     /// Keeps the Desktop vault's copy of the account Desktop is signed in as fresh, so a later
@@ -879,10 +893,9 @@ final class DashboardViewModel: ObservableObject {
 
     /// Every removal path (Settings, the account pane) goes through `AccountStore`, whose
     /// publisher lands in `syncStates`; the vault copies of removed accounts are dropped
-    /// there. Off the main actor: each delete spawns `security`.
+    /// there, in every profile.
     private func forgetClaudeCodeLogins(of removed: Set<UUID>) {
-        guard let ccSwitcher, !removed.isEmpty else { return }
-        Task.detached { for id in removed { ccSwitcher.forget(accountId: id) } }
+        for id in removed { profileCoordinator.forget(accountId: id) }
     }
 
     /// What every Switch button calls. While the account Claude Code uses now still has

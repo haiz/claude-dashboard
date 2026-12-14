@@ -1,0 +1,262 @@
+import Combine
+import Foundation
+
+enum ProfileCoordinatorError: Error, Equatable {
+    /// The account is the one the profile's Claude Code uses now: switch the profile away first.
+    case accountIsActive
+}
+
+/// What a profile's switcher needs from the coordinator. Both closures may run off the main actor.
+struct ProfileSwitcherHooks {
+    /// Pass to `ProfileCredentialVault(onSave:)`: records the key for later cleanup.
+    let onVaultSave: (String) -> Void
+    /// Pass to `ClaudeCodeSwitcher(isCopiedChain:)`: true when another profile's vault copy
+    /// of the same account holds the same refresh token.
+    let isCopiedChain: (UUID, OAuthCredential) -> Bool
+}
+
+/// Owns one `ProfileRuntime` per profile and keeps them, the profile list and the vault
+/// copies in step. Rules: `contract/profiles.md`.
+///
+/// At launch it records every account's Default vault key, reconciles the store and deletes
+/// the vault copies that no longer belong anywhere, then builds the runtimes. On every
+/// account change it reconciles again and reloads each runtime's auto switch settings. A
+/// runtime is built when its profile appears and dropped when it goes; an existing one is
+/// kept (its controller's lock and hold survive).
+///
+///     let coordinator = ProfileCoordinator(profileStore: profiles, accountStore: accounts,
+///         keychain: SecurityCLIKeychain(), keychainAccount: NSUserName(), home: home,
+///         logStore: log, makeSwitcher: { profile, hooks in ... }, now: Date.init)
+///     await coordinator.refreshSwitchState()
+///     coordinator.isActive(account.id, in: profile.id)
+@MainActor
+final class ProfileCoordinator: ObservableObject {
+    @Published private(set) var runtimes: [UUID: ProfileRuntime] = [:]
+
+    private let profileStore: ProfileStore
+    private let accountStore: AccountStore
+    /// Nil under XCTest: no direct vault deletes, no slash or copied-chain checks.
+    private let keychain: KeychainStoring?
+    private let keychainAccount: String
+    private let home: URL
+    private let logStore: AutoSwitchLogStore
+    private let makeSwitcher: (Profile, ProfileSwitcherHooks) -> ClaudeCodeSwitcher?
+    private let now: () -> Date
+    private let chains: ProfileChainIndex?
+    /// Used once, for the Default runtime.
+    private var defaultAutoSwitch: AutoSwitchController?
+    private var defaultDetector: ClaudeCodeAccountDetector?
+    private var cancellables = Set<AnyCancellable>()
+
+    /// `makeSwitcher` builds a profile's switcher (nil: no Switch for it); wire `hooks` into it.
+    /// `defaultAutoSwitch` / `defaultDetector` let the view model share its Default objects.
+    init(profileStore: ProfileStore, accountStore: AccountStore, keychain: KeychainStoring?,
+         keychainAccount: String, home: URL, logStore: AutoSwitchLogStore,
+         makeSwitcher: @escaping (Profile, ProfileSwitcherHooks) -> ClaudeCodeSwitcher?,
+         now: @escaping () -> Date,
+         defaultAutoSwitch: AutoSwitchController? = nil,
+         defaultDetector: ClaudeCodeAccountDetector? = nil) {
+        self.profileStore = profileStore
+        self.accountStore = accountStore
+        self.keychain = keychain
+        self.keychainAccount = keychainAccount
+        self.home = home
+        self.logStore = logStore
+        self.makeSwitcher = makeSwitcher
+        self.now = now
+        self.chains = keychain.map { ProfileChainIndex(keychain: $0) }
+        self.defaultAutoSwitch = defaultAutoSwitch
+        self.defaultDetector = defaultDetector
+
+        let accountIds = accountStore.accounts.map(\.id)
+        // Pre-profiles builds saved Default copies without recording them.
+        for id in accountIds {
+            profileStore.recordVaultKey(ProfileCredentialVault.key(profileId: Profile.defaultId, accountId: id))
+        }
+        deleteVaultKeys(profileStore.reconcile(existingAccountIds: accountIds))
+        syncRuntimes()
+
+        // After the hop the store's `profiles` already holds the new value (`@Published`
+        // emits before the write), so a new runtime's settings read the new profile.
+        profileStore.$profiles
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.syncRuntimes() }
+            .store(in: &cancellables)
+        accountStore.$accounts
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] accounts in self?.accountsChanged(accounts.map(\.id)) }
+            .store(in: &cancellables)
+    }
+
+    // MARK: - Refresh
+
+    /// Per runtime, concurrently: reads the profile's `.claude.json`, captures its active
+    /// login (member accounts only) and recomputes availability. Never throws.
+    func refreshSwitchState() async {
+        let accounts = accountStore.accounts
+        // The store publishes asynchronously; a just-added account must be placed first.
+        accountsChanged(accounts.map(\.id))
+        syncRuntimes()
+        let work: [(ProfileRuntime, [Account])] = profileStore.profiles.compactMap { profile in
+            runtimes[profile.id].map { runtime in
+                (runtime, accounts.filter { profile.accountIds.contains($0.id) })
+            }
+        }
+        await withTaskGroup(of: Void.self) { group in
+            for (runtime, members) in work {
+                group.addTask { await runtime.refresh(members: members) }
+            }
+        }
+    }
+
+    // MARK: - Queries
+
+    /// The profiles whose Claude Code uses `accountId` now, in profile order.
+    func activeProfiles(of accountId: UUID) -> [Profile] {
+        profileStore.profiles.filter { isActive(accountId, in: $0.id) }
+    }
+
+    /// The profile's `.claude.json` (as of the last refresh) names the account's email, matched
+    /// case-insensitively against every account: a non-member signed in there is active too.
+    func isActive(_ accountId: UUID, in profileId: UUID) -> Bool {
+        guard let active = runtimes[profileId]?.activeEmail,
+              let email = accountStore.accounts.first(where: { $0.id == accountId })?.email else { return false }
+        return email.caseInsensitiveCompare(active) == .orderedSame
+    }
+
+    // MARK: - Removal
+
+    /// The account left the app: deletes its vault copy in every profile.
+    func forget(accountId: UUID) {
+        for profile in profileStore.profiles { deleteCopy(of: accountId, in: profile.id) }
+    }
+
+    /// Takes the account out of one profile and deletes only that profile's vault copy.
+    /// Throws `.accountIsActive` when the profile's Claude Code uses it now.
+    func removeAccount(_ accountId: UUID, from profileId: UUID) throws {
+        runtimes[profileId]?.refreshActiveEmail()
+        guard !isActive(accountId, in: profileId) else { throw ProfileCoordinatorError.accountIsActive }
+        deleteCopy(of: accountId, in: profileId)
+        profileStore.removeAccount(accountId, from: profileId)
+        runtimes[profileId]?.autoSwitch.settings.reload()
+    }
+
+    /// Deletes the profile's vault copies, then the profile. Never touches its folder, its
+    /// `.claude.json` or Claude Code's Keychain entry. Throws for Default.
+    func deleteProfile(_ id: UUID) throws {
+        guard let profile = profileStore.profile(id) else { return }
+        guard !profile.isDefault else { throw ProfileStoreError.cannotDeleteDefault }
+        for accountId in profile.accountIds { deleteCopy(of: accountId, in: id) }
+        try profileStore.delete(id)
+        syncRuntimes()
+        // Recorded copies of former members.
+        deleteVaultKeys(profileStore.reconcile(existingAccountIds: accountStore.accounts.map(\.id)))
+    }
+
+    // MARK: - Private
+
+    private func accountsChanged(_ accountIds: [UUID]) {
+        deleteVaultKeys(profileStore.reconcile(existingAccountIds: accountIds))
+        for runtime in runtimes.values { runtime.autoSwitch.settings.reload() }
+    }
+
+    /// Builds runtimes for new profiles and drops those of deleted ones; keeps the rest.
+    private func syncRuntimes() {
+        let profiles = profileStore.profiles
+        chains?.profileIds = profiles.map(\.id)
+        var next = runtimes.filter { id, _ in profiles.contains { $0.id == id } }
+        for profile in profiles where next[profile.id] == nil {
+            next[profile.id] = makeRuntime(profile)
+        }
+        if Set(next.keys) != Set(runtimes.keys) { runtimes = next }
+    }
+
+    private func makeRuntime(_ profile: Profile) -> ProfileRuntime {
+        var controller: AutoSwitchController?
+        var detector: ClaudeCodeAccountDetector?
+        if profile.isDefault {
+            controller = defaultAutoSwitch
+            detector = defaultDetector
+            defaultAutoSwitch = nil
+            defaultDetector = nil
+        }
+        return ProfileRuntime(
+            profile: profile, home: home,
+            switcher: makeSwitcher(profile, hooks(for: profile.id)),
+            autoSwitch: controller ?? AutoSwitchController(
+                settings: AutoSwitchSettings(profileStore: profileStore, profileId: profile.id),
+                logStore: logStore),
+            detector: detector ?? ClaudeCodeAccountDetector(
+                fileURL: ConfigDirectory.claudeJSONURL(for: profile.configDir, home: home)),
+            keychain: keychain, keychainAccount: keychainAccount, chains: chains, now: now)
+    }
+
+    private func hooks(for profileId: UUID) -> ProfileSwitcherHooks {
+        let chains = self.chains
+        return ProfileSwitcherHooks(
+            onVaultSave: { [weak profileStore] key in
+                Task { @MainActor in profileStore?.recordVaultKey(key) }
+            },
+            isCopiedChain: { accountId, oauth in
+                chains?.owner(of: accountId, refreshToken: oauth.refreshToken, excluding: profileId) != nil
+            })
+    }
+
+    /// Deletes one (profile, account) vault copy and forgets its key. Without a Keychain
+    /// (tests) the profile's own switcher deletes it.
+    private func deleteCopy(of accountId: UUID, in profileId: UUID) {
+        let key = ProfileCredentialVault.key(profileId: profileId, accountId: accountId)
+        if keychain != nil {
+            deleteVaultKeys([key])
+        } else {
+            runtimes[profileId]?.switcher?.forget(accountId: accountId)
+            profileStore.forgetVaultKey(key)
+        }
+    }
+
+    /// A key whose delete fails stays recorded, so a later reconcile retries it.
+    private func deleteVaultKeys(_ keys: [String]) {
+        guard let keychain else { return }
+        for key in keys {
+            do {
+                try keychain.delete(service: KeychainCredentialVault.service, account: key)
+                profileStore.forgetVaultKey(key)
+            } catch {
+                print("[ProfileCoordinator] vault delete failed: \(error)")
+            }
+        }
+    }
+}
+
+/// Finds an account's refresh-token chain in another profile's vault copy: the copied-chain
+/// guard (`contract/profiles.md`). Thread safe: switchers ask it during capture, off the main
+/// actor; the coordinator keeps `profileIds` current.
+///
+///     index.owner(of: account.id, refreshToken: oauth.refreshToken, excluding: profile.id)
+final class ProfileChainIndex: @unchecked Sendable {
+    private let keychain: KeychainStoring
+    private let lock = NSLock()
+    private var ids: [UUID] = []
+
+    init(keychain: KeychainStoring) {
+        self.keychain = keychain
+    }
+
+    var profileIds: [UUID] {
+        get { lock.lock(); defer { lock.unlock() }; return ids }
+        set { lock.lock(); defer { lock.unlock() }; ids = newValue }
+    }
+
+    /// The first profile other than `excluding` whose copy of `accountId` holds `refreshToken`.
+    /// Read only. A blank token matches nothing.
+    func owner(of accountId: UUID, refreshToken: String, excluding: UUID) -> UUID? {
+        guard !refreshToken.isEmpty else { return nil }
+        for id in profileIds where id != excluding {
+            let vault = ProfileCredentialVault(keychain: keychain, profileId: id, onSave: { _ in })
+            if (try? vault.load(accountId))?.oauth.refreshToken == refreshToken { return id }
+        }
+        return nil
+    }
+}
