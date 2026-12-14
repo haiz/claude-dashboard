@@ -49,9 +49,11 @@ struct AccountsSettingsPane: View {
                         .padding(.vertical, 2)
                         .background(.secondary.opacity(0.15))
                         .clipShape(Capsule())
-                    Text(account.source == .manual ? "Pasted key" : account.browserProfilePath)
+                    Text(account.source == .manual ? "Pasted key" : "\(account.browser.displayName) profile \"\(account.browserProfilePath)\"")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .help(account.source == .manual ? "" : "The browser profile this account's session key is read from"
+                              + (account.browserProfileName.map { " (\($0))" } ?? ""))
                 }
             }
             Spacer()

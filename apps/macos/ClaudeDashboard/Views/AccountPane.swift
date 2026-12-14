@@ -73,6 +73,9 @@ struct AccountPane: View {
                     if let usage = state.usage, !usage.resetGrants.isEmpty {
                         LimitResetsSection(grants: usage.resetGrants) { UsagePage.open(state.account) }
                     }
+                    PaneSection("Profiles") {
+                        AccountProfilesList(viewModel: dashboardViewModel, accountId: state.id)
+                    }
                     PaneSection("History") {
                         AccountDetailView(viewModel: chartViewModel, dashboardViewModel: dashboardViewModel)
                     }
@@ -130,13 +133,6 @@ struct AccountPane: View {
                 if let email = state.account.email, email != state.account.name {
                     Text(email)
                         .foregroundStyle(.secondary)
-                }
-                let profiles = dashboardViewModel.profileStore.profiles(containing: state.id)
-                if !profiles.isEmpty {
-                    Text("Profiles: " + profiles.map(\.name).joined(separator: ", "))
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .help("The Claude Code profiles that include this account")
                 }
                 statusLine
             }
@@ -289,6 +285,59 @@ struct AccountPane: View {
             Spacer()
             control()
         }
+    }
+}
+
+/// The Claude Code profiles an account belongs to, each a link to its profile page, plus an
+/// "Add to Profile" menu of the profiles it is not in yet (hidden once it is in all of them).
+/// Observes `ProfileStore` itself, so a membership change made anywhere redraws it.
+///
+///     AccountProfilesList(viewModel: vm, accountId: state.id)
+private struct AccountProfilesList: View {
+    @ObservedObject var viewModel: DashboardViewModel
+    @ObservedObject private var profileStore: ProfileStore
+    let accountId: UUID
+
+    init(viewModel: DashboardViewModel, accountId: UUID) {
+        self.viewModel = viewModel
+        self.profileStore = viewModel.profileStore
+        self.accountId = accountId
+    }
+
+    var body: some View {
+        let members = profileStore.profiles(containing: accountId)
+        let others = profileStore.profiles.filter { !$0.accountIds.contains(accountId) }
+        HStack(alignment: .center, spacing: 8) {
+            if members.isEmpty {
+                Text("In no profile. Auto Switch never picks it.")
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(members) { profile in
+                    Button {
+                        viewModel.selection = .profile(profile.id)
+                    } label: {
+                        Label(profile.name, systemImage: "folder")
+                    }
+                    .help("Open the \(profile.name) profile")
+                }
+            }
+            Spacer(minLength: 8)
+            if !others.isEmpty {
+                Menu("Add to Profile") {
+                    ForEach(others) { profile in
+                        Button(profile.name) { add(to: profile.id) }
+                    }
+                }
+                .fixedSize()
+                .help("Add this account to another Claude Code profile")
+            }
+        }
+    }
+
+    /// Same as adding from the profile page: the login is captured and Switch state computed now.
+    private func add(to profileId: UUID) {
+        profileStore.addAccounts([accountId], to: profileId)
+        Task { await viewModel.refreshClaudeCodeSwitchState() }
     }
 }
 
