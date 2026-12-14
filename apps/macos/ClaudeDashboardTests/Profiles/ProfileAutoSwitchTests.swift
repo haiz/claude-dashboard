@@ -385,6 +385,38 @@ final class ProfileAutoSwitchViewModelTests: XCTestCase {
         XCTAssertEqual(vm.autoSwitchPollIds, [a.id], "a profile with auto switch off is not polled")
     }
 
+    /// The account-page controls are Default's: an account that is only in P gets none, and
+    /// nothing they write would survive Default's member-only pruning.
+    func testAccountPageControlsIgnoreNonDefaultMembers() async throws {
+        vm.profileStore.removeAccount(b.id, from: Profile.defaultId)
+        try setUsage(a, five: 10, seven: 10)
+        try setUsage(b, five: 10, seven: 10)
+        vm.autoSwitchSettings.isEnabled = true
+        let stateB = try XCTUnwrap(vm.accountStates.first { $0.id == b.id })
+        let excludedBefore = vm.autoSwitchSettings.excluded
+
+        XCTAssertFalse(vm.canTickPriority(stateB))
+        XCTAssertFalse(vm.showsPriorityControl(stateB))
+        vm.togglePriority(for: b.id)
+        XCTAssertNil(vm.autoSwitchSettings.priority)
+        vm.setExcludedFromAutoSwitch(b.id, true)
+        XCTAssertEqual(vm.autoSwitchSettings.excluded, excludedBefore)
+        XCTAssertFalse(vm.isExcludedFromAutoSwitch(b.id))
+    }
+
+    func testAccountPageControlsWorkForDefaultMembers() async throws {
+        try setUsage(a, five: 10, seven: 10)
+        vm.autoSwitchSettings.isEnabled = true
+        let stateA = try XCTUnwrap(vm.accountStates.first { $0.id == a.id })
+
+        XCTAssertTrue(vm.canTickPriority(stateA))
+        XCTAssertTrue(vm.showsPriorityControl(stateA))
+        vm.togglePriority(for: a.id)
+        XCTAssertEqual(vm.autoSwitchSettings.priority?.accountId, a.id)
+        vm.setExcludedFromAutoSwitch(a.id, true)
+        XCTAssertTrue(vm.isExcludedFromAutoSwitch(a.id))
+    }
+
     func testDesktopFollowsDefaultOnly() async throws {
         try setUsage(a, five: 10, seven: 10)
         try setUsage(b, five: 96, seven: 40)

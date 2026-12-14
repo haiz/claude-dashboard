@@ -60,6 +60,12 @@ extension DashboardViewModel {
         Task { await runAutoSwitch() }
     }
 
+    /// The account-page and card controls below are Default's: they apply only to its members,
+    /// because Default's controller drops every setting about a non-member.
+    func isDefaultMember(_ id: UUID) -> Bool {
+        profileStore.profile(Profile.defaultId)?.accountIds.contains(id) ?? false
+    }
+
     func isPriorityTarget(_ id: UUID) -> Bool {
         autoSwitchSettings.priority?.accountId == id
     }
@@ -67,7 +73,8 @@ extension DashboardViewModel {
     /// A tick needs the active account or one auto switch could move to, with loaded usage
     /// for the baseline.
     func canTickPriority(_ state: AccountUsageState) -> Bool {
-        (switchAvailability[state.id] == .ready || isActiveClaudeCodeAccount(state)) && state.usage != nil
+        isDefaultMember(state.id)
+            && (switchAvailability[state.id] == .ready || isActiveClaudeCodeAccount(state)) && state.usage != nil
             && !isExcludedFromAutoSwitch(state.id)
     }
 
@@ -77,6 +84,7 @@ extension DashboardViewModel {
 
     /// Excluding also unticks the home account; including may make `id` a target now.
     func setExcludedFromAutoSwitch(_ id: UUID, _ on: Bool) {
+        guard isDefaultMember(id) else { return }
         autoSwitchSettings.setExcluded(id, on)
         Task { await runAutoSwitch() }
     }
@@ -84,11 +92,13 @@ extension DashboardViewModel {
     /// The home (bolt) control shows only while auto switch is on, the only thing that reads the
     /// tick. Turning auto switch off hides it but keeps the tick for when it comes back on.
     func showsPriorityControl(_ state: AccountUsageState) -> Bool {
-        autoSwitchSettings.isEnabled && (canTickPriority(state) || isPriorityTarget(state.id))
+        isDefaultMember(state.id) && autoSwitchSettings.isEnabled
+            && (canTickPriority(state) || isPriorityTarget(state.id))
     }
 
     /// Ticks `id` (moving the tick off any other account) or unticks it.
     func togglePriority(for id: UUID) {
+        guard isDefaultMember(id) else { return }
         if isPriorityTarget(id) {
             autoSwitchSettings.setPriority(nil)
             return
