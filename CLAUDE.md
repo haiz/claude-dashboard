@@ -318,6 +318,10 @@ No external dependencies — pure native Swift (SwiftUI, AppKit, Combine, Securi
   `AppDefaults` diverts those to a suite of its own under XCTest (or to
   `CLAUDE_DASHBOARD_DEFAULTS_SUITE`, the variable the helper CLI reads). A new
   `UserDefaults.standard` in the app target escapes that guard silently
+- **SQLite log stores resolve their directory through `LogStoreDirectory.current`** — under XCTest it is a
+  per-process folder in `NSTemporaryDirectory()`, so a `DashboardViewModel` or store built without an injected
+  path in a test never writes to the real `~/Library/Application Support/ClaudeDashboard/*.db`; never call
+  `FileManager`'s application-support URL for a log path directly (`LogStoreDirectoryTests` guards it)
 - **ISO8601 date parsing** — Custom decoder handles both with and without fractional seconds (`.SSS`); this is a known API inconsistency
 - **`contract/` is the source of truth for cross-platform behaviour** — plan detection, the
   Fable window, burn-rate thresholds, the helper CLI surface, and the account schema. The

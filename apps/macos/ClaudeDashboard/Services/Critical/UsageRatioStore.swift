@@ -92,6 +92,6 @@ actor UsageRatioStore {
     }
 
     static func defaultDBPath() -> String {
-        PingLogStore.defaultDirectory().appendingPathComponent("ratio_logs.db").path
+        LogStoreDirectory.current.appendingPathComponent("ratio_logs.db").path
     }
 }

@@ -145,13 +145,7 @@ actor PingLogStore {
         sqlite3_exec(db, sql, nil, nil, nil)
     }
 
-    /// `~/Library/Application Support/ClaudeDashboard`, shared with the other logs.
-    static func defaultDirectory() -> URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-            .appendingPathComponent("ClaudeDashboard")
-    }
-
     static func defaultDBPath() -> String {
-        defaultDirectory().appendingPathComponent("ping_logs.db").path
+        LogStoreDirectory.current.appendingPathComponent("ping_logs.db").path
     }
 }

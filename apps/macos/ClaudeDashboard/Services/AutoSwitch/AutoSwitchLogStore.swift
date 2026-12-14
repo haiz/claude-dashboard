@@ -165,6 +165,6 @@ actor AutoSwitchLogStore {
     }
 
     static func defaultDBPath() -> String {
-        PingLogStore.defaultDirectory().appendingPathComponent("auto_switch_logs.db").path
+        LogStoreDirectory.current.appendingPathComponent("auto_switch_logs.db").path
     }
 }

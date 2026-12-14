@@ -341,8 +341,6 @@ actor UsageLogStore {
     }
 
     static func defaultDBPath() -> String {
-        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        let dir = appSupport.appendingPathComponent("ClaudeDashboard")
-        return dir.appendingPathComponent("usage_logs.db").path
+        LogStoreDirectory.current.appendingPathComponent("usage_logs.db").path
     }
 }

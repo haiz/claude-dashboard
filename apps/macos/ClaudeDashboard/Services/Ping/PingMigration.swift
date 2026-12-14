@@ -5,7 +5,7 @@ import Foundation
 /// "migrated" flag is stored. Nothing is carried over: Auto Ping starts off.
 ///
 ///     PingMigration.run(defaults: AppDefaults.shared,
-///                       logsDirectory: PingLogStore.defaultDirectory())
+///                       logsDirectory: LogStoreDirectory.current)
 enum PingMigration {
     /// `runCommandTerminal_` does not start with `runCommand_`, so both are listed.
     static let legacyKeyPrefixes = ["runCommand_", "runCommandTerminal_"]

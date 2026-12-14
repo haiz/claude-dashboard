@@ -106,7 +106,7 @@ struct ClaudeDashboardApp: App {
     init() {
         // The test host is the real app; its launch must not delete files on disk.
         if !AppDefaults.isRunningTests() {
-            PingMigration.run(defaults: AppDefaults.shared, logsDirectory: PingLogStore.defaultDirectory())
+            PingMigration.run(defaults: AppDefaults.shared, logsDirectory: LogStoreDirectory.current)
         }
     }
 
