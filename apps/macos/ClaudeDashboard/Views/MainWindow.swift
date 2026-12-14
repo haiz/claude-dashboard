@@ -23,7 +23,9 @@ struct MainWindow: View {
             onClear: { viewModel.pingController.clearLatest() }
         ))
         _switchLogViewModel = StateObject(wrappedValue: AutoSwitchLogViewModel(
-            store: viewModel.autoSwitch.logStore))
+            store: viewModel.autoSwitch.logStore,
+            accountStore: viewModel.accountStore,
+            profileStore: viewModel.profileStore))
     }
 
     var body: some View {

@@ -253,7 +253,7 @@ final class ProfileCoordinator: ObservableObject {
             switcher: makeSwitcher(profile, hooks(for: profile.id)),
             autoSwitch: controller ?? AutoSwitchController(
                 settings: AutoSwitchSettings(profileStore: profileStore, profileId: profile.id),
-                logStore: logStore),
+                logStore: logStore, profileId: profile.isDefault ? nil : profile.id),
             detector: detector ?? ClaudeCodeAccountDetector(
                 fileURL: ConfigDirectory.claudeJSONURL(for: profile.configDir, home: home)),
             keychain: keychain, keychainAccount: keychainAccount, chains: chains, now: now)

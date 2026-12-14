@@ -33,7 +33,7 @@ struct AutoSwitchEvent: Equatable {
 /// footer event and the Switch Log rows. The switch itself is the caller's closure, so
 /// this never touches the Keychain and never opens a browser.
 ///
-///     let controller = AutoSwitchController(settings: settings, logStore: AutoSwitchLogStore())
+///     let controller = AutoSwitchController(settings: settings, logStore: AutoSwitchLogStore(), profileId: nil)
 ///     await controller.evaluate(accounts) { id in try await vm.performAutoSwitch(to: id) }
 @MainActor
 final class AutoSwitchController: ObservableObject {
@@ -41,6 +41,8 @@ final class AutoSwitchController: ObservableObject {
 
     let settings: AutoSwitchSettings
     let logStore: AutoSwitchLogStore
+    /// The profile this controller serves, stamped on its Switch Log rows. nil is Default.
+    let profileId: UUID?
     @Published private(set) var lastEvent: AutoSwitchEvent?
     private(set) var lock: AutoSwitchLock?
     private(set) var hold: AutoSwitchHold?
@@ -55,10 +57,12 @@ final class AutoSwitchController: ObservableObject {
 
     init(settings: AutoSwitchSettings,
          logStore: AutoSwitchLogStore,
+         profileId: UUID?,
          now: @escaping () -> Date = Date.init,
          pickIndex: @escaping (Int) -> Int = { Int.random(in: 0..<$0) }) {
         self.settings = settings
         self.logStore = logStore
+        self.profileId = profileId
         self.now = now
         self.pickIndex = pickIndex
     }
@@ -83,7 +87,8 @@ final class AutoSwitchController: ObservableObject {
         await logStore.insert(date: now(), trigger: .manual, outcome: error == nil ? .switched : .failed,
                               fromName: active?.displayName, toName: target?.displayName,
                               reason: "Manual switch",
-                              detail: error ?? target.map { "\($0.displayName): \(Self.usageText($0))" })
+                              detail: error ?? target.map { "\($0.displayName): \(Self.usageText($0))" },
+                              profileId: profileId, fromId: active?.id, toId: target?.id)
     }
 
     /// True while auto switch is on and the active account is in the warning zone.
@@ -123,7 +128,8 @@ final class AutoSwitchController: ObservableObject {
             if !loggedNoCandidate {
                 loggedNoCandidate = true
                 await logStore.insert(date: t, trigger: .auto, outcome: .noCandidate, fromName: active?.displayName,
-                                      toName: nil, reason: triggerText(active), detail: nil)
+                                      toName: nil, reason: triggerText(active), detail: nil,
+                                      profileId: profileId, fromId: active?.id, toId: nil)
             }
             return nil
         case .stay:
@@ -151,7 +157,8 @@ final class AutoSwitchController: ObservableObject {
                                             accountName: target?.displayName, date: t)
                 await logStore.insert(date: t, trigger: .auto, outcome: .failed, fromName: active?.displayName,
                                       toName: target?.displayName, reason: reasonText,
-                                      detail: Self.describe(error))
+                                      detail: Self.describe(error),
+                                      profileId: profileId, fromId: active?.id, toId: id)
                 return nil
             }
             lock = target?.usage.flatMap {
@@ -165,7 +172,8 @@ final class AutoSwitchController: ObservableObject {
             lastEvent = AutoSwitchEvent(kind: .switched(reason), accountName: target?.displayName, date: t)
             await logStore.insert(date: t, trigger: .auto, outcome: .switched, fromName: active?.displayName,
                                   toName: target?.displayName, reason: reasonText,
-                                  detail: target.map { "\($0.displayName): \(Self.usageText($0))" })
+                                  detail: target.map { "\($0.displayName): \(Self.usageText($0))" },
+                                  profileId: profileId, fromId: active?.id, toId: id)
             return id
         }
     }

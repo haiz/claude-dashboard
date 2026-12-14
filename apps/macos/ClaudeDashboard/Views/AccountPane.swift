@@ -12,6 +12,10 @@ struct AccountPane: View {
 
     @StateObject private var chartViewModel: AccountDetailViewModel
     @State private var confirmingRemove = false
+    /// This account's newest pings (`Self.recentPingCount`), newest first.
+    @State private var recentPings: [PingLogEntry] = []
+
+    private static let recentPingCount = 5
 
     init(dashboardViewModel: DashboardViewModel, state: AccountUsageState) {
         self.dashboardViewModel = dashboardViewModel
@@ -73,6 +77,7 @@ struct AccountPane: View {
                         AccountDetailView(viewModel: chartViewModel, dashboardViewModel: dashboardViewModel)
                     }
                     PaneSection("Actions") { actions }
+                    PaneSection("Recent pings") { recentPingsList }
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 20)
@@ -93,6 +98,11 @@ struct AccountPane: View {
         }
         .claudeCodeSwitchAlert(dashboardViewModel)
         .task(id: state.id) { await dashboardViewModel.pingController.loadLatest(for: state.id) }
+        // A new ping (or a cleared log) changes `latest`; the list reads the log again.
+        .task(id: dashboardViewModel.pingController.latest[state.id]?.id) {
+            recentPings = await dashboardViewModel.pingController.logStore
+                .fetch(accountId: state.id, limit: Self.recentPingCount)
+        }
     }
 
     /// Identity and the usage gauges in one box: avatar, name and status on
@@ -244,6 +254,21 @@ struct AccountPane: View {
                     confirmingRemove = true
                 }
                 .help("Remove this account from the dashboard")
+            }
+        }
+    }
+
+    @ViewBuilder private var recentPingsList: some View {
+        if recentPings.isEmpty {
+            Text("No pings yet.")
+                .foregroundStyle(.secondary)
+        } else {
+            VStack(spacing: 0) {
+                ForEach(Array(recentPings.enumerated()), id: \.element.id) { index, entry in
+                    if index > 0 { Divider() }
+                    PingLogRow(entry: entry, accountName: nil)
+                        .padding(.vertical, 6)
+                }
             }
         }
     }

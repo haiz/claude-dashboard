@@ -52,6 +52,22 @@ final class PingLogStoreTests: XCTestCase {
         XCTAssertNil(latestNone)
     }
 
+    func testPingFetchByAccount() async {
+        let store = PingLogStore(dbPath: dbPath)
+        let a = UUID(), b = UUID()
+        for i in 0..<4 {
+            await store.insert(accountId: a, trigger: .auto, startedAt: t0.addingTimeInterval(Double(i)),
+                               finishedAt: t0, result: PingResult(outcome: .ok, detail: "a\(i)"))
+            await store.insert(accountId: b, trigger: .auto, startedAt: t0, finishedAt: t0,
+                               result: PingResult(outcome: .ok, detail: "b\(i)"))
+        }
+
+        let rows = await store.fetch(accountId: a, limit: 3)
+
+        XCTAssertEqual(rows.map(\.detail), ["a3", "a2", "a1"])
+        XCTAssertEqual(Set(rows.map(\.accountId)), [a])
+    }
+
     func testKeepsOnlyTheNewestMaxEntries() async {
         let store = PingLogStore(dbPath: dbPath, maxEntries: 3)
         let a = UUID()

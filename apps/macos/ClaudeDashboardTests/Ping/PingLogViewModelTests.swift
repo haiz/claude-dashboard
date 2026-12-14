@@ -36,6 +36,22 @@ final class PingLogViewModelTests: XCTestCase {
         XCTAssertEqual(vm.entries.count, 1)
     }
 
+    func testAccountFilterLimitsLoadToThatAccount() async {
+        let a = UUID(), b = UUID()
+        await record(a)
+        await record(b)
+        await record(a)
+        let vm = PingLogViewModel(store: store, accountStore: accountStore)
+
+        vm.accountFilter = a
+        await vm.load()
+        XCTAssertEqual(vm.entries.map(\.accountId), [a, a])
+
+        vm.accountFilter = nil
+        await vm.load()
+        XCTAssertEqual(vm.entries.count, 3)
+    }
+
     func testClearEmptiesBothTheListAndTheStore() async {
         await record(UUID())
         let vm = PingLogViewModel(store: store, accountStore: accountStore)

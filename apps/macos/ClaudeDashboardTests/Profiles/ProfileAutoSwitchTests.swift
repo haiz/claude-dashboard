@@ -55,7 +55,7 @@ final class ProfileAutoSwitchTests: XCTestCase {
         let log = AutoSwitchLogStore(dbPath: home.appendingPathComponent("log.db").path)
         let defaultController = AutoSwitchController(
             settings: AutoSwitchSettings(profileStore: profileStore, profileId: Profile.defaultId),
-            logStore: log, pickIndex: { _ in 0 })
+            logStore: log, profileId: nil, pickIndex: { _ in 0 })
         return ProfileCoordinator(
             profileStore: profileStore, accountStore: accountStore, keychain: nil, keychainAccount: "me",
             home: home, logStore: log, makeSwitcher: { _, _ in nil }, now: Date.init,

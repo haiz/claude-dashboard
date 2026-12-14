@@ -19,12 +19,12 @@ struct AutoSwitchLogView: View {
         VStack(spacing: 0) {
             header
             Divider()
-            if viewModel.entries.isEmpty {
+            if viewModel.filteredEntries.isEmpty {
                 emptyState
             } else {
                 ScrollView {
                     LazyVStack(spacing: 0) {
-                        ForEach(viewModel.entries) { entry in
+                        ForEach(viewModel.filteredEntries) { entry in
                             row(entry)
                             Divider()
                         }
@@ -37,6 +37,24 @@ struct AutoSwitchLogView: View {
 
     private var header: some View {
         PaneHeader(title: "Switch Log") {
+            Picker("Profile", selection: $viewModel.profileFilter) {
+                Text("All profiles").tag(UUID?.none)
+                ForEach(viewModel.profiles) { profile in
+                    Text(profile.name).tag(UUID?.some(profile.id))
+                }
+            }
+            .labelsHidden()
+            .fixedSize()
+            .help("Show the switches of one profile")
+            Picker("Account", selection: $viewModel.accountFilter) {
+                Text("All accounts").tag(UUID?.none)
+                ForEach(viewModel.accounts) { account in
+                    Text(account.name).tag(UUID?.some(account.id))
+                }
+            }
+            .labelsHidden()
+            .fixedSize()
+            .help("Show the switches from or to one account")
             Button(action: { Task { await viewModel.load() } }) {
                 Label("Refresh", systemImage: "arrow.clockwise")
             }
@@ -130,7 +148,7 @@ struct AutoSwitchLogView: View {
             Image(systemName: "arrow.left.arrow.right")
                 .font(.system(size: 40))
                 .foregroundStyle(.secondary)
-            Text("No switches yet.")
+            Text(viewModel.entries.isEmpty ? "No switches yet." : "No switches match the filters.")
                 .foregroundStyle(.secondary)
             Spacer()
         }

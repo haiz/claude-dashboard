@@ -211,6 +211,25 @@ final class ProfileSwitchTests: XCTestCase {
                       "the save went through the profile's hooks")
     }
 
+    /// The Switch Log row of a manual switch in P names P and both account ids; the row of a
+    /// manual switch in Default has a nil profile.
+    func testSwitchInProfileLogsProfileAndIds() async throws {
+        try setUsage(c, five: 10, seven: 10)
+
+        await vm.switchClaudeCode(to: c.id, in: p.id)
+        await vm.switchClaudeCode(to: c.id)
+
+        let inP = await (try pRuntime()).autoSwitch.logStore.fetch(limit: 10)
+        XCTAssertEqual(inP.count, 2)
+        XCTAssertEqual(inP[1].profileId, p.id)
+        XCTAssertEqual(inP[1].fromId, b.id)
+        XCTAssertEqual(inP[1].toId, c.id)
+        XCTAssertEqual(inP[1].trigger, .manual)
+        XCTAssertNil(inP[0].profileId, "Default rows carry no profile id")
+        XCTAssertEqual(inP[0].fromId, a.id)
+        XCTAssertEqual(inP[0].toId, c.id)
+    }
+
     func testManualHoldIsPerProfile() async throws {
         try setUsage(c, five: 10, seven: 10)
 

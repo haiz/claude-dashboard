@@ -282,7 +282,8 @@ final class ProfileCoordinatorTests: XCTestCase {
         // Built (and read) before the coordinator's launch reconcile prunes `gone`.
         let controller = AutoSwitchController(
             settings: AutoSwitchSettings(profileStore: profileStore, profileId: Profile.defaultId),
-            logStore: AutoSwitchLogStore(dbPath: home.appendingPathComponent("default-log.db").path))
+            logStore: AutoSwitchLogStore(dbPath: home.appendingPathComponent("default-log.db").path),
+            profileId: nil)
         XCTAssertEqual(controller.settings.excluded, [a.id, gone])
 
         let coordinator = makeCoordinator(defaultAutoSwitch: controller)

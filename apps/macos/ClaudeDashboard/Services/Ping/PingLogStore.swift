@@ -67,6 +67,16 @@ actor PingLogStore {
         }
     }
 
+    /// The newest `limit` pings of one account, newest first.
+    ///
+    ///     await store.fetch(accountId: id, limit: 5)
+    func fetch(accountId: UUID, limit: Int) -> [PingLogEntry] {
+        query("SELECT \(Self.columns) FROM ping_logs WHERE account_id = ? ORDER BY id DESC LIMIT ?") { stmt in
+            _ = accountId.uuidString.withCString { sqlite3_bind_text(stmt, 1, $0, -1, SQLITE_TRANSIENT) }
+            _ = sqlite3_bind_int(stmt, 2, Int32(limit))
+        }
+    }
+
     func latest(for accountId: UUID) -> PingLogEntry? {
         query("SELECT \(Self.columns) FROM ping_logs WHERE account_id = ? ORDER BY id DESC LIMIT 1") { stmt in
             _ = accountId.uuidString.withCString { sqlite3_bind_text(stmt, 1, $0, -1, SQLITE_TRANSIENT) }

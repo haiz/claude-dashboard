@@ -270,7 +270,7 @@ final class DashboardViewModel: ObservableObject {
         self.autoSwitchSettings = switchSettings
         let switchLog = autoSwitchLogStore ?? AutoSwitchLogStore()
         self.switchLogStore = switchLog
-        let defaultAutoSwitch = AutoSwitchController(settings: switchSettings, logStore: switchLog)
+        let defaultAutoSwitch = AutoSwitchController(settings: switchSettings, logStore: switchLog, profileId: nil)
         self.autoSwitch = defaultAutoSwitch
         let home = homeURL ?? FileManager.default.homeDirectoryForCurrentUser
         self.profileCoordinator = ProfileCoordinator(
@@ -1127,26 +1127,28 @@ final class DashboardViewModel: ObservableObject {
         do {
             try await desktopSwitcher.switchTo(target, accounts: accounts, provision: provision)
             noteDesktop("Claude Desktop now uses \(name). Open it to continue.")
-            await logDesktopSwitch(trigger: .manual, outcome: .switched, toName: name, reason: "Manual switch", detail: nil)
+            await logDesktopSwitch(trigger: .manual, outcome: .switched, to: target, reason: "Manual switch", detail: nil)
         } catch let error as DesktopSwitchError {
             noteDesktop(Self.desktopMessage(for: error, target: target, hasProfile: input != nil))
-            await logDesktopSwitch(trigger: .manual, outcome: .failed, toName: name, reason: "Manual switch",
+            await logDesktopSwitch(trigger: .manual, outcome: .failed, to: target, reason: "Manual switch",
                              detail: "\(error)")
         } catch {
             if let text = Self.provisionMessage(for: error, target: target) {
                 noteDesktop(text)
             }
-            await logDesktopSwitch(trigger: .manual, outcome: .failed, toName: name, reason: "Manual switch",
+            await logDesktopSwitch(trigger: .manual, outcome: .failed, to: target, reason: "Manual switch",
                              detail: "\(error)")
         }
     }
 
     /// Records a Claude Desktop switch in the Switch Log (Claude Code rows are logged by
     /// `AutoSwitchController`). The insert is a quick local write and never throws.
-    private func logDesktopSwitch(trigger: AutoSwitchTrigger, outcome: AutoSwitchOutcome, toName: String,
+    private func logDesktopSwitch(trigger: AutoSwitchTrigger, outcome: AutoSwitchOutcome, to target: Account,
                                   reason: String, detail: String?) async {
+        // Desktop belongs to no profile (profileId nil).
         await switchLogStore.insert(date: Date(), trigger: trigger, outcome: outcome, fromName: nil,
-                                    toName: toName, reason: reason, detail: detail, target: .claudeDesktop)
+                                    toName: target.email ?? target.name, reason: reason, detail: detail,
+                                    target: .claudeDesktop, profileId: nil, fromId: nil, toId: target.id)
     }
 
     /// Adds a Desktop outcome to `switchMessage` without hiding the Claude Code one.
@@ -1203,16 +1205,16 @@ final class DashboardViewModel: ObservableObject {
         guard autoSwitchDesktopEnabled, let desktopSwitcher, !desktopSwitcher.isDesktopRunning else { return }
         let avail = await Task.detached { desktopSwitcher.availability(for: accounts) }.value
         guard avail[target.id] == .ready else {
-            await logDesktopSwitch(trigger: .auto, outcome: .skipped, toName: target.email ?? target.name,
+            await logDesktopSwitch(trigger: .auto, outcome: .skipped, to: target,
                              reason: "Desktop look-ahead", detail: "Not captured for Desktop")
             return
         }
         do {
             try await desktopSwitcher.switchTo(target, accounts: accounts, provision: nil)
-            await logDesktopSwitch(trigger: .auto, outcome: .switched, toName: target.email ?? target.name,
+            await logDesktopSwitch(trigger: .auto, outcome: .switched, to: target,
                              reason: "Desktop look-ahead", detail: nil)
         } catch {
-            await logDesktopSwitch(trigger: .auto, outcome: .failed, toName: target.email ?? target.name,
+            await logDesktopSwitch(trigger: .auto, outcome: .failed, to: target,
                              reason: "Desktop look-ahead", detail: "\(error)")
         }
         refreshDesktopDiffers()

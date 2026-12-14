@@ -9,6 +9,8 @@ import Combine
 @MainActor
 final class PingLogViewModel: ObservableObject {
     @Published var entries: [PingLogEntry] = []
+    /// nil shows every account. Call `load()` after changing it.
+    @Published var accountFilter: UUID?
 
     private let store: PingLogStore
     private let accountStore: AccountStore
@@ -25,7 +27,11 @@ final class PingLogViewModel: ObservableObject {
     }
 
     func load() async {
-        entries = await store.fetch(limit: limit)
+        if let accountFilter {
+            entries = await store.fetch(accountId: accountFilter, limit: limit)
+        } else {
+            entries = await store.fetch(limit: limit)
+        }
     }
 
     func clear() async {
@@ -33,6 +39,9 @@ final class PingLogViewModel: ObservableObject {
         entries = []
         onClear()
     }
+
+    /// The accounts the filter offers.
+    var accounts: [Account] { accountStore.accounts }
 
     /// "Removed account" once the account is gone; its rows stay until they age out.
     func accountName(for id: UUID) -> String {

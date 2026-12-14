@@ -53,7 +53,8 @@ enum SwitchTarget: Int, CaseIterable {
 ///
 ///     AutoSwitchLogEntry(id: 1, date: now, trigger: .auto, outcome: .switched, fromName: "a@x.com",
 ///                        toName: "b@x.com", reason: "5h 96% >= 95%, tier 1",
-///                        detail: "b@x.com: 5h 12%, 7d 30%", target: .claudeCode)
+///                        detail: "b@x.com: 5h 12%, 7d 30%", target: .claudeCode,
+///                        profileId: nil, fromId: aId, toId: bId)
 struct AutoSwitchLogEntry: Identifiable, Equatable {
     let id: Int64
     let date: Date
@@ -67,4 +68,11 @@ struct AutoSwitchLogEntry: Identifiable, Equatable {
     /// The target's usage, or the error for a failed switch.
     let detail: String?
     let target: SwitchTarget
+    /// The profile whose Claude Code switched. nil is Default: rows from before profiles, and
+    /// Claude Desktop rows, which belong to no profile.
+    let profileId: UUID?
+    /// The accounts' ids when the row was logged. nil on rows from before the columns existed
+    /// (and for an account the switch had none of); match those by `fromName` / `toName`.
+    let fromId: UUID?
+    let toId: UUID?
 }

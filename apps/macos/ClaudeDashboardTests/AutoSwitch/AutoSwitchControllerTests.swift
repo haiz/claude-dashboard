@@ -18,6 +18,7 @@ final class AutoSwitchControllerTests: XCTestCase {
         settings.isEnabled = true
         logPath = NSTemporaryDirectory() + "auto_switch_logs_\(UUID().uuidString).db"
         controller = AutoSwitchController(settings: settings, logStore: AutoSwitchLogStore(dbPath: logPath),
+                                          profileId: nil,
                                           now: { [unowned self] in self.clock },
                                           pickIndex: { _ in 0 })
     }
@@ -59,6 +60,41 @@ final class AutoSwitchControllerTests: XCTestCase {
         XCTAssertEqual(controller.lastEvent?.text, "Auto-switched to b@x.com")
         controller.clearLock()
         XCTAssertNil(controller.lock)
+    }
+
+    /// Default's controller (profileId nil) logs a nil profile, and every row carries the account ids.
+    func testAutoSwitchInDefaultLogsNilProfileAndIds() async {
+        let active = account("a", five: 96, seven: 10, active: true)
+        let target = account("b", five: 10, seven: 10)
+        _ = await controller.evaluate([active, target]) { _ in }
+
+        let row = await controller.logStore.fetch(limit: 1).first
+        XCTAssertEqual(row?.outcome, .switched)
+        XCTAssertNil(row?.profileId)
+        XCTAssertEqual(row?.fromId, active.id)
+        XCTAssertEqual(row?.toId, target.id)
+    }
+
+    /// A profile's controller stamps its id on switches, failures, no-candidate rows and manual presses.
+    func testProfileControllerLogsItsProfileId() async {
+        let p = UUID()
+        let own = AutoSwitchController(settings: settings, logStore: AutoSwitchLogStore(dbPath: logPath),
+                                       profileId: p, now: { [unowned self] in self.clock }, pickIndex: { _ in 0 })
+        let active = account("a", five: 96, seven: 10, active: true)
+        let target = account("b", five: 10, seven: 10)
+
+        _ = await own.evaluate([active, target]) { _ in throw SwitchError.loginExpired }
+        _ = await own.evaluate([active], perform: { _ in })
+        await own.logManualSwitch(from: active, to: target, error: nil)
+
+        let rows = await own.logStore.fetch(limit: 10)
+        XCTAssertEqual(rows.map(\.outcome), [.switched, .noCandidate, .failed])
+        XCTAssertEqual(Set(rows.map(\.profileId)), [p])
+        XCTAssertEqual(rows[0].fromId, active.id)
+        XCTAssertEqual(rows[0].toId, target.id)
+        XCTAssertEqual(rows[1].fromId, active.id)
+        XCTAssertNil(rows[1].toId)
+        XCTAssertEqual(rows[2].toId, target.id)
     }
 
     func testFailureStartsCooldown() async {
