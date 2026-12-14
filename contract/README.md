@@ -802,7 +802,7 @@ ping time plus 5 h rounded down to a 10-minute boundary, while utilization staye
 
 ## Shared accounts across profiles
 
-Claude Code profiles (see `profiles.md`) can share one dashboard account. An account that is
+Claude Code profiles (see `profiles.md`, which holds the full rules) can share one dashboard account. An account that is
 active in another profile that is currently in use is "busy elsewhere" (`busyElsewhere` in the
 macOS planner snapshot). Auto Switch treats it as follows:
 

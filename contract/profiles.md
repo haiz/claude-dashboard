@@ -163,3 +163,13 @@ reconcile. A pasted key that repairs a stored account changes no profile.
   Auto Switch on/off (Default's own while Default is selected); it shows while that profile's auto
   switch is on, or off with `showWidgetToggle`.
 - **Account page:** lists the profiles the account belongs to ("Profiles: Default, Pipeline").
+
+## Controller rulings
+
+Decisions made while building, kept here so a port follows them (R1 slug and R6 vault bookkeeping are
+written in their sections above).
+
+- **R8.** A profile's switch target is treated as busy for the profiles evaluated after it in the same
+  evaluation, even if that profile is idle.
+- **R9.** The menu bar prefers the selected profile's active account when it has usage; otherwise the
+  first member with usage. (A pinned member with usage still comes first; see "Menu bar label".)

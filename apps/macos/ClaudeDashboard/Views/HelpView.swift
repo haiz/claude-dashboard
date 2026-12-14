@@ -63,6 +63,7 @@ struct HelpView: View {
         case .findingYourWay: findingYourWay
         case .charts: charts
         case .switchClaudeCode: switchClaudeCode
+        case .profiles: profiles
         case .switchClaudeDesktop: switchClaudeDesktop
         case .autoSwitch: autoSwitch
         case .criticalAccounts: criticalAccounts
@@ -109,14 +110,14 @@ struct HelpView: View {
             burnRateScale
 
             HelpSubheading("Badges on a card")
-            HelpRow("**Active in Claude Code**: the account Claude Code is using right now.") {
+            HelpRow("**Active in Claude Code**: the account Claude Code is using right now. With several profiles, a chip on the card names each profile where it is active.") {
                 Circle().fill(.green).frame(width: 8, height: 8)
             }
             HelpRow("**Plan**: Pro, Max (the API does not say 5x or 20x), Team, Enterprise or Free. An account whose plan cannot be told keeps the last one shown.") {
                 HelpBadge("Pro", color: AccountPlan.pro.badgeColor)
             }
-            HelpRow(symbol: "pin.fill", "**Pinned**: always at the top of the list, and the account shown in the menu bar.")
-            HelpRow(symbol: "bolt.fill", color: .orange, "**Home after reset**: Claude Code comes back here each time this account's 5h limit resets. Shown only while Auto Switch is on; turning it off keeps your choice.")
+            HelpRow(symbol: "pin.fill", "**Pinned**: always at the top of the list, and the account shown in the menu bar while it belongs to the selected profile.")
+            HelpRow(symbol: "bolt.fill", color: .orange, "**Home after reset**: Claude Code comes back here each time this account's 5h limit resets. Set per profile, and shown only while that profile's Auto Switch is on; turning it off keeps your choice.")
             HelpRow("**Flame**: orange when the account is critical, red when high critical: its weekly quota will go unused. Hover for the numbers.") {
                 HelpSymbol(name: "flame.fill", color: .red)
             }
@@ -145,14 +146,16 @@ struct HelpView: View {
             HelpRow(symbol: "arrow.clockwise", "**Refresh**: fetch the latest usage for every account.")
             HelpRow(symbol: "rectangle.expand.vertical", "**Open window**: the full dashboard.")
             HelpRow(symbol: "questionmark.circle", "**Help**: this page.")
-            HelpRow(symbol: "gearshape", "**Settings**: accounts, refresh, Auto Ping, Claude Desktop, Auto Switch, updates.")
-            HelpRow(symbol: "power", "**Quit** (bottom left). The **Auto switch** toggle sits bottom right with its latest event.")
+            HelpRow(symbol: "gearshape", "**Settings**: profiles, accounts, refresh, Auto Ping, Claude Desktop, updates.")
+            HelpRow(symbol: "power", "**Quit** (bottom left). The selected profile's **Auto switch** toggle sits bottom right.")
+            HelpRow(symbol: "folder", "**Profile** picker (shown once you have more than one profile): chooses which profile the cards, the menu bar percentage and the toggle follow.")
 
             HelpSubheading("Main window sidebar")
             HelpRow(symbol: "square.grid.2x2", color: .blue, "**Usage**: Dashboard (all cards) and Overview (all accounts on one chart).")
+            HelpRow(symbol: "folder", color: .purple, "**Profiles**: one page per Claude Code profile, with its launch line, its accounts and its Auto Switch. See **Profiles**.")
             HelpRow(symbol: "person.crop.circle", color: .teal, "**Accounts**: one page per account, with its current usage next to the name.")
             HelpRow(symbol: "wrench.and.screwdriver", color: .indigo, "**Tools**: Ping Log, Switch Log and Help.")
-            HelpRow(symbol: "gearshape", color: .gray, "**Settings**: Accounts and General.")
+            HelpRow(symbol: "gearshape", color: .gray, "**Settings**: Profiles, Accounts and General.")
 
             HelpCallout(.tip, "Click any ring to open that account's page on that window's chart. **Right-click** a card to pin it to the top.")
         }
@@ -174,15 +177,34 @@ struct HelpView: View {
 
     private var switchClaudeCode: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HelpText("Click \(Image(systemName: "arrow.left.arrow.right")) on a card, or **Switch** on the account page, then confirm. Claude Code now uses that account.")
+            HelpText("Click \(Image(systemName: "arrow.left.arrow.right")) on a card, or **Switch** on the account page, then confirm. Claude Code now uses that account. With several profiles, the Switch acts on a profile: pick which one from the menu, or use the button on that profile's page.")
             HelpSubheading("The first time for an account")
             HelpSteps([
                 "The app opens **that account's own Browser profile** on Claude's sign-in page.",
                 "Sign in and click **Authorize**.",
                 "The switch finishes by itself. From then on it is instant, no browser, for about 30 days.",
             ], color: .pink)
-            HelpRow(symbol: "bolt", color: .orange, "**Switch after reset**: tick \(Image(systemName: "bolt")) on a card (or the toggle on its page) to move Claude Code there each time its 5h limit resets. The tick stays until you untick it, and the active account can be ticked too. Only one account can be ticked.")
-            HelpCallout(.warning, "Don't also use the same account through another `CLAUDE_CONFIG_DIR`. Two copies of one login sign each other out.")
+            HelpRow(symbol: "bolt", color: .orange, "**Switch after reset**: tick \(Image(systemName: "bolt")) on a card (or the toggle on its page) to move Claude Code there each time its 5h limit resets. The tick stays until you untick it, and the active account can be ticked too. Only one account per profile can be ticked.")
+            HelpCallout(.tip, "Run Claude Code from more than one config folder? See **Profiles**.")
+        }
+    }
+
+    private var profiles: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HelpText("A **profile** is one Claude Code folder (`CLAUDE_CONFIG_DIR`). **Default** is `~/.claude`. Add more in **Settings › Profiles**, or let the app find existing `~/.claude-*` folders there.")
+            HelpRow("**One login per account, per profile**: the first switch to an account in a new profile opens its Browser profile so you sign in once. After that, one account can be used in several profiles at once.") {
+                HelpSymbol(name: "person.2", color: .purple)
+            }
+            HelpRow("**Launch line**: start Claude Code for a profile with the line shown on its page, for example `CLAUDE_CONFIG_DIR=~/.claude-work claude`. Plain `claude` uses Default.") {
+                HelpSymbol(name: "terminal", color: .purple)
+            }
+            HelpRow("**Menu bar**: shows the selected profile's account. Change the profile in the popover.") {
+                HelpSymbol(name: "menubar.rectangle", color: .gray)
+            }
+            HelpRow("**Auto Switch**: set per profile, on each profile's page. It prefers accounts that are not busy in another profile; critical accounts may be shared.") {
+                HelpSymbol(name: "arrow.triangle.swap", color: .teal)
+            }
+            HelpCallout(.warning, "Never copy credentials between folders by hand. Two copies of one login sign each other out.")
         }
     }
 
@@ -252,7 +274,7 @@ struct HelpView: View {
     private var autoSwitch: some View {
         VStack(alignment: .leading, spacing: 12) {
             HelpText("Auto Switch is **on by default**. When the account Claude Code uses reaches a limit, Claude Code moves to another account without a click.")
-            HelpRow("**When**: 5h usage reaches **95%** or 7d usage reaches **99%**. Change both in **Settings › General › Auto Switch**.") {
+            HelpRow("**When**: 5h usage reaches **95%** or 7d usage reaches **99%**. Change both, and turn Auto Switch on or off, on the **profile's page** (sidebar › Profiles).") {
                 HelpSymbol(name: "gauge.with.dots.needle.67percent", color: .orange)
             }
             HelpRow("**Where to**: the account whose weekly quota is closest to going unused, so nothing is wasted. Near-equal choices are picked at random.") {
@@ -264,8 +286,11 @@ struct HelpView: View {
             HelpRow("**Near a 5h reset**: on the home account or the most critical account, 5h at 95% with 5 minutes or less to its reset waits for the reset when your pace of the last few minutes would not reach 100%, so Claude Code does not leave and come straight back.") {
                 HelpSymbol(name: "timer", color: .blue)
             }
-            HelpRow("**Which accounts**: only ones already signed in to Claude Code (through Switch or `/login`), so the switch is instant. It never opens a browser.") {
+            HelpRow("**Which accounts**: only the profile's own accounts that are already signed in to Claude Code (through Switch or `/login`), so the switch is instant. It never opens a browser.") {
                 HelpSymbol(name: "checkmark.seal", color: .green)
+            }
+            HelpRow("**Several profiles**: each profile runs its own Auto Switch and picks only among its own accounts. An account that is active in another profile in the last 30 minutes (Claude Code wrote a transcript there) is used last, so two profiles rarely share one. Critical accounts, and the home account, may still be shared.") {
+                HelpSymbol(name: "folder", color: .purple)
             }
             HelpRow("**Excluded accounts**: turn on **Exclude from Auto Switch** on an account's page and Auto Switch never moves Claude Code there (a manual **Switch** still can). It also stops being the home account.") {
                 HelpSymbol(name: "nosign", color: .secondary)
@@ -273,7 +298,7 @@ struct HelpView: View {
             HelpRow("**On failure**: that account is skipped for 10 minutes.") {
                 HelpSymbol(name: "clock.arrow.circlepath", color: .secondary)
             }
-            HelpRow("**Claude Desktop**: moved only with **Let auto switch move Desktop when it is closed** on, and only while Desktop is closed. A running Desktop stays where it is.") {
+            HelpRow("**Claude Desktop**: follows the Default profile only, moved only with **Let auto switch move Desktop when it is closed** on, and only while Desktop is closed. A running Desktop stays where it is.") {
                 HelpSymbol(name: "macwindow", color: .mint)
             }
             HelpCallout(.warning, "**Only use Claude Desktop?** Turn Auto Switch off. It watches the account **Claude Code** uses, and Desktop is open while you work, so it never moves Desktop away from a limit. It can still move Claude Code, and a closed Desktop, to an account picked from Claude Code's usage, not yours.")
@@ -298,7 +323,7 @@ struct HelpView: View {
 
     private var accounts: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HelpRow(symbol: "plus.circle", color: .green, "**Add**: **Settings › Accounts** → **Add Account…**")
+            HelpRow(symbol: "plus.circle", color: .green, "**Add**: **Settings › Accounts** → **Add Account…**. With more than one profile, tick the profiles to add it to under **Add to profiles**; with none ticked it joins Default.")
             HelpRow(symbol: "arrow.triangle.2.circlepath", color: .blue, "**Re-sync**: read a fresh session key from the browser. One account from its page, or every account with **Re-sync All**.")
             HelpRow(symbol: "pin", color: .secondary, "**Pin to Top**: right-click a card, or the toggle on the account page.")
             HelpRow(symbol: "trash", color: .red, "**Remove**: the trash icon in **Settings › Accounts**, or **Remove Account…** on the account page.")
@@ -399,7 +424,7 @@ private struct TopicChip: View {
 
 /// The Help pane's topics, in display order.
 enum HelpTopic: String, CaseIterable, Identifiable {
-    case gettingStarted, readingCard, limitResets, findingYourWay, charts, switchClaudeCode, switchClaudeDesktop
+    case gettingStarted, readingCard, limitResets, findingYourWay, charts, switchClaudeCode, profiles, switchClaudeDesktop
     case autoSwitch, criticalAccounts, ping, accounts, refreshUpdates, troubleshooting
 
     var id: String { rawValue }
@@ -412,6 +437,7 @@ enum HelpTopic: String, CaseIterable, Identifiable {
         case .findingYourWay: return "Finding Your Way"
         case .charts: return "Charts"
         case .switchClaudeCode: return "Switch Claude Code"
+        case .profiles: return "Profiles"
         case .switchClaudeDesktop: return "Switch Claude Desktop"
         case .autoSwitch: return "Auto Switch"
         case .criticalAccounts: return "Critical Accounts"
@@ -430,6 +456,7 @@ enum HelpTopic: String, CaseIterable, Identifiable {
         case .findingYourWay: return "The menu bar popover and the main window."
         case .charts: return "Look back at how each account was used."
         case .switchClaudeCode: return "Move Claude Code to another account in one click."
+        case .profiles: return "Use several Claude Code folders side by side."
         case .switchClaudeDesktop: return "Move Claude Desktop along with Claude Code."
         case .autoSwitch: return "Let the app switch before you hit a limit."
         case .criticalAccounts: return "Spend weekly quota before it expires unused."
@@ -448,6 +475,7 @@ enum HelpTopic: String, CaseIterable, Identifiable {
         case .findingYourWay: return "menubar.rectangle"
         case .charts: return "chart.xyaxis.line"
         case .switchClaudeCode: return "arrow.left.arrow.right"
+        case .profiles: return "folder"
         case .switchClaudeDesktop: return "macwindow"
         case .autoSwitch: return "arrow.triangle.swap"
         case .criticalAccounts: return "flame"
@@ -466,6 +494,7 @@ enum HelpTopic: String, CaseIterable, Identifiable {
         case .findingYourWay: return .gray
         case .charts: return .orange
         case .switchClaudeCode: return .pink
+        case .profiles: return .purple
         case .switchClaudeDesktop: return .mint
         case .autoSwitch: return .teal
         case .criticalAccounts: return .red

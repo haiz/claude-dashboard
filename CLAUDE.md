@@ -71,17 +71,19 @@ No external dependencies — pure native Swift (SwiftUI, AppKit, Combine, Securi
 - **CryptoService** — AES-GCM encryption of session keys at rest, with the key derived via HKDF from the machine's `IOPlatformUUID`. Session keys live inside the `Account` JSON in UserDefaults, not in the Keychain.
 - **AccountStore** — CRUD over UserDefaults JSON persistence. Publishes changes via Combine `@Published`.
 - **ClaudeCodeSwitcher** (`Services/ClaudeCodeSwitch/`) — one-click switch of the account Claude
-  Code uses in `~/.claude`. Each refresh copies the active `claudeAiOauth` from the
-  `Claude Code-credentials` Keychain entry into a per-account vault (`ClaudeDashboard.cc-vault`),
+  Code uses in one config folder: `~/.claude` for Default, else the profile's `CLAUDE_CONFIG_DIR`
+  (one switcher per profile, see **Profiles**). Each refresh copies the active `claudeAiOauth` from the
+  profile's Keychain entry (`Claude Code-credentials`, plus `-<8 hex>` for another folder) into a per-account vault (`ClaudeDashboard.cc-vault`),
   since Claude Code rotates refresh tokens; Switch saves the active account, writes the target's
-  credential (keeping `mcpOAuth`) and its `oauthAccount` in `~/.claude.json`. Capture and switch
+  credential (keeping `mcpOAuth`) and its `oauthAccount` in the folder's `.claude.json` (`~/.claude.json` for Default). Capture and switch
   are serialized by a lock. Switch refuses when Claude Code's active login is not a dashboard
   account or `~/.claude.json` names no account, while it holds a live login. All Keychain access
   goes through `/usr/bin/security` (no access prompt); writes send hex on stdin of `security -i` when the
   command line is at most 4032 characters (it truncates longer lines), otherwise hex in argv,
   matching Claude Code's own rule. Disabled under XCTest (`ClaudeCodeSwitcher.live(isRunningTests:)`
-  returns nil). Do not also use the same account through another `CLAUDE_CONFIG_DIR`: two copies
-  of one refresh-token chain kill each other.
+  returns nil). Never copy one account's login between folders: two copies of one refresh-token
+  chain kill each other. Another `CLAUDE_CONFIG_DIR` is only safe as its own profile, which holds
+  its own login for the account.
   Spec: `docs/superpowers/specs/2026-10-08-claude-code-account-switch-design.md`.
 - **ClaudeCodeLoginProvisioner** (`Services/ClaudeCodeSwitch/`) — switching to a **captured**
   account swaps its stored refresh token in: one click, no browser (the token endpoint renews
@@ -99,8 +101,10 @@ No external dependencies — pure native Swift (SwiftUI, AppKit, Combine, Securi
   silent-mint `ClaudeAIGrantClient` and a terminal `claude auth login` handoff — the first used an
   undocumented endpoint behind the 24h gate; the second couldn't target the per-account profile.)
 - **AutoSwitch** (`Services/AutoSwitch/`) — moves Claude Code to another account when the
-  active one reaches 5h >= T5 or 7d >= T7 (Settings, default 95/99), or to a ticked account
-  right after its 5h reset. `AutoSwitchPlanner` is pure (three tiers, score = 7d days elapsed
+  active one reaches 5h >= T5 or 7d >= T7 (default 95/99), or to a ticked account
+  right after its 5h reset. Auto Switch is **per profile** (settings and controller; on the profile
+  page, no longer in Settings > General): each profile only moves among its own accounts, and
+  Default's settings are also written to the old global keys. Rules in **Profiles**. `AutoSwitchPlanner` is pure (three tiers, score = 7d days elapsed
   x (98 - 7d%), random within 85% of the top); `AutoSwitchController` holds the in-memory lock,
   a 10-minute failure cooldown, the last event (`lastEvent`, no longer shown in the footer) and the Switch Log (`AutoSwitchLogStore`,
   `auto_switch_logs.db`: each switch and failed attempt, and one row per no-candidate stretch; manual Switch presses are logged
@@ -109,6 +113,26 @@ No external dependencies — pure native Swift (SwiftUI, AppKit, Combine, Securi
   **Exclude from Auto Switch** on (account page; `autoSwitchExcludedAccountIds`, joined to the
   planner's `excluded` set) is never a target at any tier; excluding the home account unticks it.
   Spec: `docs/superpowers/specs/2026-10-13-auto-switch-design.md`.
+- **Profiles** (`Services/Profiles/`): a profile is one Claude Code config folder
+  (`CLAUDE_CONFIG_DIR`) with its accounts and its own Auto Switch. **Default** (`configDir` nil,
+  `~/.claude`, id `Profile.defaultId`) always exists and cannot be deleted. `ProfileStore` persists
+  the profiles, the selected one, vault keys written and declined folders (migrates from the
+  global Auto Switch keys on first launch, reconciles accounts on every launch).
+  `ProfileCoordinator` builds one `ProfileRuntime` per profile (its switcher, `AutoSwitchController`
+  and last refresh result) and evaluates them sequentially, Default first. `ConfigDirectory` is pure:
+  canonical path (`~` expanded, trailing `/` removed, symlinks not resolved), Keychain service
+  (`Claude Code-credentials-` + first 8 hex of SHA-256 of the literal path; Default has no suffix),
+  file locations, slug and launch line. `ProfileCredentialVault` is the vault per profile: key is the
+  bare `accountId` for Default, `<profileId>:<accountId>` otherwise, so no refresh-token chain is
+  ever shared between profiles (a copied chain is refused by `isCopiedChain`). `ExistingFolderScanner`
+  offers `~/.claude-*` folders holding a `.claude.json`; `ProfileActivityProbe` tells whether a
+  folder is in use (a `projects/*/*.jsonl` changed in the last 30 minutes), which feeds
+  `busyElsewhere`: a non-critical target is chosen among accounts not active in an in-use
+  profile first. The menu bar, popover and dashboard cards follow the selected profile. The
+  `chromeProfilePath` / `chromeProfileName` JSON keys of `Account` do not change. Claude Desktop
+  switching stays Default only.
+  Spec: `docs/superpowers/specs/2026-12-14-claude-code-profiles-design.md`; rules and fixture:
+  `contract/profiles.md`.
 - **Critical** (`Services/Critical/`) — `UsageRatioController` recomputes X (7d % per full 5h window,
   all accounts pooled, last 3 days of `usage_logs`, `resetsAt` jitter tolerated) at launch and hourly
   into `ratio_logs.db` (90 days; default 16 until 100 points of 5h use exist); the Dashboard header
@@ -169,12 +193,12 @@ No external dependencies — pure native Swift (SwiftUI, AppKit, Combine, Securi
 ### Views
 - **ClaudeDashboardApp** — Entry point. `MenuBarExtra` with `AppDelegate` managing window lifecycle.
 - **MenuBarPopover** — Compact menu bar dropdown. Expand button opens `MainWindow`.
-- **MainWindow** — System Settings-style `NavigationSplitView`. `SidebarView` lists Usage (Dashboard, Overview), Accounts (one row per account), Tools (Ping Log, Switch Log, Help) and Settings (Accounts, General); `DashboardViewModel.selection: SidebarItem` picks the pane. Each pane starts with a `PaneHeader` (title + its buttons; the AppKit window has no native toolbar).
+- **MainWindow** — System Settings-style `NavigationSplitView`. `SidebarView` lists Usage (Dashboard, Overview), Profiles (one row per profile, opening `ProfilePane`: launch line, warnings, member accounts, that profile's Auto Switch), Accounts (one row per account), Tools (Ping Log, Switch Log, Help) and Settings (Profiles, Accounts, General); `DashboardViewModel.selection: SidebarItem` picks the pane. Each pane starts with a `PaneHeader` (title + its buttons; the AppKit window has no native toolbar).
 - **DashboardPane / AccountPane** — the `AccountCard` grid, and the per-account page (header, `UsageGaugeRow`, the `AccountDetailView` chart, actions). The History toolbar's range label ("14:02 2% → now 9%") comes from `ChartWindowSummary` (Rust `core::chart::window_summary`), rules in `contract/cases/chart-window-summary.json`.
 - **Overview charts** — the Overview pane has two charts, Usage and Speed, switched in the pane header (`overviewChartMode`). Speed (`OverviewSpeedChart`, `SpeedSeries`) draws Max-equivalent %/h per account plus a bold Total, in 6/10/20/30 min steps (`overviewSpeedStepMinutes`); rules in `contract/cases/speed-series.json` and `contract/README.md`, "Speed series"; Rust `core::speed_series`.
 - **AccountCard / UsageBar** — Per-account display with color-interpolated progress bars (green→red).
 - **SetupView** — Wizard scanning browser profiles for active Claude sessions. Offers the installed browsers (Chrome, Chrome Dev, Arc, Brave, Edge) and scans the one the user picks, remembering the choice in `preferredScanBrowser`.
-- **Settings panes** (`Views/Settings/`) — `AccountsSettingsPane` (add via the `SetupView` sheet, delete, Re-sync All) and `GeneralSettingsPane` (About header, Startup, Auto Refresh, Updates). Startup's **Open at login** (default off) is `LaunchAtLoginController` over `SMAppService.mainApp` (`Services/LaunchAtLogin/`): no stored key, the state is read from Login Items each time, in memory under XCTest; Reset All Settings turns it off. Toggling it in a Debug build registers that Debug build. There is no rename UI; an account's name is derived at sync time (email when available, else the browser profile name).
+- **Settings panes** (`Views/Settings/`) — `ProfilesSettingsPane` (add, rename, delete a profile, existing folders), `AccountsSettingsPane` (add via the `SetupView` sheet, delete, Re-sync All) and `GeneralSettingsPane` (About header, Startup, Auto Refresh, Updates; Auto Switch moved to the profile page). Startup's **Open at login** (default off) is `LaunchAtLoginController` over `SMAppService.mainApp` (`Services/LaunchAtLogin/`): no stored key, the state is read from Login Items each time, in memory under XCTest; Reset All Settings turns it off. Toggling it in a Debug build registers that Debug build. There is no account rename UI (profiles can be renamed); an account's name is derived at sync time (email when available, else the browser profile name).
 
 ### Tests
 - **ClaudeDashboardTests** — the app bundle, hosted by `ClaudeDashboard.app`.
