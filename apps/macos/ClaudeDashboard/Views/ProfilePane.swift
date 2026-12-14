@@ -69,7 +69,8 @@ private struct ProfilePaneContent: View {
                     Label("Add Account", systemImage: "plus")
                 }
                 .disabled(viewModel.accountsAvailableToAdd(to: profile.id).isEmpty)
-                .help("Add accounts to this profile")
+                .help(viewModel.accountsAvailableToAdd(to: profile.id).isEmpty
+                      ? "Every account is already in this profile" : "Add accounts to this profile")
                 if !members.isEmpty {
                     Button {
                         Task { await viewModel.refreshAll(only: Set(members.map(\.id))) }
@@ -168,6 +169,8 @@ private struct ProfilePaneContent: View {
                     .foregroundStyle(.secondary)
                 Button("Add Account") { showingAdd = true }
                     .disabled(viewModel.accountsAvailableToAdd(to: profile.id).isEmpty)
+                    .help(viewModel.accountsAvailableToAdd(to: profile.id).isEmpty
+                          ? "Every account is already in this profile" : "Add accounts to this profile")
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 30)

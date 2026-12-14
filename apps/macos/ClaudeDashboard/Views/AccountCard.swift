@@ -150,6 +150,21 @@ struct AccountCard: View {
                             .accessibilityLabel("Switch Claude Code to this account")
                         }
 
+                        if onRemoveFromProfile != nil {
+                            Menu {
+                                cardMenuItems
+                            } label: {
+                                Image(systemName: "ellipsis.circle")
+                                    .font(.callout)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .menuStyle(.borderlessButton)
+                            .menuIndicator(.hidden)
+                            .fixedSize()
+                            .help("More actions")
+                            .accessibilityLabel("More actions")
+                        }
+
                         // Plan badge
                         Text(state.account.plan.rawValue)
                             .font(.caption.bold())
@@ -190,33 +205,41 @@ struct AccountCard: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
         }
-        .contextMenu {
-            Button {
-                onTogglePin()
-            } label: {
-                Label(
-                    state.account.isPinned ? "Unpin" : "Pin to Top",
-                    systemImage: state.account.isPinned ? "pin.slash" : "pin"
-                )
-            }
-            if let onToggleExcluded {
-                Toggle("Exclude from Auto Switch", isOn: Binding(get: { isExcluded }, set: { _ in onToggleExcluded() }))
-                .help("Auto Switch never moves Claude Code in this profile to this account; a manual Switch still can")
-            }
-            if let onRemoveFromProfile {
-                Divider()
-                Button(role: .destructive) {
-                    onRemoveFromProfile()
-                } label: {
-                    Label("Remove from profile", systemImage: "minus.circle")
-                }
-                .disabled(removeBlock != nil)
-                .help(removeBlock ?? "Take this account out of this profile; its login copy here is deleted")
-            }
-        }
+        .contextMenu { cardMenuItems }
         .contentShape(Rectangle())
         .onTapGesture {
             onTap?()
+        }
+    }
+
+    /// The card's actions, shared by the right-click menu and the profile page's "more" button.
+    /// A disabled item's tooltip does not show in a menu, so the Remove block reason is a line
+    /// of its own under the button.
+    @ViewBuilder private var cardMenuItems: some View {
+        Button {
+            onTogglePin()
+        } label: {
+            Label(
+                state.account.isPinned ? "Unpin" : "Pin to Top",
+                systemImage: state.account.isPinned ? "pin.slash" : "pin"
+            )
+        }
+        if let onToggleExcluded {
+            Toggle("Exclude from Auto Switch", isOn: Binding(get: { isExcluded }, set: { _ in onToggleExcluded() }))
+                .help("Auto Switch never moves Claude Code in this profile to this account; a manual Switch still can")
+        }
+        if let onRemoveFromProfile {
+            Divider()
+            Button(role: .destructive) {
+                onRemoveFromProfile()
+            } label: {
+                Label("Remove from profile", systemImage: "minus.circle")
+            }
+            .disabled(removeBlock != nil)
+            .help(removeBlock ?? "Take this account out of this profile; its login copy here is deleted")
+            if let removeBlock {
+                Text(removeBlock)
+            }
         }
     }
 
