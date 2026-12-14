@@ -112,6 +112,7 @@ struct AccountCardGrid: View {
             activeProfileNames: isGeneral ? viewModel.activeProfiles(of: state).map(\.name) : [],
             switchAvailability: isGeneral ? single?.availability
                 : viewModel.switchAvailability(for: state.id, in: profileId),
+            switchButtonHelp: single?.buttonHelp,
             onSwitchClaudeCode: {
                 let target = single?.profileId ?? profileId
                 Task { await viewModel.requestSwitchClaudeCode(to: state.id, in: target) }

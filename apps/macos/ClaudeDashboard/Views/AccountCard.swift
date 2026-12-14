@@ -13,6 +13,8 @@ struct AccountCard: View {
     var activeProfileNames: [String] = []
     /// nil hides the Switch button (switcher disabled).
     var switchAvailability: SwitchAvailability? = nil
+    /// Replaces the Switch button's help (general dashboard: names a non-Default profile).
+    var switchButtonHelp: String? = nil
     var onSwitchClaudeCode: (() -> Void)? = nil
     /// General dashboard, account in 2+ profiles: Switch becomes a menu with one item per profile
     /// ("Switch <profile> to this account"). Fewer than two keep the plain button above.
@@ -144,7 +146,7 @@ struct AccountCard: View {
                             }
                             .buttonStyle(Self.iconButtonStyle)
                             .disabled(isSwitchingClaudeCode)
-                            .help(help)
+                            .help(switchButtonHelp ?? help)
                             .accessibilityLabel("Switch Claude Code to this account")
                         }
 

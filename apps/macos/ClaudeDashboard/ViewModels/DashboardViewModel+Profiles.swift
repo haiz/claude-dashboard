@@ -8,6 +8,16 @@ struct ProfileSwitchTarget: Identifiable, Equatable {
     let availability: SwitchAvailability
     var id: UUID { profileId }
 
+    /// Help of the general dashboard's plain Switch button (the account's only target): the
+    /// availability's help, naming the profile unless it is Default.
+    ///
+    ///     ProfileSwitchTarget(profileId: p.id, profileName: "Work", availability: .ready).buttonHelp
+    ///     // "Switch Work to this account. Use this account in Claude Code"
+    var buttonHelp: String {
+        let help = availability.switchHelp ?? ""
+        return profileId == Profile.defaultId ? help : "Switch \(profileName) to this account. \(help)"
+    }
+
     /// The given profiles (the ones containing the account), in order, where `availability` offers
     /// a Switch (`.active` and an unknown availability offer none).
     static func targets(in profiles: [Profile], availability: (Profile) -> SwitchAvailability?) -> [ProfileSwitchTarget] {

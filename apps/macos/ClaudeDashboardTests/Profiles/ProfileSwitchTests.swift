@@ -300,3 +300,15 @@ final class ProfileSwitchTests: XCTestCase {
         XCTAssertNil(vm.switchAvailability[d.id])
     }
 }
+
+/// The general dashboard's plain Switch button names the profile it acts in, unless Default.
+final class ProfileSwitchTargetTests: XCTestCase {
+
+    func testButtonHelpNamesANonDefaultProfile() {
+        let work = ProfileSwitchTarget(profileId: UUID(), profileName: "Work", availability: .ready)
+        XCTAssertEqual(work.buttonHelp, "Switch Work to this account. Use this account in Claude Code")
+
+        let main = ProfileSwitchTarget(profileId: Profile.defaultId, profileName: "Default", availability: .ready)
+        XCTAssertEqual(main.buttonHelp, "Use this account in Claude Code")
+    }
+}
