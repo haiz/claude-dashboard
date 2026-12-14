@@ -34,6 +34,8 @@ struct MenuBarPopover: View {
     let onOpenAccountDetail: (UUID, UsageWindow) -> Void
 
     @State private var scrollAnchorId: UUID? = nil
+    /// Which profile the popover shows; a tab click changes only this, never the selected profile.
+    @State private var browser = PopoverProfileBrowser()
     /// Quit sits right under the card list, so a stray click asks first.
     @State private var confirmingQuit = false
     private static let scrollTopID = "cards-top"
@@ -100,7 +102,7 @@ struct MenuBarPopover: View {
 
             if viewModel.profileStore.profiles.count > 1 { profilePicker }
 
-            // Account cards: the selected profile's members
+            // Account cards: the viewed profile's members
             if viewModel.accountStates.isEmpty {
                 emptyState
             } else if members.isEmpty {
@@ -124,15 +126,15 @@ struct MenuBarPopover: View {
                                         onOpenAccountDetail(state.id, window)
                                         popover?.close()
                                     },
-                                    isActiveClaudeCodeAccount: viewModel.isActive(state, in: selectedId),
-                                    switchAvailability: viewModel.switchAvailability(for: state.id, in: selectedId),
+                                    isActiveClaudeCodeAccount: viewModel.isActive(state, in: viewedId),
+                                    switchAvailability: viewModel.switchAvailability(for: state.id, in: viewedId),
                                     onSwitchClaudeCode: {
-                                        Task { await viewModel.requestSwitchClaudeCode(to: state.id, in: selectedId) }
+                                        Task { await viewModel.requestSwitchClaudeCode(to: state.id, in: viewedId) }
                                     },
                                     isSwitchingClaudeCode: viewModel.isSwitchingClaudeCode,
-                                    isPriorityTarget: viewModel.isPriorityTarget(state.id, in: selectedId),
-                                    onTogglePriority: viewModel.showsPriorityControl(state, in: selectedId)
-                                        ? { viewModel.togglePriority(for: state.id, in: selectedId) } : nil,
+                                    isPriorityTarget: viewModel.isPriorityTarget(state.id, in: viewedId),
+                                    onTogglePriority: viewModel.showsPriorityControl(state, in: viewedId)
+                                        ? { viewModel.togglePriority(for: state.id, in: viewedId) } : nil,
                                     critical: viewModel.criticalBadge(for: state),
                                     burnAnimal: viewModel.burnAnimalSource(for: state),
                                     isCompact: true
@@ -152,10 +154,11 @@ struct MenuBarPopover: View {
 
             Divider()
 
-            PopoverFooter(viewModel: viewModel, onQuit: { confirmingQuit = true })
+            PopoverFooter(viewModel: viewModel, profileId: viewedId, onQuit: { confirmingQuit = true })
         }
         .frame(width: Self.width)
         .fixedSize(horizontal: false, vertical: true)
+        .onDisappear { browser.reset() }
         .claudeCodeSwitchOverlay(viewModel)
         // Inline, not `.alert`: see `claudeCodeSwitchOverlay` for why the panel can't host one.
         .overlay {
@@ -172,16 +175,18 @@ struct MenuBarPopover: View {
     }
 
     private var selectedId: UUID { viewModel.profileStore.selectedId }
-    private var members: [AccountUsageState] { viewModel.accountStates(in: selectedId) }
+    private var viewedId: UUID { browser.viewedId(in: viewModel.profileStore.profiles, selectedId: selectedId) }
+    private var members: [AccountUsageState] { viewModel.accountStates(in: viewedId) }
 
-    /// One tab per profile; one click selects it: the cards below, the menu bar label and the
-    /// footer toggle follow it. Scrolls sideways when the names do not fit.
+    /// One tab per profile; a click shows that profile's cards and footer toggle. It does not
+    /// select the profile: the menu bar keeps following the star. Scrolls sideways when the
+    /// names do not fit.
     private var profilePicker: some View {
-        let tabs = ProfileTab.tabs(for: viewModel.profileStore.profiles, selectedId: selectedId)
+        let tabs = ProfileTab.tabs(for: viewModel.profileStore.profiles, selectedId: selectedId, viewedId: viewedId)
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 4) {
                 ForEach(tabs) { tab in
-                    Button { viewModel.profileStore.select(tab.id) } label: {
+                    Button { browser.view(tab.id) } label: {
                         HStack(spacing: 4) {
                             if tab.isSelected {
                                 Image(systemName: "star.fill")
@@ -189,14 +194,14 @@ struct MenuBarPopover: View {
                                     .foregroundStyle(.yellow)
                             }
                             Text(tab.name)
-                                .font(.caption.weight(tab.isSelected ? .bold : .regular))
+                                .font(.caption.weight(tab.isViewed ? .bold : .regular))
                                 .lineLimit(1)
                         }
                     }
-                    .buttonStyle(HoverableButtonStyle(isSelected: tab.isSelected, horizontalPadding: 8, verticalPadding: 4))
-                    .help(tab.path)
+                    .buttonStyle(HoverableButtonStyle(isSelected: tab.isViewed, horizontalPadding: 8, verticalPadding: 4))
+                    .help(tab.isSelected ? "\(tab.path) (selected profile)" : tab.path)
                     .accessibilityLabel("\(tab.name) profile")
-                    .accessibilityAddTraits(tab.isSelected ? .isSelected : [])
+                    .accessibilityAddTraits(tab.isViewed ? .isSelected : [])
                 }
             }
             .padding(.horizontal, 12)
@@ -270,22 +275,44 @@ struct MenuBarPopover: View {
     }
 }
 
-/// One profile tab in the popover: the profiles in store order, the selected one marked.
+/// One profile tab in the popover: the profiles in store order; the selected one (the menu bar
+/// follows it) carries the star, the viewed one (the cards below) is highlighted.
 ///
-///     ProfileTab.tabs(for: store.profiles, selectedId: store.selectedId)
-///     // [Default (path "~/.claude", selected), Work (path "/Users/me/.claude-work")]
+///     ProfileTab.tabs(for: store.profiles, selectedId: store.selectedId, viewedId: viewed)
+///     // [Default (path "~/.claude", selected, viewed), Work (path "/Users/me/.claude-work")]
 struct ProfileTab: Identifiable, Equatable {
     let id: UUID
     let name: String
     /// The config folder, shown as the tab's tooltip.
     let path: String
     let isSelected: Bool
+    let isViewed: Bool
 
     static let defaultPath = "~/.claude"
 
-    static func tabs(for profiles: [Profile], selectedId: UUID) -> [ProfileTab] {
+    static func tabs(for profiles: [Profile], selectedId: UUID, viewedId: UUID) -> [ProfileTab] {
         profiles.map {
-            ProfileTab(id: $0.id, name: $0.name, path: $0.configDir ?? defaultPath, isSelected: $0.id == selectedId)
+            ProfileTab(id: $0.id, name: $0.name, path: $0.configDir ?? defaultPath,
+                       isSelected: $0.id == selectedId, isViewed: $0.id == viewedId)
         }
+    }
+}
+
+/// The popover's own "which profile am I showing" state. Nothing here touches the profile store:
+/// browsing never changes the selected profile.
+///
+///     var browser = PopoverProfileBrowser()
+///     browser.view(workId)                       // tab click
+///     browser.viewedId(in: profiles, selectedId: sel)   // workId, or sel if work was deleted
+///     browser.reset()                            // popover closed: next open starts on sel
+struct PopoverProfileBrowser: Equatable {
+    private var requested: UUID?
+
+    mutating func view(_ id: UUID) { requested = id }
+    mutating func reset() { requested = nil }
+
+    func viewedId(in profiles: [Profile], selectedId: UUID) -> UUID {
+        guard let requested, profiles.contains(where: { $0.id == requested }) else { return selectedId }
+        return requested
     }
 }

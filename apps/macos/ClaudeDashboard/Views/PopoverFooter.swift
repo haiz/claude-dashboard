@@ -1,17 +1,16 @@
 import SwiftUI
 
-/// The popover's bottom row: Quit on the left, the selected profile's auto switch toggle on the right. The toggle
+/// The popover's bottom row: Quit on the left, the viewed profile's auto switch toggle on the right. The toggle
 /// shows while `showsAutoSwitchToggle` (on, or off with the widget toggle allowed), dimmed
 /// while the active account is not near a limit. The app version sits at the
 /// exact center: both sides take equal halves of the rest. Switch events live in the Switch Log.
 ///
-///     PopoverFooter(viewModel: viewModel, onQuit: { confirmingQuit = true })
+///     PopoverFooter(viewModel: viewModel, profileId: viewedId, onQuit: { confirmingQuit = true })
 struct PopoverFooter: View {
     @ObservedObject var viewModel: DashboardViewModel
+    /// The profile the popover shows; the toggle is that profile's own.
+    let profileId: UUID
     let onQuit: () -> Void
-
-    /// The footer toggle is the selected profile's (Default's own while Default is selected).
-    private var selectedId: UUID { viewModel.profileStore.selectedId }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -32,15 +31,15 @@ struct PopoverFooter: View {
                 .help("Claude Dashboard \(AppVersion.string)")
 
             HStack(spacing: 8) {
-                if viewModel.showsAutoSwitchToggle(in: selectedId) {
+                if viewModel.showsAutoSwitchToggle(in: profileId) {
                     Toggle("Auto switch", isOn: Binding(
-                        get: { viewModel.autoSwitchSettings(for: selectedId)?.isEnabled ?? false },
-                        set: { viewModel.setAutoSwitchEnabled($0, in: selectedId) }))
+                        get: { viewModel.autoSwitchSettings(for: profileId)?.isEnabled ?? false },
+                        set: { viewModel.setAutoSwitchEnabled($0, in: profileId) }))
                         .toggleStyle(AccentSwitchToggleStyle())
                         .font(.caption)
                         .fixedSize()
-                        .opacity(viewModel.isAutoSwitchNearLimit(in: selectedId) ? 1 : 0.4)
-                        .help("Move Claude Code in the selected profile to another account when this one reaches its limit")
+                        .opacity(viewModel.isAutoSwitchNearLimit(in: profileId) ? 1 : 0.4)
+                        .help("Move Claude Code in this profile to another account when this one reaches its limit")
                 }
             }
             .frame(maxWidth: .infinity, alignment: .trailing)

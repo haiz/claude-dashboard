@@ -188,10 +188,16 @@ reconcile. A pasted key that repairs a stored account changes no profile.
   only: the pinned account with usage, else the profile's active account with usage, else its first
   account by burn rate with usage; with no usage anywhere the same order without that condition. A
   pinned account that is not a member is ignored. A profile with no members has no account.
-- **Popover:** lists the selected profile's members, with a profile picker (shown while there is more
-  than one profile) that changes the selected profile. The footer toggle is the selected profile's
-  Auto Switch on/off (Default's own while Default is selected); it shows while that profile's auto
-  switch is on, or off with `showWidgetToggle`.
+- **Popover:** one tab per profile (shown while there is more than one profile). A tab click only
+  changes which profile the popover **views**; it never changes the selected profile or the menu
+  bar. The viewed profile starts as the selected one each time the popover opens, and falls back to
+  the selected one if it is deleted. The cards, their Switch / home / Exclude actions and the footer
+  toggle act on the viewed profile (the toggle is its Auto Switch on/off; it shows while that
+  profile's auto switch is on, or off with `showWidgetToggle`). The selected profile's tab carries a
+  star; the viewed tab is highlighted.
+- **Selecting a profile** (the one the menu bar follows) happens only from the profile's own page
+  (header button "Set as Selected", a "Selected" star label once it is) and from Settings >
+  Profiles (a star button per row; the selected row shows a filled star).
 - **Account page:** lists the profiles the account belongs to ("Profiles: Default, Pipeline").
 
 ## Controller rulings

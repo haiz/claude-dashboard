@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings > Profiles: which profile the dashboard shows, the profile list (rename inline,
+/// Settings > Profiles: the profile list (select the one the menu bar follows, rename inline,
 /// delete with confirmation, never the Default), Add Profile, and the `~/.claude-*` folders
 /// found on disk that can be adopted as profiles.
 ///
@@ -27,18 +27,11 @@ struct ProfilesSettingsPane: View {
             }
             Form {
                 Section {
-                    Picker("Selected profile", selection: Binding(
-                        get: { profileStore.selectedId },
-                        set: { profileStore.select($0) })) {
-                        ForEach(profileStore.profiles) { Text($0.name).tag($0.id) }
-                    }
+                    ForEach(profileStore.profiles) { profileRow($0) }
                 } footer: {
-                    Text("A profile is one Claude Code config folder (CLAUDE_CONFIG_DIR) with its own login and Auto Switch. Deleting a profile keeps its folder and its Claude Code login.")
+                    Text("A profile is one Claude Code config folder (CLAUDE_CONFIG_DIR) with its own login and Auto Switch. The starred profile is the one the menu bar shows. Deleting a profile keeps its folder and its Claude Code login.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                }
-                Section {
-                    ForEach(profileStore.profiles) { profileRow($0) }
                 }
                 if !candidates.isEmpty {
                     Section {
@@ -80,10 +73,6 @@ struct ProfilesSettingsPane: View {
 
     private func profileRow(_ profile: Profile) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: "star.fill")
-                .foregroundStyle(.yellow)
-                .opacity(profile.id == profileStore.selectedId ? 1 : 0)
-                .help("Selected profile")
             VStack(alignment: .leading, spacing: 2) {
                 if renamingId == profile.id {
                     TextField("Name", text: $renameText)
@@ -109,6 +98,19 @@ struct ProfilesSettingsPane: View {
                     .truncationMode(.middle)
             }
             Spacer()
+            if profile.id == profileStore.selectedId {
+                Image(systemName: "star.fill")
+                    .foregroundStyle(.yellow)
+                    .help("Selected profile: its usage is shown in the menu bar")
+                    .accessibilityLabel("Selected profile")
+            } else {
+                Button {
+                    profileStore.select(profile.id)
+                } label: {
+                    Label("Select", systemImage: "star")
+                }
+                .help("Show this profile's usage in the menu bar")
+            }
             if renamingId == profile.id {
                 Button("Done") { commitRename(profile) }
                     .help("Save the new name")

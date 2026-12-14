@@ -170,13 +170,40 @@ final class MenuBarProfileTests: XCTestCase {
 
     // MARK: Popover profile tabs
 
-    func testProfileTabsFollowStoreOrderAndMarkOnlyTheSelectedOne() {
+    func testProfileTabsFollowStoreOrderAndMarkSelectedAndViewedSeparately() {
         let profiles = vm.profileStore.profiles
-        var tabs = ProfileTab.tabs(for: profiles, selectedId: p.id)
+        var tabs = ProfileTab.tabs(for: profiles, selectedId: p.id, viewedId: Profile.defaultId)
         XCTAssertEqual(tabs.map(\.name), ["Default", "P"])
-        XCTAssertEqual(tabs.map(\.isSelected), [false, true])
+        XCTAssertEqual(tabs.map(\.isSelected), [false, true], "the star follows the selected profile")
+        XCTAssertEqual(tabs.map(\.isViewed), [true, false], "the highlight follows the viewed profile")
         XCTAssertEqual(tabs.map(\.path), ["~/.claude", p.configDir])
-        tabs = ProfileTab.tabs(for: profiles, selectedId: Profile.defaultId)
+        tabs = ProfileTab.tabs(for: profiles, selectedId: Profile.defaultId, viewedId: Profile.defaultId)
         XCTAssertEqual(tabs.map(\.isSelected), [true, false])
+        XCTAssertEqual(tabs.map(\.isViewed), [true, false], "one tab can be both")
+    }
+
+    func testViewingATabNeverChangesTheSelectedProfile() {
+        var browser = PopoverProfileBrowser()
+        XCTAssertEqual(browser.viewedId(in: vm.profileStore.profiles, selectedId: Profile.defaultId), Profile.defaultId,
+                       "a fresh popover shows the selected profile")
+        browser.view(p.id)
+        XCTAssertEqual(vm.profileStore.selectedId, Profile.defaultId, "a tab click only browses")
+        XCTAssertEqual(browser.viewedId(in: vm.profileStore.profiles, selectedId: vm.profileStore.selectedId), p.id)
+        XCTAssertEqual(vm.menuBarState?.id, a.id, "the menu bar still follows the selected profile")
+    }
+
+    func testViewedProfileFallsBackToSelectedWhenDeletedAndResetsOnReopen() throws {
+        var browser = PopoverProfileBrowser()
+        browser.view(p.id)
+        vm.profileStore.select(p.id)
+        XCTAssertEqual(browser.viewedId(in: vm.profileStore.profiles, selectedId: p.id), p.id)
+        let other = try vm.profileStore.add(name: "Other", rawPath: home.appendingPathComponent(".claude-o").path)
+        browser.view(other.id)
+        try vm.profileStore.delete(other.id)
+        XCTAssertEqual(browser.viewedId(in: vm.profileStore.profiles, selectedId: vm.profileStore.selectedId),
+                       vm.profileStore.selectedId, "a deleted viewed profile falls back to the selected one")
+        browser.view(Profile.defaultId)
+        browser.reset()
+        XCTAssertEqual(browser.viewedId(in: vm.profileStore.profiles, selectedId: p.id), p.id, "reopening starts on the selected profile")
     }
 }

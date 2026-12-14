@@ -147,8 +147,8 @@ struct HelpView: View {
             HelpRow(symbol: "rectangle.expand.vertical", "**Open window**: the full dashboard.")
             HelpRow(symbol: "questionmark.circle", "**Help**: this page.")
             HelpRow(symbol: "gearshape", "**Settings**: profiles, accounts, refresh, Auto Ping, Claude Desktop, updates.")
-            HelpRow(symbol: "power", "**Quit** (bottom left). The selected profile's **Auto switch** toggle sits bottom right.")
-            HelpRow(symbol: "folder", "**Profile** picker (shown once you have more than one profile): chooses which profile the cards, the menu bar percentage and the toggle follow.")
+            HelpRow(symbol: "power", "**Quit** (bottom left). The shown profile's **Auto switch** toggle sits bottom right.")
+            HelpRow(symbol: "folder", "**Profile** tabs (shown once you have more than one profile): choose which profile the cards and the toggle show. A tab click only browses; the star marks the selected profile, the one the menu bar follows.")
 
             HelpSubheading("Main window sidebar")
             HelpRow(symbol: "square.grid.2x2", color: .blue, "**Usage**: Dashboard (all cards) and Overview (all accounts on one chart).")
@@ -198,7 +198,7 @@ struct HelpView: View {
             HelpRow("**Launch line**: start Claude Code for a profile with the line shown on its page, for example `CLAUDE_CONFIG_DIR=~/.claude-work claude`. Plain `claude` uses Default.") {
                 HelpSymbol(name: "terminal", color: .purple)
             }
-            HelpRow("**Menu bar**: shows the selected profile's account. Change the profile in the popover.") {
+            HelpRow("**Menu bar**: shows the selected profile's account. Select a profile with **Set as Selected** on its page, or the star in Settings > Profiles.") {
                 HelpSymbol(name: "menubar.rectangle", color: .gray)
             }
             HelpRow("**Auto Switch**: set per profile, on each profile's page. Within the same health tier it prefers accounts that are not busy in another profile; critical accounts may be shared.") {

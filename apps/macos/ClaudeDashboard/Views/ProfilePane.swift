@@ -58,10 +58,17 @@ private struct ProfilePaneContent: View {
             PaneHeader(title: profile.name) {
                 if profile.isDefault { DefaultBadge() }
                 if profileStore.selectedId == profile.id {
-                    Image(systemName: "star.fill")
+                    Label("Selected", systemImage: "star.fill")
                         .foregroundStyle(.yellow)
-                        .help("Selected profile")
+                        .help("This profile's usage is shown in the menu bar")
                         .accessibilityLabel("Selected profile")
+                } else {
+                    Button {
+                        profileStore.select(profile.id)
+                    } label: {
+                        Label("Set as Selected", systemImage: "star")
+                    }
+                    .help("Show this profile's usage in the menu bar")
                 }
                 Button {
                     showingAdd = true
