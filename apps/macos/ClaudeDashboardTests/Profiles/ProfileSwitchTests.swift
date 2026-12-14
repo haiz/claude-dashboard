@@ -268,4 +268,16 @@ final class ProfileSwitchTests: XCTestCase {
         XCTAssertEqual(vm.switchAvailability[c.id], .active)
         XCTAssertNil(vm.switchAvailability[d.id])
     }
+
+    /// The auto path agrees with the manual one: availability covers Default's members only.
+    func testDefaultAutoSwitchKeepsAvailabilityToDefaultMembers() async throws {
+        vm.profileStore.removeAccount(d.id, from: Profile.defaultId)
+        await vm.refreshAll()
+        XCTAssertNil(vm.switchAvailability[d.id])
+
+        try await vm.performAutoSwitch(to: c.id)
+
+        XCTAssertEqual(vm.switchAvailability[c.id], .active)
+        XCTAssertNil(vm.switchAvailability[d.id])
+    }
 }

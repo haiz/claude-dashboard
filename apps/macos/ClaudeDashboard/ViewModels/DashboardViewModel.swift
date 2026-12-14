@@ -1188,7 +1188,10 @@ final class DashboardViewModel: ObservableObject {
         activeClaudeCodeEmail = ccDetector.activeEmail()
         refreshDesktopDiffers()
         sortStates()
-        switchAvailability = await Task.detached { ccSwitcher.availability(for: accounts) }.value
+        // Default members only, as a refresh and the manual path compute it.
+        let defaultMembers = profileStore.profile(Profile.defaultId)?.accountIds ?? []
+        let members = accounts.filter { defaultMembers.contains($0.id) }
+        switchAvailability = await Task.detached { ccSwitcher.availability(for: members) }.value
         await desktopLookAhead(to: target, accounts: accounts)
     }
 
