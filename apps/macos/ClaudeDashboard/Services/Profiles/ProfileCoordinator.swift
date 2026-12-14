@@ -20,7 +20,12 @@ struct ProfileSwitcherHooks {
 ///
 /// At launch it records every account's Default vault key, reconciles the store and deletes
 /// the vault copies that no longer belong anywhere, then builds the runtimes. On every
-/// account change it reconciles again and reloads each runtime's auto switch settings. A
+/// account change it reconciles again and reloads each runtime's auto switch settings. The
+/// destructive part of a reconcile (dropping members, pruning settings, deleting vault copies)
+/// never runs on an untrusted account list: a quarantined store, or an empty list while
+/// profiles still name accounts. After an unreadable profile list was backed up, only
+/// Default's vault copies are deleted that launch. Auto switch evaluations never overlap, and
+/// a profile whose switch is running (`ProfileRuntime.isSwitching`) is skipped. A
 /// runtime is built when its profile appears and dropped when it goes; an existing one is
 /// kept (its controller's lock and hold survive).
 ///
@@ -73,7 +78,7 @@ final class ProfileCoordinator: ObservableObject {
         for id in accountIds {
             profileStore.recordVaultKey(ProfileCredentialVault.key(profileId: Profile.defaultId, accountId: id))
         }
-        deleteVaultKeys(profileStore.reconcile(existingAccountIds: accountIds))
+        reconcile(accountIds)
         syncRuntimes()
         // The injected Default controller read its settings before the reconcile above pruned them.
         for runtime in runtimes.values { runtime.autoSwitch.settings.reload() }
@@ -242,7 +247,7 @@ final class ProfileCoordinator: ObservableObject {
         try profileStore.delete(id)
         syncRuntimes()
         // Recorded copies of former members.
-        deleteVaultKeys(profileStore.reconcile(existingAccountIds: accountStore.accounts.map(\.id)))
+        reconcile(accountStore.accounts.map(\.id))
     }
 
     // MARK: - Private
@@ -252,8 +257,24 @@ final class ProfileCoordinator: ObservableObject {
     }
 
     private func accountsChanged(_ accountIds: [UUID]) {
-        deleteVaultKeys(profileStore.reconcile(existingAccountIds: accountIds))
+        reconcile(accountIds)
         for runtime in runtimes.values { runtime.autoSwitch.settings.reload() }
+    }
+
+    /// The only way into `ProfileStore.reconcile`. An untrusted list (the account store was
+    /// quarantined this launch, or it is empty while profiles still name accounts: a newer
+    /// schema this build cannot read, say) only places new accounts in Default; it never drops
+    /// members, prunes settings or deletes vault copies. After an unreadable profile list was
+    /// backed up this launch, only Default's (bare-UUID) keys are deleted.
+    private func reconcile(_ accountIds: [UUID]) {
+        let untrusted = accountStore.loadWasQuarantined
+            || (accountIds.isEmpty && profileStore.profiles.contains { !$0.accountIds.isEmpty })
+        guard !untrusted else {
+            profileStore.placeUnplaced(existingAccountIds: accountIds)
+            return
+        }
+        let stale = profileStore.reconcile(existingAccountIds: accountIds)
+        deleteVaultKeys(profileStore.recoveredFromUnreadable ? stale.filter { !$0.contains(":") } : stale)
     }
 
     /// Builds runtimes for new profiles and drops those of deleted ones; keeps the rest.

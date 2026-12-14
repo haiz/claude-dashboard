@@ -3,6 +3,11 @@ import Combine
 
 final class AccountStore: ObservableObject {
     @Published private(set) var accounts: [Account] = []
+    /// True when this launch found the stored blob unreadable and moved it aside
+    /// (`AccountStoreQuarantine`): `accounts` is then not the user's real list, so nothing
+    /// may be deleted because an account seems gone (`ProfileCoordinator` skips its
+    /// destructive reconcile). Stays true until the next launch.
+    let loadWasQuarantined: Bool
 
     private let defaults: UserDefaults
     /// Also the key `ProfileStore` reads to migrate and reconcile.
@@ -18,8 +23,9 @@ final class AccountStore: ObservableObject {
         // (`contract/account-schema.md`'s "An unreadable store is not an empty
         // store"). Nothing surfaces this in the UI yet; what this call buys is
         // that the bytes still exist to surface.
-        let loaded = AccountStoreQuarantine.decodeForWrite(from: defaults, key: storageKey)
+        let loaded = AccountStoreQuarantine.decodeForWrite(from: defaults, key: Self.storageKey)
         self.accounts = loaded.accounts
+        self.loadWasQuarantined = loaded.quarantined != nil
     }
 
     func addAccount(_ account: Account) {

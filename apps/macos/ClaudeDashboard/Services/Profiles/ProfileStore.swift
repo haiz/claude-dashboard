@@ -28,6 +28,11 @@ final class ProfileStore: ObservableObject {
         didSet { didChangeProfiles(from: oldValue) }
     }
     @Published private(set) var selectedId: UUID
+    /// True when this launch found the stored profile list unreadable, kept its bytes under
+    /// `<profilesKey>.unreadable.<time>` and started over with Default only. The other
+    /// profiles' vault copies must then survive this launch, so restoring the bytes restores
+    /// their logins (`ProfileCoordinator` keeps them).
+    let recoveredFromUnreadable: Bool
 
     private let defaults: UserDefaults
     private let home: String
@@ -37,6 +42,7 @@ final class ProfileStore: ObservableObject {
         self.home = home
         let data = defaults.data(forKey: Self.profilesKey)
         let stored = data.flatMap { try? JSONDecoder().decode([Profile].self, from: $0) }
+        recoveredFromUnreadable = data != nil && stored == nil
         if let data, stored == nil {
             // Keep unreadable bytes, as AccountStoreQuarantine does, then start over.
             defaults.set(data, forKey: "\(Self.profilesKey).unreadable.\(Int(Date().timeIntervalSince1970))")
@@ -133,6 +139,7 @@ final class ProfileStore: ObservableObject {
 
     // MARK: - Reconcile
 
+    /// Destructive: call it only with a trusted account list (`ProfileCoordinator` guards it).
     /// Drops unknown account ids everywhere, adds accounts in no profile to Default, prunes
     /// excluded/priority ids that left their profile. Returns the recorded vault keys that no
     /// longer belong anywhere (their account is gone, or is not a member of that profile, or the
@@ -143,10 +150,7 @@ final class ProfileStore: ObservableObject {
         for i in next.indices {
             next[i].accountIds.removeAll { !existing.contains($0) }
         }
-        let placed = Set(next.flatMap(\.accountIds))
-        for id in existingAccountIds where !placed.contains(id) && !next[0].accountIds.contains(id) {
-            next[0].accountIds.append(id)
-        }
+        Self.placeUnplaced(existingAccountIds, in: &next)
         for i in next.indices { Self.prune(&next[i]) }
         if next != profiles { profiles = next }
 
@@ -155,6 +159,21 @@ final class ProfileStore: ObservableObject {
             guard let owner = profile(profileId) else { return true }
             return !existing.contains(accountId) || !owner.accountIds.contains(accountId)
         }.sorted()
+    }
+
+    /// The safe half of `reconcile` for an account list that cannot be trusted (unreadable or
+    /// empty store): adds accounts in no profile to Default and removes nothing.
+    func placeUnplaced(existingAccountIds: [UUID]) {
+        var next = profiles
+        Self.placeUnplaced(existingAccountIds, in: &next)
+        if next != profiles { profiles = next }
+    }
+
+    private static func placeUnplaced(_ ids: [UUID], in profiles: inout [Profile]) {
+        let placed = Set(profiles.flatMap(\.accountIds))
+        for id in ids where !placed.contains(id) && !profiles[0].accountIds.contains(id) {
+            profiles[0].accountIds.append(id)
+        }
     }
 
     // MARK: - Vault keys the app has written

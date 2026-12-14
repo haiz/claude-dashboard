@@ -296,6 +296,112 @@ final class ProfileCoordinatorTests: XCTestCase {
         XCTAssertEqual(profileStore.profile(Profile.defaultId)?.autoSwitch.excluded, [a.id, b.id])
     }
 
+    // MARK: Untrusted account list (an unreadable or empty store never drives a destructive reconcile)
+
+    /// b in Default and P with vault copies under both keys; Default excludes b and ticks a as
+    /// home, P excludes b.
+    private func seedMemberships() throws {
+        profileStore.addAccounts([b.id], to: p.id)
+        try saveCopy(b, in: Profile.defaultId, token: "db")
+        try saveCopy(b, in: p.id, token: "pb")
+        profileStore.updateAutoSwitch(Profile.defaultId) {
+            $0.excluded = [b.id]
+            $0.priorityAccountId = a.id
+        }
+        profileStore.updateAutoSwitch(p.id) { $0.excluded = [b.id] }
+    }
+
+    /// A relaunch over an unreadable account blob: the quarantine leaves `accounts` empty.
+    private func relaunchOverUnreadableAccounts() {
+        defaults.set(Data("not json".utf8), forKey: AccountStore.storageKey)
+        accountStore = AccountStore(defaults: defaults)
+        profileStore = ProfileStore(defaults: defaults, home: home.path)
+    }
+
+    private func assertNothingDropped(file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(profileStore.profile(p.id)?.accountIds, [b.id], "P keeps b", file: file, line: line)
+        XCTAssertTrue(Set(profileStore.profile(Profile.defaultId)?.accountIds ?? []).isSuperset(of: [a.id, b.id]),
+                      "Default keeps a and b", file: file, line: line)
+        XCTAssertEqual(profileStore.profile(Profile.defaultId)?.autoSwitch.excluded, [b.id], file: file, line: line)
+        XCTAssertEqual(profileStore.profile(Profile.defaultId)?.autoSwitch.priorityAccountId, a.id, file: file, line: line)
+        XCTAssertEqual(profileStore.profile(p.id)?.autoSwitch.excluded, [b.id], file: file, line: line)
+        XCTAssertEqual(defaults.stringArray(forKey: AutoSwitchSettings.excludedKey), [b.id.uuidString],
+                       "legacy keys not overwritten", file: file, line: line)
+        XCTAssertEqual(defaults.string(forKey: AutoSwitchSettings.priorityIdKey), a.id.uuidString, file: file, line: line)
+        XCTAssertEqual(vaultKeys, [b.id.uuidString, pKey(b)].sorted(), "no vault copy deleted", file: file, line: line)
+        XCTAssertTrue(recordedKeys.contains(pKey(b)), file: file, line: line)
+    }
+
+    func testQuarantinedStoreLaunchKeepsMembershipsAndVault() throws {
+        try seedMemberships()
+        relaunchOverUnreadableAccounts()
+        XCTAssertTrue(accountStore.accounts.isEmpty)
+
+        _ = makeCoordinator()
+
+        assertNothingDropped()
+    }
+
+    func testQuarantinedStoreAccountChangeKeepsMembershipsAndVault() async throws {
+        try seedMemberships()
+        relaunchOverUnreadableAccounts()
+        let coordinator = makeCoordinator()
+        let c = Account(id: UUID(), name: "c", email: "c@x.com", browserProfilePath: "",
+                        plan: .max5x, status: .active, source: .manual)
+
+        accountStore.addAccount(c)
+        // AccountStore.$accounts reaches the coordinator via .receive(on: .main).
+        await drainMainQueue()
+
+        XCTAssertTrue(profileStore.profile(Profile.defaultId)?.accountIds.contains(c.id) ?? false,
+                      "a new account is still placed in Default")
+        assertNothingDropped()
+        _ = coordinator
+    }
+
+    func testQuarantinedStoreRefreshKeepsMembershipsAndVault() async throws {
+        try seedMemberships()
+        relaunchOverUnreadableAccounts()
+        let coordinator = makeCoordinator()
+
+        await coordinator.refreshSwitchState()
+
+        assertNothingDropped()
+    }
+
+    /// A store of records this build cannot read (a newer schema, say): an empty list that was
+    /// not quarantined. Profiles still reference accounts, so nothing is dropped.
+    func testEmptyAccountListKeepsMembershipsAndVault() async throws {
+        try seedMemberships()
+        defaults.set(try JSONSerialization.data(withJSONObject: [["future": true]]), forKey: AccountStore.storageKey)
+        accountStore = AccountStore(defaults: defaults)
+        profileStore = ProfileStore(defaults: defaults, home: home.path)
+        XCTAssertTrue(accountStore.accounts.isEmpty)
+
+        let coordinator = makeCoordinator()
+        await coordinator.refreshSwitchState()
+
+        assertNothingDropped()
+    }
+
+    /// An unreadable profiles blob is backed up and the list starts over (Default only): the
+    /// other profiles' vault copies stay, so restoring the backup restores their logins.
+    func testUnreadableProfilesKeepOtherProfilesVaultCopies() async throws {
+        profileStore.addAccounts([b.id], to: p.id)
+        try saveCopy(b, in: p.id, token: "pb")
+        try saveCopy(a, in: Profile.defaultId, token: "da")
+        defaults.set(Data("not json".utf8), forKey: ProfileStore.profilesKey)
+        profileStore = ProfileStore(defaults: defaults, home: home.path)
+        XCTAssertNil(profileStore.profile(p.id))
+
+        let coordinator = makeCoordinator()
+        await coordinator.refreshSwitchState()
+
+        XCTAssertEqual(try vault(p.id).load(b.id)?.oauth.refreshToken, "pb")
+        XCTAssertTrue(recordedKeys.contains(pKey(b)))
+        XCTAssertEqual(try vault(Profile.defaultId).load(a.id)?.oauth.refreshToken, "da")
+    }
+
     // MARK: Import
 
     private func makeFolder(_ name: String, email: String?) throws -> URL {
