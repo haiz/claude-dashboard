@@ -36,6 +36,14 @@ struct ExistingFolderScanner {
             .sorted()
     }
 
+    /// Settings > Profiles' "Find existing folders": every candidate not in `known`, the ones
+    /// the user declined last (declining stops only the automatic offer). Sorted within each group.
+    func settingsCandidates(excluding known: Set<String>, declined: Set<String>) -> [(path: String, declined: Bool)] {
+        let all = candidates(excluding: known, declined: [])
+        return all.filter { !declined.contains($0) }.map { ($0, false) }
+            + all.filter { declined.contains($0) }.map { ($0, true) }
+    }
+
     /// The folder name without the leading `.claude-`; the whole folder name when nothing is left.
     /// `"/Users/me/.claude-backend"` -> `"backend"`, `"/Users/me/.claude-"` -> `".claude-"`.
     static func profileName(forFolder path: String) -> String {

@@ -13,7 +13,7 @@ struct ProfilesSettingsPane: View {
     @State private var renamingId: UUID?
     @State private var renameText = ""
     @State private var deleting: Profile?
-    @State private var candidates: [String] = []
+    @State private var candidates: [(path: String, declined: Bool)] = []
     @State private var importError: String?
     @State private var importing: Set<String> = []
 
@@ -42,7 +42,7 @@ struct ProfilesSettingsPane: View {
                 }
                 if !candidates.isEmpty {
                     Section {
-                        ForEach(candidates, id: \.self) { candidateRow($0) }
+                        ForEach(candidates, id: \.path) { candidateRow($0.path, declined: $0.declined) }
                         if let importError {
                             Text(importError).font(.caption).foregroundStyle(.red)
                         }
@@ -129,18 +129,23 @@ struct ProfilesSettingsPane: View {
         .padding(.vertical, 2)
     }
 
-    private func candidateRow(_ path: String) -> some View {
+    /// A declined folder is listed dimmed, without "Not now": declining stops only the
+    /// automatic offer.
+    private func candidateRow(_ path: String, declined: Bool) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(ExistingFolderScanner.profileName(forFolder: path))
                 Text(display(path)).font(.caption).foregroundStyle(.secondary)
             }
+            .opacity(declined ? 0.6 : 1)
             Spacer()
-            Button("Not now") {
-                profileStore.decline(folder: path)
-                refreshCandidates()
+            if !declined {
+                Button("Not now") {
+                    profileStore.decline(folder: path)
+                    refreshCandidates()
+                }
+                .help("Stop offering this folder automatically; it stays listed here")
             }
-            .help("Stop offering this folder")
             Button("Add") { importFolder(path) }
                 .disabled(importing.contains(path))
                 .help("Add this folder as a profile")
@@ -172,7 +177,7 @@ struct ProfilesSettingsPane: View {
     private func refreshCandidates() {
         let known = Set(profileStore.profiles.compactMap(\.configDir))
         candidates = ExistingFolderScanner(home: URL(fileURLWithPath: home))
-            .candidates(excluding: known, declined: profileStore.declinedFolders)
+            .settingsCandidates(excluding: known, declined: profileStore.declinedFolders)
     }
 
     /// `~/.claude` for Default; other paths with the home folder shortened to `~`.

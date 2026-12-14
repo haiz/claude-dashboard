@@ -58,6 +58,16 @@ final class ExistingFolderScannerTests: XCTestCase {
         XCTAssertEqual(scan(known: [known], declined: [declined]), [fresh])
     }
 
+    /// Declining stops only the automatic offer: Settings still lists the folder, after the others.
+    func testSettingsListKeepsDeclinedFoldersLast() throws {
+        let known = try folder(".claude-known")
+        let declined = try folder(".claude-alpha")
+        let fresh = try folder(".claude-fresh")
+        let rows = ExistingFolderScanner(home: home).settingsCandidates(excluding: [known], declined: [declined])
+        XCTAssertEqual(rows.map(\.path), [fresh, declined])
+        XCTAssertEqual(rows.map(\.declined), [false, true])
+    }
+
     func testMissingHomeGivesNoCandidates() {
         let scanner = ExistingFolderScanner(home: home.appendingPathComponent("nope"))
         XCTAssertEqual(scanner.candidates(excluding: [], declined: []), [])
