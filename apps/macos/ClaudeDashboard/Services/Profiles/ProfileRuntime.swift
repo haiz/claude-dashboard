@@ -25,6 +25,9 @@ final class ProfileRuntime: ObservableObject {
     /// The profile the folder's login was copied from (same refresh token in that profile's
     /// vault copy); the capture was not saved.
     @Published private(set) var copiedChainFrom: UUID?
+    /// A switch (manual or auto) runs in this profile; a second one waits its turn by not
+    /// starting. Set through `beginSwitch` / `endSwitch`.
+    @Published private(set) var isSwitching = false
 
     private let configDir: String?
     private let projectsURL: URL
@@ -52,7 +55,32 @@ final class ProfileRuntime: ObservableObject {
     }
 
     /// A Claude Code session wrote a transcript in this profile within the last 30 minutes.
-    var isInUse: Bool { ProfileActivityProbe().isInUse(projectsURL: projectsURL, now: now()) }
+    /// The folder walk runs off the main actor (`~/.claude/projects` can hold many folders).
+    func inUse() async -> Bool {
+        let url = projectsURL, at = now()
+        return await Task.detached { ProfileActivityProbe().isInUse(projectsURL: url, now: at) }.value
+    }
+
+    /// Claims the profile for one switch; false while another runs. Pair with `endSwitch`.
+    ///
+    ///     guard runtime.beginSwitch() else { return false }
+    ///     defer { runtime.endSwitch() }
+    func beginSwitch() -> Bool {
+        guard !isSwitching else { return false }
+        isSwitching = true
+        return true
+    }
+
+    func endSwitch() {
+        isSwitching = false
+    }
+
+    /// `refreshActiveEmail` with the file read off the main actor.
+    func reloadActiveEmail() async {
+        let configDir = configDir, detector = detector
+        let email = await Task.detached { Self.isMissing(configDir) ? nil : detector.activeEmail() }.value
+        if activeEmail != email { activeEmail = email }
+    }
 
     /// Re-reads only the active email (one file read), for a decision that must not rely on
     /// the last refresh.

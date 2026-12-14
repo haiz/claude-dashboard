@@ -86,7 +86,7 @@ final class DashboardViewModelAutoSwitchTests: XCTestCase {
 
         await h.vm.runAutoSwitch()
         // The launch refresh (`init`'s `refreshAll` task) may be the one switching: then
-        // this evaluation skipped (`isSwitchingClaudeCode`) and the switch lands just after.
+        // this evaluation waited for it (evaluations are serial) and found nothing left to do.
         for _ in 0..<300 where h.vm.autoSwitch.lastEvent == nil {
             try await Task.sleep(nanoseconds: 10_000_000)
         }
@@ -159,8 +159,7 @@ final class DashboardViewModelAutoSwitchTests: XCTestCase {
         return h
     }
 
-    /// Waits out a switch still in flight from the launch refresh's pass, which makes the
-    /// test's own pass skip (`isSwitchingClaudeCode`).
+    /// Waits out a switch still in flight from the launch refresh's pass.
     private func settle(_ vm: DashboardViewModel) async {
         for _ in 0..<200 where vm.isSwitchingClaudeCode {
             try? await Task.sleep(nanoseconds: 10_000_000)

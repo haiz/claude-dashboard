@@ -94,27 +94,27 @@ extension DashboardViewModel {
         togglePriority(for: id, in: Profile.defaultId)
     }
 
-    /// Runs every profile's auto switch (`ProfileCoordinator.evaluateAll`). Only Default's
-    /// switch goes through `performAutoSwitch(to:)` and so may move Claude Desktop.
+    /// Runs every profile's auto switch (`ProfileCoordinator.evaluateAll`, single flight; a
+    /// profile whose switch is running is skipped there, so a browser sign-in in one profile
+    /// does not hold up the others). Only Default's switch goes through `performAutoSwitch(to:)`
+    /// and so may move Claude Desktop.
     func runAutoSwitch() async {
         let logs = await activeFiveHourLogs()
-        if !isSwitchingClaudeCode {
-            await profileCoordinator.evaluateAll(
-                accounts: { profile in
-                    self.autoSwitchAccounts(for: profile).map { account in
-                        var account = account
-                        if account.isActive { account.fiveHourLog = logs[account.id] ?? [] }
-                        return account
-                    }
-                },
-                perform: { profileId, accountId in
-                    if profileId == Profile.defaultId {
-                        try await self.performAutoSwitch(to: accountId)
-                    } else {
-                        try await self.profileCoordinator.performAutoSwitch(in: profileId, to: accountId)
-                    }
-                })
-        }
+        await profileCoordinator.evaluateAll(
+            accounts: { profile in
+                self.autoSwitchAccounts(for: profile).map { account in
+                    var account = account
+                    if account.isActive { account.fiveHourLog = logs[account.id] ?? [] }
+                    return account
+                }
+            },
+            perform: { profileId, accountId in
+                if profileId == Profile.defaultId {
+                    try await self.performAutoSwitch(to: accountId)
+                } else {
+                    try await self.profileCoordinator.performAutoSwitch(in: profileId, to: accountId)
+                }
+            })
         updateAutoSwitchPoll()
     }
 

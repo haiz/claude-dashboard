@@ -100,8 +100,13 @@ final class DashboardViewModel: ObservableObject {
     /// scroll to the top, where the newly-active account now sits.
     @Published private(set) var scrollToTopRequest = 0
     private var scrollToTopOnDismiss = false
-    /// True while a Switch runs; the Switch controls are disabled meanwhile.
+    /// True while a manual Switch (any profile) or Default's auto switch runs; the Switch
+    /// controls are disabled meanwhile. Per-profile serialization is `ProfileRuntime.isSwitching`.
     @Published private(set) var isSwitchingClaudeCode = false
+    /// How many of those switches run now (a manual one in P can overlap Default's auto switch).
+    private var claudeCodeSwitchesRunning = 0 {
+        didSet { isSwitchingClaudeCode = claudeCodeSwitchesRunning > 0 }
+    }
     /// Non-nil while a Switch is waiting for the user to authorize in the browser; the UI
     /// shows a cancellable "waiting" state for this account.
     @Published private(set) var awaitingBrowserAccount: UUID?
@@ -1046,9 +1051,11 @@ final class DashboardViewModel: ObservableObject {
             await log(switchMessage)
             return false
         }
-        guard !isSwitchingClaudeCode else { return false }
-        isSwitchingClaudeCode = true
-        defer { isSwitchingClaudeCode = false; awaitingBrowserAccount = nil }
+        // One manual Switch at a time, and never into a profile whose (auto) switch runs. A browser
+        // sign-in here claims only this profile: the other profiles' auto switch goes on.
+        guard !isSwitchingClaudeCode, runtime.beginSwitch() else { return false }
+        claudeCodeSwitchesRunning += 1
+        defer { claudeCodeSwitchesRunning -= 1; runtime.endSwitch(); awaitingBrowserAccount = nil }
         let accounts = accountStore.accounts
 
         // No usable vault copy (never captured, or expired past its ~30-day deadline): mint one
@@ -1211,12 +1218,13 @@ final class DashboardViewModel: ObservableObject {
     /// opens a browser and never sets `switchMessage` (the footer reports instead); it
     /// throws what the switcher throws, so the controller can start its cooldown.
     func performAutoSwitch(to accountId: UUID) async throws {
-        guard let ccSwitcher, !isSwitchingClaudeCode,
-              let target = accountStore.accounts.first(where: { $0.id == accountId }) else {
+        guard let ccSwitcher, let runtime = profileCoordinator.runtimes[Profile.defaultId],
+              let target = accountStore.accounts.first(where: { $0.id == accountId }),
+              runtime.beginSwitch() else {
             throw SwitchError.notCaptured
         }
-        isSwitchingClaudeCode = true
-        defer { isSwitchingClaudeCode = false }
+        claudeCodeSwitchesRunning += 1
+        defer { claudeCodeSwitchesRunning -= 1; runtime.endSwitch() }
         let accounts = accountStore.accounts
         try await Task.detached { try await ccSwitcher.switchTo(target, accounts: accounts) }.value
         activeClaudeCodeEmail = ccDetector.activeEmail()

@@ -208,6 +208,63 @@ final class ProfileAutoSwitchTests: XCTestCase {
         XCTAssertEqual(performedPairs, ["Default->d"])
     }
 
+    func testOverlappingEvaluationsSwitchAProfileOnce() async throws {
+        members = [Profile.defaultId: [acc("a")], p.id: [acc("b"), acc("c")]]
+        setUsage("a", five: 10, seven: 10)
+        setUsage("b", five: 96, seven: 40)
+        setUsage("c", five: 10, seven: 10)
+        try signIn(p, as: acc("b"))
+        let coordinator = makeCoordinator()
+        await coordinator.refreshSwitchState()
+        enable(coordinator, p)
+        let gate = Gate()
+        // Like a real switch: the profile's `.claude.json` names the target once it returns.
+        let pausing: (UUID, UUID) async throws -> Void = { profile, account in
+            self.performed.append((profile, account))
+            await gate.wait()
+            try self.signIn(self.p, as: self.accounts.values.first { $0.id == account }!)
+        }
+
+        let first = Task { await coordinator.evaluateAll(accounts: { self.list(coordinator, $0) }, perform: pausing) }
+        for _ in 0..<1000 where performed.isEmpty { await Task.yield() }
+        XCTAssertEqual(performedPairs, ["P->c"], "the first evaluation is inside P's switch")
+        let second = Task { await coordinator.evaluateAll(accounts: { self.list(coordinator, $0) }, perform: pausing) }
+        for _ in 0..<200 { await Task.yield() }
+        gate.open()
+        await first.value
+        await second.value
+
+        XCTAssertEqual(performedPairs, ["P->c"], "an overlapping evaluation must not switch P again")
+    }
+
+    /// A profile whose switch is running (a manual Switch waiting on a browser sign-in, say) is
+    /// skipped; the other profiles still switch.
+    func testProfileWithSwitchInProgressIsSkipped() async throws {
+        let defaultProfile = profileStore.defaultProfile
+        members = [Profile.defaultId: [acc("a"), acc("c")], p.id: [acc("b"), acc("d")]]
+        setUsage("a", five: 96, seven: 40)
+        setUsage("b", five: 96, seven: 40)
+        setUsage("c", five: 10, seven: 10)
+        setUsage("d", five: 10, seven: 10)
+        try signIn(defaultProfile, as: acc("a"))
+        try signIn(p, as: acc("b"))
+        let coordinator = makeCoordinator()
+        await coordinator.refreshSwitchState()
+        enable(coordinator, defaultProfile)
+        enable(coordinator, p)
+        let pRuntime = try XCTUnwrap(coordinator.runtimes[p.id])
+        XCTAssertTrue(pRuntime.beginSwitch())
+        XCTAssertFalse(pRuntime.beginSwitch(), "one switch at a time per profile")
+
+        await evaluateAll(coordinator)
+        XCTAssertEqual(performedPairs, ["Default->c"])
+
+        pRuntime.endSwitch()
+        enable(coordinator, defaultProfile, false)
+        await evaluateAll(coordinator)
+        XCTAssertEqual(performedPairs, ["Default->c", "P->d"])
+    }
+
     func testFolderMissingProfileSkipped() async throws {
         let defaultProfile = profileStore.defaultProfile
         members = [Profile.defaultId: [acc("a"), acc("c"), acc("d")], p.id: [acc("b"), acc("d")]]
@@ -229,6 +286,24 @@ final class ProfileAutoSwitchTests: XCTestCase {
 
         XCTAssertEqual(evaluated, [Profile.defaultId])
         XCTAssertEqual(performedPairs, ["Default->c"], "a missing folder is never in use")
+    }
+}
+
+/// Holds every `wait()` until `open()`.
+@MainActor
+private final class Gate {
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+    private var isOpen = false
+
+    func wait() async {
+        guard !isOpen else { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
+    func open() {
+        isOpen = true
+        waiters.forEach { $0.resume() }
+        waiters = []
     }
 }
 

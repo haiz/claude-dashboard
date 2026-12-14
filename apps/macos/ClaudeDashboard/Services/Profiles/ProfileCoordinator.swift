@@ -52,6 +52,9 @@ final class ProfileCoordinator: ObservableObject {
     private var defaultAutoSwitch: AutoSwitchController?
     private var defaultDetector: ClaudeCodeAccountDetector?
     private var cancellables = Set<AnyCancellable>()
+    /// An `evaluateAll` is running; later calls wait in `evaluationQueue`, in call order.
+    private var isEvaluating = false
+    private var evaluationQueue: [CheckedContinuation<Void, Never>] = []
 
     /// `makeSwitcher` builds a profile's switcher (nil: no Switch for it); wire `hooks` into it.
     /// `defaultAutoSwitch` / `defaultDetector` let the view model share its Default objects.
@@ -156,25 +159,49 @@ final class ProfileCoordinator: ObservableObject {
     ///
     ///     await coordinator.evaluateAll(accounts: { vm.autoSwitchAccounts(for: $0) },
     ///                                   perform: { profileId, accountId in ... })
+    ///
+    /// Serial: a call made while one runs waits for it, then evaluates against the state that
+    /// switch left (the new active login), so two evaluations never switch one profile twice.
+    /// A profile whose switch is running (`ProfileRuntime.isSwitching`) is skipped.
     func evaluateAll(accounts: (Profile) -> [AutoSwitchAccount],
                      perform: (UUID, UUID) async throws -> Void) async {
+        await beginEvaluation()
+        defer { endEvaluation() }
         // A manual switch since the last refresh moved a login: read every `.claude.json` again.
-        for runtime in runtimes.values { runtime.refreshActiveEmail() }
+        for runtime in runtimes.values { await runtime.reloadActiveEmail() }
         let profiles = profileStore.profiles
         var busy: [UUID: UUID] = [:]   // profile id -> the account it runs, while in use
         // Alone, Default has no other profile to avoid: skip the transcript scans.
         for profile in profiles where profiles.count > 1 {
-            guard let runtime = runtimes[profile.id], !runtime.folderMissing, runtime.isInUse,
+            guard let runtime = runtimes[profile.id], !runtime.folderMissing, await runtime.inUse(),
                   let active = activeAccountId(in: profile.id) else { continue }
             busy[profile.id] = active
         }
         for profile in profiles {
-            guard let runtime = runtimes[profile.id], !runtime.folderMissing else { continue }
+            guard let runtime = runtimes[profile.id], !runtime.folderMissing, !runtime.isSwitching else { continue }
             let elsewhere = Set(busy.filter { $0.key != profile.id }.values)
             if let target = await runtime.autoSwitch.evaluate(accounts(profile), busyElsewhere: elsewhere,
                                                               perform: { try await perform(profile.id, $0) }) {
                 busy[profile.id] = target
             }
+        }
+    }
+
+    /// Waits until no evaluation runs, then owns the turn.
+    private func beginEvaluation() async {
+        guard isEvaluating else {
+            isEvaluating = true
+            return
+        }
+        // Resumed by `endEvaluation`, which hands the turn over with `isEvaluating` still set.
+        await withCheckedContinuation { evaluationQueue.append($0) }
+    }
+
+    private func endEvaluation() {
+        if evaluationQueue.isEmpty {
+            isEvaluating = false
+        } else {
+            evaluationQueue.removeFirst().resume()
         }
     }
 
@@ -194,13 +221,16 @@ final class ProfileCoordinator: ObservableObject {
 
     /// Auto switch's path for a profile other than Default: swaps in the target's captured
     /// login, then refreshes the runtime. Never opens a browser, never touches Claude Desktop.
-    /// Throws what the switcher throws, `SwitchError.notCaptured` without a switcher.
+    /// Throws what the switcher throws, `SwitchError.notCaptured` without a switcher or while
+    /// another switch runs in the profile.
     func performAutoSwitch(in profileId: UUID, to accountId: UUID) async throws {
         guard let runtime = runtimes[profileId], let switcher = runtime.switcher,
               let profile = profileStore.profile(profileId),
-              let target = accountStore.accounts.first(where: { $0.id == accountId }) else {
+              let target = accountStore.accounts.first(where: { $0.id == accountId }),
+              runtime.beginSwitch() else {
             throw SwitchError.notCaptured
         }
+        defer { runtime.endSwitch() }
         let accounts = accountStore.accounts
         try await Task.detached { try await switcher.switchTo(target, accounts: accounts) }.value
         await runtime.refresh(members: accounts.filter { profile.accountIds.contains($0.id) })
