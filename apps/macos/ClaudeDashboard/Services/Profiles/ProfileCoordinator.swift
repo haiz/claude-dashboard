@@ -113,6 +113,28 @@ final class ProfileCoordinator: ObservableObject {
         }
     }
 
+    // MARK: - Import
+
+    /// Adopts an existing config folder as a profile named after it (`ExistingFolderScanner.profileName`).
+    /// The account its `.claude.json` names becomes a member when it is in the account list
+    /// (email compared case-insensitively); then a refresh captures the folder's login through
+    /// the copied-chain guard, so a login copied from another profile leaves no vault copy and
+    /// sets the runtime's `copiedChainFrom`.
+    /// Throws what `ProfileStore.add` throws (invalid, duplicate or reserved path).
+    @discardableResult
+    func importFolder(_ path: String) async throws -> Profile {
+        let profile = try profileStore.add(name: ExistingFolderScanner.profileName(forFolder: path), rawPath: path)
+        let file = ClaudeConfigFile(fileURL: ConfigDirectory.claudeJSONURL(for: profile.configDir, home: home))
+        if let email = (try? file.readOAuthAccount()).flatMap(OAuthAccountJSON.email),
+           let account = accountStore.accounts.first(where: {
+               $0.email?.caseInsensitiveCompare(email) == .orderedSame
+           }) {
+            profileStore.addAccounts([account.id], to: profile.id)
+        }
+        await refreshSwitchState()
+        return profileStore.profile(profile.id) ?? profile
+    }
+
     // MARK: - Auto switch
 
     /// Runs every profile's auto switch once, in profile order (Default, then creation order),

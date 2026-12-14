@@ -296,6 +296,67 @@ final class ProfileCoordinatorTests: XCTestCase {
         XCTAssertEqual(profileStore.profile(Profile.defaultId)?.autoSwitch.excluded, [a.id, b.id])
     }
 
+    // MARK: Import
+
+    private func makeFolder(_ name: String, email: String?) throws -> URL {
+        let dir = home.appendingPathComponent(name)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let json: [String: Any] = email.map { ["oauthAccount": ["emailAddress": $0]] } ?? [:]
+        try JSONSerialization.data(withJSONObject: json).write(to: dir.appendingPathComponent(".claude.json"))
+        return dir
+    }
+
+    func testImportNamesAndAddsKnownAccount() async throws {
+        let dir = try makeFolder(".claude-backend", email: "A@X.com")
+        try signIn(dir.path, as: a, token: "ra")
+        let coordinator = makeCoordinator()
+
+        let imported = try await coordinator.importFolder(dir.path)
+
+        XCTAssertEqual(imported.name, "backend")
+        XCTAssertEqual(imported.configDir, dir.path)
+        XCTAssertEqual(imported.accountIds, [a.id])
+        XCTAssertEqual(profileStore.profile(imported.id)?.accountIds, [a.id])
+        XCTAssertEqual(try vault(imported.id).load(a.id)?.oauth.refreshToken, "ra")
+        XCTAssertTrue(coordinator.isActive(a.id, in: imported.id))
+        XCTAssertNil(coordinator.runtimes[imported.id]?.copiedChainFrom)
+    }
+
+    func testImportUnknownAccountCreatesEmptyProfile() async throws {
+        let dir = try makeFolder(".claude-ops", email: "stranger@x.com")
+        let coordinator = makeCoordinator()
+
+        let imported = try await coordinator.importFolder(dir.path)
+
+        XCTAssertEqual(imported.name, "ops")
+        XCTAssertEqual(imported.accountIds, [])
+        XCTAssertNotNil(coordinator.runtimes[imported.id])
+    }
+
+    func testImportCopiedChainRefused() async throws {
+        let dir = try makeFolder(".claude-copy", email: "a@x.com")
+        try saveCopy(a, in: Profile.defaultId, token: "r1")
+        try signIn(dir.path, as: a, token: "r1")
+        let coordinator = makeCoordinator()
+
+        let imported = try await coordinator.importFolder(dir.path)
+
+        XCTAssertEqual(imported.accountIds, [a.id])
+        XCTAssertNil(try vault(imported.id).load(a.id))
+        XCTAssertEqual(coordinator.runtimes[imported.id]?.copiedChainFrom, Profile.defaultId)
+        XCTAssertEqual(try vault(Profile.defaultId).load(a.id)?.oauth.refreshToken, "r1")
+    }
+
+    func testImportRefusesAnAlreadyUsedFolder() async throws {
+        let coordinator = makeCoordinator()
+        do {
+            _ = try await coordinator.importFolder(pDir.path)
+            XCTFail("expected duplicatePath")
+        } catch {
+            XCTAssertEqual(error as? ProfileStoreError, .duplicatePath)
+        }
+    }
+
     func testRuntimesFollowTheProfileList() async throws {
         let coordinator = makeCoordinator()
         let defaultRuntime = try XCTUnwrap(coordinator.runtimes[Profile.defaultId])

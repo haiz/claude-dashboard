@@ -111,3 +111,15 @@ exists; an account in no profile joins Default.
   on the latest usage, each seeing `busyElsewhere` updated by the decisions before it, so two
   profiles never pick the same non-critical account in one evaluation.
 - Claude Desktop switching applies to Default only.
+
+## Existing folders
+
+- Candidates: direct children of home named `.claude-*` that are directories holding a `.claude.json`,
+  sorted by path. `~/.claude` never matches. Paths already used by a profile (canonical compare) and
+  declined folders are left out.
+- Import names the profile after the folder with the leading `.claude-` removed (`.claude-backend` is
+  `backend`); an empty remainder keeps the folder name.
+- The account whose email (case-insensitive) matches `oauthAccount.emailAddress` in the folder's
+  `.claude.json` becomes a member when it is in the account list; otherwise the profile starts empty.
+- Import then runs a refresh, so capture goes through the copied-chain guard: a login that is a copy of
+  another profile's vault chain saves nothing and sets `copiedChainFrom`.
