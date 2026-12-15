@@ -37,6 +37,9 @@ enum AppDefaults {
     /// chart's bucket width in minutes (6 | 10 | 20 | 30, default 6).
     static let overviewChartModeKey = "overviewChartMode"
     static let overviewSpeedStepKey = "overviewSpeedStepMinutes"
+    /// Overview pane: the accounts it shows, `OverviewScope.stored` ("" = All, default; else a
+    /// profile's id). Written by the pane's scope menu and by a profile page's Overview button.
+    static let overviewScopeKey = "overviewScopeProfileId"
 
     /// The suite to open, or nil to stay on the standard domain.
     ///
