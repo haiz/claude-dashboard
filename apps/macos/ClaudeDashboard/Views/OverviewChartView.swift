@@ -141,7 +141,12 @@ struct OverviewChartView: View {
         // so a refresh that only reorders `accountStates` keeps the legend toggles.
         .onChange(of: Set(scopedIds)) { ids in
             selectedAccounts = ids
-            loadLogs(range: visibleRange)
+            if ids.isEmpty {
+                // The chart container leaves the tree and comes back at its initial 5h preset.
+                visibleRange = TimeRangePreset.fiveHour.range(endingAt: Date())
+            }
+            // Back from an empty scope: slide that 5h window to now, as the container shows it.
+            if logs.isEmpty { loadLogs() } else { loadLogs(range: visibleRange) }
         }
         // While the chart is on screen, InteractiveChartContainer drives the per-refresh
         // reload (advancing the live window as needed). Only bootstrap the empty state here,
