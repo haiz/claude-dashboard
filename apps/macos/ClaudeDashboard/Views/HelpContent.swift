@@ -239,7 +239,7 @@ private extension HelpTopic {
         .row("**Quit** (bottom left). The shown profile's **Auto switch** toggle sits bottom right.", .symbol("power")),
         .row("**Profile** tabs (shown once you have more than one profile): choose which profile the cards and the toggle show. A tab click only browses; the star marks the selected profile, the one the menu bar follows.", .symbol("folder")),
         .subheading("Main window sidebar"),
-        .row("**Usage**: Dashboard (all cards) and Overview (all accounts on one chart).", .symbol("square.grid.2x2", .blue)),
+        .row("**Usage**: Dashboard (all cards) and Overview (all accounts, or one profile's, on one chart).", .symbol("square.grid.2x2", .blue)),
         .row("**Profiles**: one page per Claude Code profile, with its launch line, its accounts and its Auto Switch. See **Profiles**.", .symbol("folder", .purple)),
         .row("**Accounts**: one page per account, with its current usage next to the name.", .symbol("person.crop.circle", .teal)),
         .row("**Tools**: Ping Log, Switch Log and Help.", .symbol("wrench.and.screwdriver", .indigo)),
@@ -256,8 +256,8 @@ private extension HelpTopic {
         .row("**Reset cycles**: click one to show only that cycle; **Show All** brings back the rest.", .symbol("list.bullet")),
         .row("**Measure**: click two points to see how much usage changed between them.", .symbol("ruler")),
         .row("**Time span**: beside Avg, the start and end of the visible range (\"now\" at the live edge). On the 5h chart over 5h or less, or the 7d chart over 7d or less, with no reset in between, it also shows the usage at each end when they differ, e.g. 14:02 2% → now 9%.", .symbol("clock")),
-        .callout(.tip, "**Overview** puts every account on one chart. Click an account in the legend to show or hide it."),
-        .row("**Usage | Speed**: on Overview, Speed shows how fast each account and their bold Total use their limit per step (6, 10, 20 or 30 min), in Max-equivalent %/h: a Pro account counts a tenth, Max 20x double.", .symbol("speedometer")),
+        .callout(.tip, "**Overview** puts every account on one chart, or only one profile's: pick it in the menu at the top, or press Overview on a profile's page. Click an account in the legend to show or hide it."),
+        .row("**Usage | Speed**: on Overview, Speed shows how fast each shown account and their bold Total use their limit per step (6, 10, 20 or 30 min), in Max-equivalent %/h: a Pro account counts a tenth, Max 20x double.", .symbol("speedometer")),
     ]
 
     static let switchClaudeCodeBlocks: [HelpBlock] = [

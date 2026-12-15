@@ -93,6 +93,13 @@ private struct ProfilePaneContent: View {
                     .disabled(viewModel.isRefreshing)
                     .help("Refresh usage for this profile's accounts")
                 }
+                Button {
+                    AppDefaults.shared.set(OverviewScope.profile(profile.id).stored, forKey: AppDefaults.overviewScopeKey)
+                    viewModel.selection = .overview
+                } label: {
+                    Label("Overview", systemImage: "chart.xyaxis.line")
+                }
+                .help("Show this profile's accounts on the Overview chart")
             }
             ScrollViewReader { proxy in
                 ScrollView {
