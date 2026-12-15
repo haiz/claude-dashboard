@@ -2,7 +2,8 @@ import SwiftUI
 
 /// Tools > Help: a search field, a topic grid that scrolls to a topic, and one card per
 /// topic. Content lives in `HelpContent.swift`; search rules in `HelpSearch`.
-/// While a search is typed, the grid hides and each card shows only its matching blocks.
+/// While a search is typed, the grid hides, each card shows only its matching blocks and
+/// the matching words are highlighted (`helpHighlight`).
 ///
 ///     HelpView(focus: $vm.helpFocus)
 struct HelpView: View {
@@ -35,6 +36,7 @@ struct HelpView: View {
                     }
                     .padding(.horizontal, 20)
                     .padding(.bottom, 20)
+                    .environment(\.helpHighlight, HelpSearch.terms(query))
                 }
                 .onAppear { scrollToFocus(proxy) }
                 .onChange(of: focus) { _ in scrollToFocus(proxy) }

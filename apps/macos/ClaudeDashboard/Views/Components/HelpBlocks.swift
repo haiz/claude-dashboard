@@ -2,26 +2,42 @@ import SwiftUI
 
 /// Building blocks for the Help pane. Every text argument goes through `HelpMarkup.text`,
 /// so `**bold**` and `` `code` `` render as Markdown and `{sym:name}` as an SF Symbol.
+/// Words in the `helpHighlight` environment value (the Help search terms) are highlighted.
 ///
 ///     HelpCard(title: "Ping", subtitle: "Start a window now", icon: "bolt", color: .indigo) {
 ///         HelpSteps(["Open the account page.", "Click **Ping**."])
 ///         HelpCallout(.tip, "Turn on **Auto Ping** to do this for you.")
 ///     }
+extension EnvironmentValues {
+    /// The Help search terms to highlight; empty when nothing is searched.
+    ///
+    ///     ScrollView { ... }.environment(\.helpHighlight, HelpSearch.terms(query))
+    var helpHighlight: [String] {
+        get { self[HelpHighlightKey.self] }
+        set { self[HelpHighlightKey.self] = newValue }
+    }
+}
+
+private struct HelpHighlightKey: EnvironmentKey {
+    static let defaultValue: [String] = []
+}
+
 struct HelpCard<Content: View>: View {
     let title: String
     let subtitle: String
     let icon: String
     let color: Color
     @ViewBuilder let content: Content
+    @Environment(\.helpHighlight) var highlight
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
                 SettingsIcon(systemImage: icon, color: color, size: 30)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(title)
+                    Text(HelpMarkup.highlight(AttributedString(title), terms: highlight))
                         .font(.headline)
-                    Text(subtitle)
+                    Text(HelpMarkup.highlight(AttributedString(subtitle), terms: highlight))
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
@@ -46,11 +62,12 @@ struct HelpCard<Content: View>: View {
 ///
 ///     HelpSubheading("In the menu bar")
 struct HelpSubheading: View {
+    @Environment(\.helpHighlight) private var highlight
     let text: String
     init(_ text: String) { self.text = text }
 
     var body: some View {
-        HelpMarkup.text(text)
+        HelpMarkup.text(text, highlighting: highlight)
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(.secondary)
             .padding(.top, 2)
@@ -61,11 +78,12 @@ struct HelpSubheading: View {
 ///
 ///     HelpText("Usage refreshes every few minutes.")
 struct HelpText: View {
+    @Environment(\.helpHighlight) private var highlight
     let text: String
     init(_ text: String) { self.text = text }
 
     var body: some View {
-        HelpMarkup.text(text)
+        HelpMarkup.text(text, highlighting: highlight)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -74,6 +92,7 @@ struct HelpText: View {
 ///
 ///     HelpSteps(["Sign in.", "Click **Add Account…**."])
 struct HelpSteps: View {
+    @Environment(\.helpHighlight) private var highlight
     let steps: [String]
     var color: Color = .accentColor
     init(_ steps: [String], color: Color = .accentColor) {
@@ -91,7 +110,7 @@ struct HelpSteps: View {
                         .frame(width: 18, height: 18)
                         .background(Circle().fill(color))
                         .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 5 }
-                    HelpMarkup.text(steps[index])
+                    HelpMarkup.text(steps[index], highlighting: highlight)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -104,6 +123,7 @@ struct HelpSteps: View {
 ///     HelpRow(symbol: "pin.fill", "**Pinned**: kept at the top of the list.")
 ///     HelpRow("Plan badge") { Text("Max").font(.caption.bold()) }
 struct HelpRow<Visual: View>: View {
+    @Environment(\.helpHighlight) private var highlight
     let text: String
     let visual: Visual
 
@@ -116,7 +136,7 @@ struct HelpRow<Visual: View>: View {
         HStack(alignment: .center, spacing: 12) {
             visual
                 .frame(width: 44, alignment: .center)
-            HelpMarkup.text(text)
+            HelpMarkup.text(text, highlighting: highlight)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
@@ -166,6 +186,7 @@ struct HelpBadge: View {
 ///
 ///     HelpCallout(.warning, "Don't sign the same account in twice.")
 struct HelpCallout: View {
+    @Environment(\.helpHighlight) private var highlight
     enum Kind {
         case tip, note, warning
 
@@ -197,7 +218,7 @@ struct HelpCallout: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: kind.icon)
                 .foregroundStyle(kind.color)
-            HelpMarkup.text(text)
+            HelpMarkup.text(text, highlighting: highlight)
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
@@ -211,6 +232,7 @@ struct HelpCallout: View {
 ///
 ///     HelpFAQ("Usage is not updating", "Click **Refresh**.")
 struct HelpFAQ: View {
+    @Environment(\.helpHighlight) private var highlight
     let question: String
     let answer: String
     init(_ question: String, _ answer: String) {
@@ -221,11 +243,11 @@ struct HelpFAQ: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Label {
-                HelpMarkup.text(question).font(.body.weight(.semibold))
+                HelpMarkup.text(question, highlighting: highlight).font(.body.weight(.semibold))
             } icon: {
                 Image(systemName: "questionmark.circle.fill").foregroundStyle(.secondary)
             }
-            HelpMarkup.text(answer)
+            HelpMarkup.text(answer, highlighting: highlight)
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -241,10 +263,11 @@ struct HelpCode: View {
     let code: String
     init(_ code: String) { self.code = code }
     @State private var copied = false
+    @Environment(\.helpHighlight) private var highlight
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            Text(code)
+            Text(HelpMarkup.highlight(AttributedString(code), terms: highlight))
                 .font(.system(.callout, design: .monospaced))
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
