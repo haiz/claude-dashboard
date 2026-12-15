@@ -3,6 +3,8 @@ import Charts
 
 struct OverviewChartView: View {
     @ObservedObject var viewModel: DashboardViewModel
+    /// Observed so a renamed, added or deleted profile redraws the scope menu and the scope.
+    @ObservedObject private var profileStore: ProfileStore
 
     @State private var selectedWindow: UsageWindow = .fiveHour
     @State private var visibleRange: ClosedRange<Date> = TimeRangePreset.fiveHour.range(endingAt: Date())
@@ -18,6 +20,26 @@ struct OverviewChartView: View {
     @State private var speedLines: OverviewSpeedLines = .empty
     @AppStorage(AppDefaults.overviewChartModeKey, store: AppDefaults.shared) private var mode = ChartMode.usage.rawValue
     @AppStorage(AppDefaults.overviewSpeedStepKey, store: AppDefaults.shared) private var stepMinutes = SpeedStep.six.rawValue
+    /// `OverviewScope.stored`; also written by a profile page's Overview button.
+    @AppStorage(AppDefaults.overviewScopeKey, store: AppDefaults.shared) private var scopeRaw = ""
+
+    init(viewModel: DashboardViewModel) {
+        self.viewModel = viewModel
+        profileStore = viewModel.profileStore
+    }
+
+    /// Resolved every render, so a deleted profile falls back to All.
+    private var scope: OverviewScope { OverviewScope(stored: scopeRaw, profiles: profileStore.profiles) }
+
+    private var scopedIds: [UUID] {
+        scope.accountIds(from: viewModel.accountStates.map(\.id), profiles: profileStore.profiles)
+    }
+
+    /// The accounts the pane shows (lines, tooltip, legend, Avg, Total), in `accountStates` order.
+    private var scopedStates: [AccountUsageState] {
+        let ids = Set(scopedIds)
+        return viewModel.accountStates.filter { ids.contains($0.id) }
+    }
 
     /// The chart the pane shows; stored by raw value under `overviewChartModeKey`.
     private enum ChartMode: String, CaseIterable {
@@ -39,6 +61,14 @@ struct OverviewChartView: View {
                 if isLoading {
                     ProgressView().controlSize(.small)
                 }
+                Picker("Scope", selection: Binding(get: { scope.stored }, set: { scopeRaw = $0 })) {
+                    Text("All accounts").tag("")
+                    ForEach(profileStore.profiles) { Text($0.name).tag($0.id.uuidString) }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .fixedSize()
+                .help("Show every account, or one profile's accounts")
                 Picker("Chart", selection: $mode) {
                     ForEach(ChartMode.allCases, id: \.self) { Text($0.label).tag($0.rawValue) }
                 }
@@ -51,21 +81,13 @@ struct OverviewChartView: View {
             Divider()
 
             // Interactive chart
-            if logs.isEmpty && !hasLoaded {
+            if scope != .all && scopedIds.isEmpty {
+                emptyState("No accounts in this profile")
+            } else if logs.isEmpty && !hasLoaded {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if logs.isEmpty {
-                VStack(spacing: 8) {
-                    Spacer()
-                    Image(systemName: "chart.line.downtrend.xyaxis")
-                        .font(.system(size: 36))
-                        .foregroundStyle(.secondary)
-                    Text("No data yet")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                }
-                .frame(maxWidth: .infinity)
+                emptyState("No data yet")
             } else {
                 InteractiveChartContainer(
                     initialPreset: .fiveHour,
@@ -115,6 +137,12 @@ struct OverviewChartView: View {
         .onChange(of: selectedWindow) { _ in loadLogs(range: visibleRange) }
         .onChange(of: mode) { _ in rebuildSpeedLines() }
         .onChange(of: stepMinutes) { _ in rebuildSpeedLines() }
+        // A new scope, or a member added to or removed from it: show all of its accounts. A Set,
+        // so a refresh that only reorders `accountStates` keeps the legend toggles.
+        .onChange(of: Set(scopedIds)) { ids in
+            selectedAccounts = ids
+            loadLogs(range: visibleRange)
+        }
         // While the chart is on screen, InteractiveChartContainer drives the per-refresh
         // reload (advancing the live window as needed). Only bootstrap the empty state here,
         // since the container isn't in the tree until there's data to show.
@@ -123,13 +151,27 @@ struct OverviewChartView: View {
         }
     }
 
+    private func emptyState(_ text: String) -> some View {
+        VStack(spacing: 8) {
+            Spacer()
+            Image(systemName: "chart.line.downtrend.xyaxis")
+                .font(.system(size: 36))
+                .foregroundStyle(.secondary)
+            Text(text)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            Spacer()
+        }
+        .frame(maxWidth: .infinity)
+    }
+
     // MARK: - Chart
 
     private func overviewChart(range: ClosedRange<Date>) -> some View {
         ZStack(alignment: hoverX > chartWidth / 2 ? .topLeading : .topTrailing) {
             Chart {
                 // Per-account lines
-                ForEach(viewModel.accountStates.filter { selectedAccounts.contains($0.id) }) { state in
+                ForEach(scopedStates.filter { selectedAccounts.contains($0.id) }) { state in
                     let accountLogs = logs.filter { $0.accountId == state.id }
                     ForEach(accountLogs) { log in
                         LineMark(
@@ -222,7 +264,7 @@ struct OverviewChartView: View {
 
     @ViewBuilder
     private func hoverTooltip(for date: Date) -> some View {
-        let visibleStates = viewModel.accountStates.filter { selectedAccounts.contains($0.id) }
+        let visibleStates = scopedStates.filter { selectedAccounts.contains($0.id) }
 
         VStack(alignment: .leading, spacing: 3) {
             Text(formatHoverTime(date))
@@ -334,8 +376,8 @@ struct OverviewChartView: View {
     private var legendView: some View {
         ScrollView {
             VStack(spacing: 4) {
-                ForEach(Array(viewModel.accountStates.enumerated()), id: \.element.id) { index, state in
-                    let color = Self.lineColors[index % Self.lineColors.count]
+                ForEach(scopedStates) { state in
+                    let color = colorForAccount(state)
                     let isSelected = selectedAccounts.contains(state.id)
 
                     Button {
@@ -391,7 +433,7 @@ struct OverviewChartView: View {
 
         var weightedSum = 0.0
         var totalWeight = 0.0
-        for state in viewModel.accountStates where positiveDeltas[state.id] != nil {
+        for state in scopedStates where positiveDeltas[state.id] != nil {
             let w = PlanWeight.weight(state.account.plan)
             weightedSum += positiveDeltas[state.id, default: 0] * w
             totalWeight += w
@@ -503,7 +545,7 @@ struct OverviewChartView: View {
     }
 
     private func speedInput() -> SpeedInput {
-        let states = viewModel.accountStates
+        let states = scopedStates
         return SpeedInput(
             logs: logs,
             plans: Dictionary(uniqueKeysWithValues: states.map { ($0.id, $0.account.plan) }),
@@ -528,7 +570,7 @@ struct OverviewChartView: View {
     /// so quick reloads (live ticks, pan steps) do not flicker it.
     private func loadLogs(range: ClosedRange<Date>? = nil) {
         if selectedAccounts.isEmpty {
-            selectedAccounts = Set(viewModel.accountStates.map(\.id))
+            selectedAccounts = Set(scopedIds)
         }
 
         let effectiveRange: ClosedRange<Date>
@@ -544,7 +586,7 @@ struct OverviewChartView: View {
 
         let store = viewModel.logStore
         let window = selectedWindow
-        let accountIds = viewModel.accountStates.map(\.id)
+        let accountIds = scopedIds
 
         loadTask?.cancel()
         loadTask = Task { @MainActor in
