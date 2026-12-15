@@ -1,6 +1,6 @@
 cask "claude-dashboard" do
-  version "1.43.1"
-  sha256 "fbbe5fb12cdf7e2e8463c33913f1254fe0c1eae3256339610881a2f597927308"
+  version "1.44.0"
+  sha256 "3fe26612338f42547351a08e517d59e998f5572ba6a1dc3f62440518e10f9249"
 
   url "https://github.com/haiz/claude-dashboard/releases/download/v#{version}/ClaudeDashboard.app.zip"
   name "Claude Dashboard"
