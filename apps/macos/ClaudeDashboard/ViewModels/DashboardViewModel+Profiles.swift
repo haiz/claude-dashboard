@@ -40,12 +40,26 @@ extension DashboardViewModel {
 
     // MARK: - Members
 
-    /// The profile's member accounts, in `accountStates` order (burn-rate order). Empty for an
-    /// unknown profile.
+    /// The profile's member accounts, sorted like `sortStates()` but judged inside the profile:
+    /// pinned members, then (when no member is pinned) the account Claude Code uses in this
+    /// profile, then burn rate; ties keep `accountStates` order. A pin or an active account in
+    /// another profile does not count. Empty for an unknown profile.
+    ///
+    ///     vm.accountStates(in: work.id)   // [active in Work, then by burn rate]
     func accountStates(in profileId: UUID) -> [AccountUsageState] {
         guard let members = profileStore.profile(profileId)?.accountIds else { return [] }
         let ids = Set(members)
-        return accountStates.filter { ids.contains($0.id) }
+        let states = accountStates.filter { ids.contains($0.id) }
+        let anyPinned = states.contains { $0.account.isPinned }
+        func tier(_ state: AccountUsageState) -> Int {
+            if state.account.isPinned { return 0 }
+            return !anyPinned && isActive(state, in: profileId) ? 1 : 2
+        }
+        let now = Date()
+        return states.enumerated()
+            .map { (index: $0.offset, tier: tier($0.element), rate: Self.burnRate(for: $0.element, now: now), state: $0.element) }
+            .sorted { ($0.tier, -$0.rate, $0.index) < ($1.tier, -$1.rate, $1.index) }
+            .map(\.state)
     }
 
     /// The accounts the "Add account" sheet offers: those not yet in the profile.

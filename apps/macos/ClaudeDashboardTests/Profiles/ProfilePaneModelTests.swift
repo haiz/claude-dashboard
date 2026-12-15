@@ -80,6 +80,43 @@ final class ProfilePaneModelTests: XCTestCase {
         XCTAssertEqual(vm.accountStates(in: UUID()).map(\.id), [], "an unknown profile has no cards")
     }
 
+    private func pin(_ account: Account) throws {
+        let index = try XCTUnwrap(vm.accountStates.firstIndex { $0.id == account.id })
+        vm.accountStates[index].account.isPinned = true
+    }
+
+    private func setFiveHour(_ account: Account, _ utilization: Double) throws {
+        let index = try XCTUnwrap(vm.accountStates.firstIndex { $0.id == account.id })
+        vm.accountStates[index].usage = UsageData(
+            fiveHour: UsageLimit(utilization: utilization, resetsAt: Date().addingTimeInterval(3600)),
+            sevenDay: UsageLimit(utilization: 10, resetsAt: Date().addingTimeInterval(86_400)))
+    }
+
+    func testProfilesOwnActiveAccountComesFirstInItsCards() throws {
+        try signIn(b)
+        XCTAssertEqual(vm.accountStates(in: p.id).map(\.id), [b.id, c.id],
+                       "b is active in P, so it leads P's cards over c's higher place in the dashboard")
+    }
+
+    func testDefaultsActiveAccountGetsNoLiftInAnotherProfile() throws {
+        try setFiveHour(b, 50)
+        try setFiveHour(c, 10)
+        vm.activeClaudeCodeEmail = c.email
+        vm.sortStates()
+        XCTAssertEqual(vm.accountStates.map(\.id).first, c.id, "the dashboard lifts Default's active account")
+        XCTAssertEqual(vm.accountStates(in: p.id).map(\.id), [b.id, c.id],
+                       "no one is active in P: burn rate decides")
+    }
+
+    func testOnlyAPinnedMemberSkipsTheActiveTier() throws {
+        try signIn(b)
+        try pin(a)
+        XCTAssertEqual(vm.accountStates(in: p.id).map(\.id), [b.id, c.id],
+                       "a pin outside P does not hide P's active account")
+        try pin(c)
+        XCTAssertEqual(vm.accountStates(in: p.id).map(\.id), [c.id, b.id], "a pinned member leads")
+    }
+
     func testAccountsAvailableToAddAreTheNonMembers() {
         XCTAssertEqual(vm.accountsAvailableToAdd(to: p.id).map(\.id), [a.id])
         XCTAssertEqual(vm.accountsAvailableToAdd(to: Profile.defaultId).map(\.id), [])

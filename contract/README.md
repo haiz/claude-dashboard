@@ -512,6 +512,13 @@ This is a **three-tier** ordering, not a flat sort by burn rate:
    `>= 0`), i.e. expired/error/no-data accounts sink to the bottom within
    whatever tier they're in.
 
+**Per-profile views.** A profile's cards (the popover tab and the profile
+page, `DashboardViewModel.accountStates(in:)`) run the same three tiers over
+that profile's members only: `anyPinned` looks at the members, and tier 2
+lifts the account Claude Code uses in *that* profile (`isActive(_:in:)`),
+not Default's. Ties keep the dashboard order. The general dashboard keeps the
+global rule above.
+
 ## Session-key refresh and auth expiry
 
 Classified as **Shared** in the Scope section above, because the account

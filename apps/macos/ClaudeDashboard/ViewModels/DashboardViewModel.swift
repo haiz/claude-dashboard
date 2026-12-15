@@ -1469,6 +1469,11 @@ final class DashboardViewModel: ObservableObject {
 
     /// Burn rate = utilization / time remaining. Higher = consuming faster = shown first.
     static func burnRate(for state: AccountUsageState) -> Double {
+        burnRate(for: state, now: Date())
+    }
+
+    /// The same rate measured at one fixed `now`, so a whole list compares on one clock.
+    static func burnRate(for state: AccountUsageState, now: Date) -> Double {
         guard state.account.status == .active,
               let usage = state.usage else {
             return -1  // expired/error/no-data go to bottom
@@ -1477,7 +1482,7 @@ final class DashboardViewModel: ObservableObject {
         let utilization = usage.fiveHour.utilization
         let timeRemaining: TimeInterval
         if let resetsAt = usage.fiveHour.resetsAt {
-            timeRemaining = max(resetsAt.timeIntervalSinceNow, 60)
+            timeRemaining = max(resetsAt.timeIntervalSince(now), 60)
         } else {
             timeRemaining = 18000  // assume full 5h if no reset time
         }
