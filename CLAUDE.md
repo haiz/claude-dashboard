@@ -77,7 +77,7 @@ No external dependencies — pure native Swift (SwiftUI, AppKit, Combine, Securi
   since Claude Code rotates refresh tokens; Switch saves the active account, writes the target's
   credential (keeping `mcpOAuth`) and its `oauthAccount` in the folder's `.claude.json` (`~/.claude.json` for Default). Capture and switch
   are serialized by a lock. Switch refuses when Claude Code's active login is not a dashboard
-  account or the profile folder's `.claude.json` (`~/.claude.json` for Default) names no account, while it holds a live login. All Keychain access
+  account or the profile folder's `.claude.json` (`~/.claude.json` for Default) names no account, while it holds a live login that no vault copy matches (a missing `.claude.json`, as in a folder Claude Code never ran in, is created holding only `oauthAccount`). All Keychain access
   goes through `/usr/bin/security` (no access prompt); writes send hex on stdin of `security -i` when the
   command line is at most 4032 characters (it truncates longer lines), otherwise hex in argv,
   matching Claude Code's own rule. Disabled under XCTest (`ClaudeCodeSwitcher.live(isRunningTests:)`

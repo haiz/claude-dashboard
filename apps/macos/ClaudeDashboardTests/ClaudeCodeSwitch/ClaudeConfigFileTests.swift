@@ -56,6 +56,20 @@ final class ClaudeConfigFileTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: url), Data("not json".utf8))
     }
 
+    /// A profile folder Claude Code has never run in has no `.claude.json` yet: the write
+    /// creates it, owner-only, holding just `oauthAccount` (Claude Code fills in the rest).
+    func testWriteCreatesMissingFileOwnerOnly() throws {
+        let account = try XCTUnwrap(OAuthAccountJSON.canonical(["emailAddress": "a@b.co"]))
+
+        try ClaudeConfigFile(fileURL: url).writeOAuthAccount(account)
+
+        let after = try XCTUnwrap(OAuthAccountJSON.object(Data(contentsOf: url)))
+        XCTAssertEqual(Array(after.keys), ["oauthAccount"])
+        XCTAssertEqual(try ClaudeConfigFile(fileURL: url).readOAuthAccount(), account)
+        let mode = try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int
+        XCTAssertEqual(mode, 0o600)
+    }
+
     func testWriteKeepsSymlinkAndUpdatesTarget() throws {
         let link = url.deletingLastPathComponent().appendingPathComponent("link-\(UUID().uuidString).json")
         defer { try? FileManager.default.removeItem(at: link) }

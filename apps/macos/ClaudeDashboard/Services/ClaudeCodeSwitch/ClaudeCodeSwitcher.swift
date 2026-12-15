@@ -282,9 +282,14 @@ final class ClaudeCodeSwitcher: @unchecked Sendable {
         let previous: OAuthCredential?
         do { previous = try slot.readOAuth() } catch { throw SwitchError.keychain }
         let live = previous.flatMap { $0.isBlank ? nil : $0 }
-        if live != nil, activeAccount == nil {
+        if let live, activeAccount == nil {
             if let activeEmail { throw SwitchError.activeAccountNotInDashboard(email: activeEmail) }
-            throw SwitchError.activeAccountUnknown
+            // An unnamed login is safe to overwrite only when a vault already holds it, as after
+            // a switch that wrote the slot but not the config.
+            let saved: Bool
+            do { saved = try accounts.contains { try vault.load($0.id)?.oauth == live } }
+            catch { throw SwitchError.keychain }
+            guard saved else { throw SwitchError.activeAccountUnknown }
         }
 
         do {

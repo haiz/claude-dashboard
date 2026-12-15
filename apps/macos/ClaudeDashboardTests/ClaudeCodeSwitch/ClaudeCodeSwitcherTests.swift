@@ -268,6 +268,30 @@ final class ClaudeCodeSwitcherTests: XCTestCase {
         XCTAssertEqual(try slot.readOAuth()?.refreshToken, "b1")
     }
 
+    /// A new profile's folder: Claude Code never ran there, so there is no config file.
+    func testSwitchCreatesConfigWhenFolderHasNone() async throws {
+        try vault.save(VaultEntry(oauth: cred("b1"), oauthAccount: accountJSON("backend@gotitapp.co")), for: backend.id)
+
+        try await makeSwitcher().switchTo(backend, accounts: [frontend, backend])
+
+        XCTAssertEqual(try slot.readOAuth()?.refreshToken, "b1")
+        XCTAssertEqual(try ClaudeConfigFile(fileURL: configURL).readOAuthAccount(), accountJSON("backend@gotitapp.co"))
+    }
+
+    /// Left by a switch that wrote the slot but not the config: the slot's login is already a
+    /// vault copy, so overwriting it loses nothing, whoever it belongs to.
+    func testSwitchProceedsWhenUnnamedLiveLoginIsAVaultCopy() async throws {
+        try vault.save(VaultEntry(oauth: cred("b1"), oauthAccount: accountJSON("backend@gotitapp.co")), for: backend.id)
+        try vault.save(VaultEntry(oauth: cred("f1"), oauthAccount: accountJSON("frontend@gotitapp.co")), for: frontend.id)
+        try slot.overwrite(cred("f1"))
+
+        try await makeSwitcher().switchTo(backend, accounts: [frontend, backend])
+
+        XCTAssertEqual(try slot.readOAuth()?.refreshToken, "b1")
+        XCTAssertEqual(try ClaudeConfigFile(fileURL: configURL).readOAuthAccount(), accountJSON("backend@gotitapp.co"))
+        XCTAssertEqual(try vault.load(frontend.id)?.oauth.refreshToken, "f1")
+    }
+
     func testSwitchReportsRollbackFailedWhenCredentialCannotBeRestored() async throws {
         try signIn("frontend@gotitapp.co", cred("f1"))
         try vault.save(VaultEntry(oauth: cred("b1"), oauthAccount: accountJSON("backend@gotitapp.co")), for: backend.id)

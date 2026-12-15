@@ -116,9 +116,19 @@ A user therefore runs `/login` once per account; the next refresh captures it.
    up to 30 seconds, until `expiresAt` moves, then continue. On timeout continue too:
    a token further past expiry has no session refreshing it (an idle account), and
    failing would make such an account impossible to switch away from.
+   If `~/.claude.json` names no account at all (no `oauthAccount`, or no file) while the
+   entry holds a live credential, refuse ("Run /login ... or its login would be lost"),
+   **unless** some dashboard account's vault copy equals that credential exactly: then the
+   login is already saved and overwriting it loses nothing. That case is the leftover of a
+   switch that wrote step 4 but not step 5 (see the missing-file note below).
 3. Capture A (the capture steps above, run now).
 4. Write B's `claudeAiOauth` into the Keychain entry, preserving other keys.
-5. Write B's `oauthAccount` into `~/.claude.json`.
+5. Write B's `oauthAccount` into `~/.claude.json`. If the file does not exist (a profile
+   folder Claude Code never ran in), create it holding only `oauthAccount` (mode 0600,
+   created with `RENAME_EXCL` so a file Claude Code created meanwhile is never replaced).
+   Verified 2026-12-15 with Claude Code: such a file is accepted, `claude auth status` reports
+   the account, and Claude Code adds its own keys on first run. A file that exists but is not
+   a JSON object is still refused and left untouched.
 6. Read both back to verify, update the active badge, and show "Switched to B. Running
    sessions pick it up within ~30 s."
 
@@ -126,7 +136,12 @@ A user therefore runs `/login` once per account; the next refresh captures it.
 
 - Step 4 fails: nothing has changed; report the error, A stays active.
 - Step 5 fails: write A's `claudeAiOauth` back into the Keychain entry (rollback), then
-  report. Token and identity never disagree.
+  report. Token and identity never disagree. When the entry was empty before step 4 there is
+  nothing to restore: the entry keeps B's credential (already in B's vault copy), and the
+  next switch proceeds by the vault-copy exception in step 2.
+- History: before 2026-12-15 step 5 refused a missing `.claude.json`. A new profile's first
+  switch then failed with `rollbackFailed`, and every later one with `activeAccountUnknown`
+  ("Claude Code is signed in to an account that ... does not name").
 - Step 6 verification fails: report it; do not retry automatically.
 - `~/.claude.json` is also written by running Claude Code processes. The
   read-modify-rename window is kept short; losing one concurrent Claude Code write is a

@@ -271,6 +271,22 @@ before write, rollback on failure). An account with no usable copy signs in once
 browser profile (`--profile-directory`; extension-fed accounts open their browser without a
 profile; pasted keys cannot). Dev runs have no switcher.
 
+**Pending on Windows (macOS fixed 2026-12-15):** a switch into a config folder with no
+`.claude.json` (Claude Code never ran there, e.g. a fresh `CLAUDE_CONFIG_DIR`) fails, then
+stays stuck with `ActiveAccountUnknown`. Port both macOS rules from the account switch spec
+(`docs/superpowers/specs/2026-10-08-claude-code-account-switch-design.md`, steps 2 and 5):
+- `core::cc_switch::files` `write_oauth_account` (`files.rs`): on `Ok(None)` (missing file)
+  create `{"oauthAccount": ...}` without replacing a file created meanwhile; keep refusing a
+  file that is not a JSON object.
+- `core::cc_switch::switcher` `install_target`: with a live credential and no active account,
+  proceed when some account's vault copy equals it exactly; otherwise keep
+  `ActiveAccountUnknown` / `ActiveAccountNotInDashboard`.
+- The `ActiveAccountUnknown` message names `%USERPROFILE%\.claude.json`; it is wrong under
+  `CLAUDE_CONFIG_DIR` (macOS now says "its .claude.json").
+macOS reference: `ClaudeConfigFile.writeOAuthAccount`, `ClaudeCodeSwitcher.installTarget`, tests
+`testWriteCreatesMissingFileOwnerOnly`, `testSwitchCreatesConfigWhenFolderHasNone`,
+`testSwitchProceedsWhenUnnamedLiveLoginIsAVaultCopy`.
+
 ## Claude Desktop switch
 
 Follows macOS (`ClaudeDesktopSwitcher`; Windows design

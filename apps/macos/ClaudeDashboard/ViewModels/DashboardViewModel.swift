@@ -1361,14 +1361,14 @@ final class DashboardViewModel: ObservableObject {
         case .keychain:
             return "Could not update Claude Code's Keychain entry. Nothing was changed."
         case .config:
-            return "Could not update ~/.claude.json. The previous account was restored."
+            return "Could not update Claude Code's .claude.json. The previous account was restored."
         case .verifyFailed:
             return "The switch could not be confirmed. Check /status in Claude Code."
         case .activeAccountUnknown:
-            return "Claude Code is signed in to an account that ~/.claude.json does not name. "
+            return "Claude Code is signed in to an account that its .claude.json does not name. "
                 + "Run /login in Claude Code with that account first, or its login would be lost."
         case .rollbackFailed:
-            return "Claude Code's Keychain may now hold \(name)'s login, but ~/.claude.json still names the previous account. "
+            return "Claude Code's Keychain may now hold \(name)'s login, but its .claude.json still names the previous account. "
                 + "Run /login in Claude Code to fix it."
         }
     }
