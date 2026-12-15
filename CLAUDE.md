@@ -100,6 +100,10 @@ No external dependencies — pure native Swift (SwiftUI, AppKit, Combine, Securi
   the vault, not the active slot). Nil under XCTest, like the switcher. (Git history has removed
   silent-mint `ClaudeAIGrantClient` and a terminal `claude auth login` handoff — the first used an
   undocumented endpoint behind the 24h gate; the second couldn't target the per-account profile.)
+  From 7 days before a member's vault `refreshTokenExpiresAt` (`LoginExpiry`, deadlines from
+  `ClaudeCodeSwitcher.switchState` via `ProfileRuntime.loginDeadlines`) the profile page and the popover
+  warn (`ProfileWarning.loginExpiring`); **Renew Login** (`renewClaudeCodeLogin`) runs the same browser
+  sign-in and stores the vault copy without switching. Not offered for the active account (/login).
 - **AutoSwitch** (`Services/AutoSwitch/`) — moves Claude Code to another account when the
   active one reaches 5h >= T5 or 7d >= T7 (default 95/99), or to a ticked account
   right after its 5h reset. Auto Switch is **per profile** (settings and controller; on the profile

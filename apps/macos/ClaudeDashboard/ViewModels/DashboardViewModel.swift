@@ -1272,6 +1272,30 @@ final class DashboardViewModel: ObservableObject {
         }
     }
 
+    /// Renew Login: signs `accountId` in through its browser profile and saves the fresh login
+    /// as the profile's vault copy, without switching Claude Code. False (nothing done) for the
+    /// profile's active account (only /login in Claude Code renews that one), while a switch runs,
+    /// or when the sign-in fails or is cancelled (`switchMessage` says why, except on cancel).
+    ///
+    ///     await vm.renewClaudeCodeLogin(for: account.id, in: profile.id)   // true: vault renewed
+    @discardableResult
+    func renewClaudeCodeLogin(for accountId: UUID, in profileId: UUID) async -> Bool {
+        guard let runtime = profileCoordinator.runtimes[profileId], let switcher = runtime.switcher,
+              let profile = profileStore.profile(profileId),
+              let target = accountStore.accounts.first(where: { $0.id == accountId }) else { return false }
+        let availability = runtime.availability[accountId]
+        guard availability != .active, availability != .needsLogin else { return false }
+        guard !isSwitchingClaudeCode, runtime.beginSwitch() else { return false }
+        claudeCodeSwitchesRunning += 1
+        defer { claudeCodeSwitchesRunning -= 1; runtime.endSwitch(); awaitingBrowserAccount = nil }
+
+        guard await provisionLogin(for: target, into: switcher) else { return false }
+        switchMessage = "Saved a new Claude Code login for \(target.email ?? target.name). Claude Code was not switched."
+        await runtime.refresh(members: accountStore.accounts.filter { profile.accountIds.contains($0.id) })
+        if profileId == Profile.defaultId { switchAvailability = runtime.availability }
+        return true
+    }
+
     /// Cancels an in-flight browser authorization (the "waiting for browser" Cancel).
     func cancelClaudeCodeProvisioning() {
         provisionTask?.cancel()

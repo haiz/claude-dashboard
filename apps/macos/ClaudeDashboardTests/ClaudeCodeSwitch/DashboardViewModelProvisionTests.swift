@@ -37,9 +37,14 @@ final class DashboardViewModelProvisionTests: XCTestCase {
 
     private final class FakeListener: OAuthCallbackListening {
         var code = "browser-code"
+        var error: Error?
         var onWait: (() -> Void)?
         func start() throws -> Int { 4321 }
-        func waitForCode(timeout: TimeInterval) async throws -> String { onWait?(); return code }
+        func waitForCode(timeout: TimeInterval) async throws -> String {
+            onWait?()
+            if let error { throw error }
+            return code
+        }
         func cancel() {}
     }
 
@@ -84,6 +89,92 @@ final class DashboardViewModelProvisionTests: XCTestCase {
 
     private func slot(_ kc: InMemoryKeychain) -> KeychainClaudeCodeSlot {
         KeychainClaudeCodeSlot(keychain: kc, account: "me", service: ConfigDirectory.defaultService)
+    }
+
+    /// Saves an expired vault copy of `account` with refresh token `token`.
+    private func saveExpiredCopy(_ kc: InMemoryKeychain, _ account: Account, token: String) throws {
+        let past = Int((Date().timeIntervalSince1970 - 3600) * 1000)
+        try KeychainCredentialVault(keychain: kc).save(
+            VaultEntry(oauth: OAuthCredential(object: ["refreshToken": token, "refreshTokenExpiresAt": past])!,
+                       oauthAccount: OAuthAccountJSON.canonical(["emailAddress": account.email!])!),
+            for: account.id)
+    }
+
+    // MARK: Renew Login
+
+    func testRenewStoresVaultCopyWithoutSwitching() async throws {
+        let kc = InMemoryKeychain()
+        let (store, frontend, backend) = try makeStore()
+        let switcher = try makeSwitcher(kc, frontend: frontend)
+        try saveExpiredCopy(kc, backend, token: "old-be")
+        let listener = FakeListener(); listener.code = "browser-be"
+        var opened = false
+        let vm = makeViewModel(store: store, switcher: switcher,
+                               exchange: FakeExchange(email: backend.email!), listener: listener,
+                               opened: { _ in opened = true })
+        await vm.refreshAll()
+        XCTAssertEqual(vm.switchAvailability[backend.id], .loginExpired)
+
+        let renewed = await vm.renewClaudeCodeLogin(for: backend.id, in: Profile.defaultId)
+
+        XCTAssertTrue(renewed)
+        XCTAssertTrue(opened, "the account's browser profile is opened")
+        XCTAssertEqual(try KeychainCredentialVault(keychain: kc).load(backend.id)?.oauth.refreshToken, "rt-browser-be")
+        XCTAssertEqual(try slot(kc).readOAuth()?.refreshToken, "fe", "Claude Code stays on its account")
+        XCTAssertEqual(vm.switchAvailability[backend.id], .ready)
+        XCTAssertEqual(vm.switchMessage, "Saved a new Claude Code login for backend@gotitapp.co. Claude Code was not switched.")
+        XCTAssertFalse(vm.isSwitchingClaudeCode)
+    }
+
+    func testRenewCancelledLeavesVault() async throws {
+        let kc = InMemoryKeychain()
+        let (store, frontend, backend) = try makeStore()
+        let switcher = try makeSwitcher(kc, frontend: frontend)
+        try saveExpiredCopy(kc, backend, token: "old-be")
+        let listener = FakeListener(); listener.error = OAuthCallbackError.cancelled
+        let vm = makeViewModel(store: store, switcher: switcher,
+                               exchange: FakeExchange(email: backend.email!), listener: listener)
+        await vm.refreshAll()
+
+        let renewed = await vm.renewClaudeCodeLogin(for: backend.id, in: Profile.defaultId)
+
+        XCTAssertFalse(renewed)
+        XCTAssertEqual(try KeychainCredentialVault(keychain: kc).load(backend.id)?.oauth.refreshToken, "old-be")
+        XCTAssertNil(vm.switchMessage, "a cancel shows no alert")
+        XCTAssertFalse(vm.isSwitchingClaudeCode, "the switch claim is released")
+    }
+
+    func testRenewEmailMismatchLeavesVault() async throws {
+        let kc = InMemoryKeychain()
+        let (store, frontend, backend) = try makeStore()
+        let switcher = try makeSwitcher(kc, frontend: frontend)
+        try saveExpiredCopy(kc, backend, token: "old-be")
+        let vm = makeViewModel(store: store, switcher: switcher,
+                               exchange: FakeExchange(email: "other@gotitapp.co"), listener: FakeListener())
+        await vm.refreshAll()
+
+        let renewed = await vm.renewClaudeCodeLogin(for: backend.id, in: Profile.defaultId)
+
+        XCTAssertFalse(renewed)
+        XCTAssertEqual(try KeychainCredentialVault(keychain: kc).load(backend.id)?.oauth.refreshToken, "old-be")
+        XCTAssertEqual(vm.switchMessage, "The browser signed in as other@gotitapp.co, not backend@gotitapp.co. Nothing was changed.")
+    }
+
+    func testRenewActiveAccountDoesNothing() async throws {
+        let kc = InMemoryKeychain()
+        let (store, frontend, _) = try makeStore()
+        let switcher = try makeSwitcher(kc, frontend: frontend)
+        var opened = false
+        let vm = makeViewModel(store: store, switcher: switcher,
+                               exchange: FakeExchange(email: frontend.email!), listener: FakeListener(),
+                               opened: { _ in opened = true })
+        await vm.refreshAll()
+
+        let renewed = await vm.renewClaudeCodeLogin(for: frontend.id, in: Profile.defaultId)
+
+        XCTAssertFalse(renewed)
+        XCTAssertFalse(opened)
+        XCTAssertEqual(try slot(kc).readOAuth()?.refreshToken, "fe")
     }
 
     // MARK: Tests

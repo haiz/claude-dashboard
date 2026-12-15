@@ -43,6 +43,12 @@ struct AccountPane: View {
                     .disabled(dashboardViewModel.isSwitchingClaudeCode)
                     .help(help)
                 }
+                if dashboardViewModel.loginWarnings(for: Profile.defaultId).contains(where: {
+                    if case .loginExpiring(_, state.id, _, false) = $0 { return true }
+                    return false
+                }) {
+                    RenewLoginButton(viewModel: dashboardViewModel, accountId: state.id, profileId: Profile.defaultId)
+                }
                 if dashboardViewModel.isActiveClaudeCodeAccount(state), dashboardViewModel.desktopDiffers {
                     Button {
                         Task { await dashboardViewModel.switchDesktop(to: state.id) }

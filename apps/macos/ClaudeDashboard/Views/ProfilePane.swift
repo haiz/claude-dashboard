@@ -177,6 +177,9 @@ private struct ProfilePaneContent: View {
                             Button("Add to profile") { addAccounts([accountId]) }
                                 .help("Make this account a member of the profile")
                         }
+                        if case .loginExpiring(_, let accountId, _, false) = warning {
+                            RenewLoginButton(viewModel: viewModel, accountId: accountId, profileId: profile.id)
+                        }
                     }
                 }
             }

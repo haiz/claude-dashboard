@@ -168,6 +168,7 @@
 		8E1EEC3CBBD3A1C11213166D /* UpdateViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 101FB3B509DBD5E1813FDABE /* UpdateViewModel.swift */; };
 		8F6E686813283695CFBD2101 /* ProfilePaneModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF6071091AA86F2AF9C3762E /* ProfilePaneModelTests.swift */; };
 		911688C64750805A0DBE0BC2 /* UsageRatioChart.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1004DB8DCC865D26DD88BA33 /* UsageRatioChart.swift */; };
+		91A9408BC5FA7393D5DDC35D /* RenewLoginButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6531E3AFA2E24CAA3803B338 /* RenewLoginButton.swift */; };
 		924D219F90D34BE86951B7DB /* ManualKeyContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D627736A32F2282084F78A58 /* ManualKeyContractTests.swift */; };
 		930F5AEBCCD54FC692C8A38B /* AccountStoreCodec.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E71CE0E11670D789A465FF7 /* AccountStoreCodec.swift */; };
 		9317FFCCE3828B6095DFC538 /* PingLogStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC670D86C6D9BB498AFA6B2E /* PingLogStoreTests.swift */; };
@@ -434,6 +435,7 @@
 		64310F0DB532184E8CFE3597 /* ProfileActivityProbeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileActivityProbeTests.swift; sourceTree = "<group>"; };
 		6447B0A3331AC52DA9880390 /* AutoSwitchSettingsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoSwitchSettingsTests.swift; sourceTree = "<group>"; };
 		64695012FC6F1C08762E7E77 /* UsageAPIServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageAPIServiceTests.swift; sourceTree = "<group>"; };
+		6531E3AFA2E24CAA3803B338 /* RenewLoginButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RenewLoginButton.swift; sourceTree = "<group>"; };
 		65B6FF0D0BD63D5125DBE9E9 /* OrgSelectionContractTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrgSelectionContractTests.swift; sourceTree = "<group>"; };
 		66FA831BC6517ECB15B16A50 /* PingControllerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PingControllerTests.swift; sourceTree = "<group>"; };
 		67AC5563CF36D085E954208F /* AccountAvatarTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountAvatarTests.swift; sourceTree = "<group>"; };
@@ -1008,6 +1010,7 @@
 				7DF5955977F933195581B1AE /* InfoTip.swift */,
 				2DAB6D3F79745F435C212204 /* LimitResetBadge.swift */,
 				8FE432C84E62A7FE9684E5A4 /* PaneHeader.swift */,
+				6531E3AFA2E24CAA3803B338 /* RenewLoginButton.swift */,
 				348C8E47DD7A1A6C254070A5 /* SettingsIcon.swift */,
 				A95082583D7C4BDB685C32B1 /* UsageGaugeRow.swift */,
 				F6F81212F82265B50442FF18 /* UsageWindowPicker.swift */,
@@ -1110,7 +1113,7 @@
 			path = LaunchAtLogin;
 			sourceTree = "<group>";
 		};
-		"TEMP_062C112D-46AA-4EE4-BD01-B6F043763EB5" /* Resources */ = {
+		"TEMP_EF2BB0D1-4A9C-4962-951D-9CB2112C4EE7" /* Resources */ = {
 			isa = PBXGroup;
 			children = (
 			);
@@ -1554,6 +1557,7 @@
 				23DFF94600BA98E1FA45F685 /* ProfileStore.swift in Sources */,
 				EE9E80ECE769EED23F53523B /* ProfileWarning.swift in Sources */,
 				3C3CF42B72A7A13FC4F55746 /* ProfilesSettingsPane.swift in Sources */,
+				91A9408BC5FA7393D5DDC35D /* RenewLoginButton.swift in Sources */,
 				E8B57A9781ECFAC79F0D7EBB /* ScanOutcome.swift in Sources */,
 				A0A51AB9400328B0A1CD094D /* SecurityCLIKeychain.swift in Sources */,
 				F108A126F5779799A8FF1DB6 /* SessionCandidate.swift in Sources */,

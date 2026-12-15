@@ -98,7 +98,7 @@ struct MenuBarPopover: View {
                 syncErrorBanner(state)
             }
             ForEach(viewModel.loginWarnings(for: viewedId), id: \.self) { warning in
-                loginExpiryBanner(warning)
+                loginExpiryBanner(warning, profileId: viewedId)
             }
 
             Divider()
@@ -229,7 +229,7 @@ struct MenuBarPopover: View {
     }
 
     /// One login-expiry row (`ProfileWarning.loginExpiring`) for the viewed profile.
-    private func loginExpiryBanner(_ warning: ProfileWarning) -> some View {
+    private func loginExpiryBanner(_ warning: ProfileWarning, profileId: UUID) -> some View {
         HStack(spacing: 6) {
             Image(systemName: "clock.badge.exclamationmark")
                 .foregroundStyle(.orange)
@@ -239,6 +239,10 @@ struct MenuBarPopover: View {
                 .lineLimit(3)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
+            if case .loginExpiring(_, let accountId, _, false) = warning {
+                RenewLoginButton(viewModel: viewModel, accountId: accountId, profileId: profileId)
+                    .controlSize(.small)
+            }
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 12)

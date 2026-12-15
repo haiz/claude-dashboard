@@ -317,6 +317,7 @@ private extension HelpTopic {
             "Before you press **Switch**, finish or save what you are doing in Desktop, then close it yourself.",
         ], color: .mint),
         .callout(.tip, "Add accounts from the browser, not with a pasted key: the first switch needs the account's own Browser profile. About once a month an account's login runs out and its next switch opens the browser again; that is expected."),
+        .row("**Login expiring**: from 7 days before an account's login runs out, the profile page and the popover warn about it. Auto Switch skips an account whose login has run out. Click **Renew Login** to sign it in again in its Browser profile without switching Claude Code. For the account Claude Code uses now, run **/login** in Claude Code instead.", .symbol("clock.badge.exclamationmark", .orange)),
     ]
 
     static let autoSwitchBlocks: [HelpBlock] = [

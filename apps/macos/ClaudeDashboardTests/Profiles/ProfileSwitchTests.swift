@@ -175,6 +175,18 @@ final class ProfileSwitchTests: XCTestCase {
 
     // MARK: Tests
 
+    func testRenewInProfileStoresProfileKey() async throws {
+        await vm.refreshAll()
+        let slotBefore = try Self.slot(kc, p.configDir).readOAuth()?.refreshToken
+
+        let renewed = await vm.renewClaudeCodeLogin(for: d.id, in: p.id)
+
+        XCTAssertTrue(renewed)
+        XCTAssertEqual(try vault(p.id).load(d.id)?.oauth.refreshToken, "rt-d@x.com")
+        XCTAssertNil(try vault(Profile.defaultId).load(d.id), "never stored under Default's key")
+        XCTAssertEqual(try Self.slot(kc, p.configDir).readOAuth()?.refreshToken, slotBefore, "P's Claude Code is not switched")
+    }
+
     func testSwitchInProfileWritesOnlyItsSlotAndJSON() async throws {
         let switched = await vm.switchClaudeCode(to: c.id, in: p.id)
 
