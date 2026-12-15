@@ -55,6 +55,6 @@ final class PingLogViewModel: ObservableObject {
 
     /// "Removed account" once the account is gone; its rows stay until they age out.
     func accountName(for id: UUID) -> String {
-        accountStore.accounts.first(where: { $0.id == id })?.name ?? "Removed account"
+        accountStore.accounts.first(where: { $0.id == id })?.shownName ?? "Removed account"
     }
 }

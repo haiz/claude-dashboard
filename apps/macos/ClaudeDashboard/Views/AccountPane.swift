@@ -29,7 +29,7 @@ struct AccountPane: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PaneHeader(title: state.account.name) {
+            PaneHeader(title: state.account.shownName) {
                 if state.isLoading {
                     ProgressView().controlSize(.small)
                 }
@@ -93,7 +93,7 @@ struct AccountPane: View {
         .onChange(of: dashboardViewModel.preselectedWindow) { window in
             chartViewModel.selectWindow(window)
         }
-        .confirmationDialog("Remove \(state.account.name)?", isPresented: $confirmingRemove, titleVisibility: .visible) {
+        .confirmationDialog("Remove \(state.account.shownName)?", isPresented: $confirmingRemove, titleVisibility: .visible) {
             Button("Remove Account", role: .destructive) {
                 dashboardViewModel.accountStore.removeAccount(id: state.id)
             }
@@ -115,7 +115,7 @@ struct AccountPane: View {
             AccountAvatar(account: state.account, size: 56)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Text(state.account.name)
+                    Text(state.account.shownName)
                         .font(.title3.weight(.semibold))
                     if dashboardViewModel.isActiveClaudeCodeAccount(state) {
                         Circle()
@@ -130,7 +130,7 @@ struct AccountPane: View {
                         .background(state.account.plan.badgeColor.opacity(0.15))
                         .clipShape(Capsule())
                 }
-                if let email = state.account.email, email != state.account.name {
+                if let email = state.account.shownEmail, email != state.account.shownName {
                     Text(email)
                         .foregroundStyle(.secondary)
                 }

@@ -51,7 +51,7 @@ struct AccountCard: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
-                            Text(state.account.name)
+                            Text(state.account.shownName)
                                 .font(.title3)
                                 .foregroundStyle(isInNoProfile ? .secondary : .primary)
                             if isInNoProfile {
@@ -76,7 +76,7 @@ struct AccountCard: View {
                                     .help("Currently active in Claude Code")
                             }
                         }
-                        if let email = state.account.email, email != state.account.name {
+                        if let email = state.account.shownEmail, email != state.account.shownName {
                             Text(email)
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)

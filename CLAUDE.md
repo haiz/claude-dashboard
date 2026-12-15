@@ -208,6 +208,7 @@ No external dependencies — pure native Swift (SwiftUI, AppKit, Combine, Securi
 - **DashboardPane / AccountPane** — the `AccountCard` grid, and the per-account page (header, `UsageGaugeRow`, the `AccountDetailView` chart, actions). The History toolbar's range label ("14:02 2% → now 9%") comes from `ChartWindowSummary` (Rust `core::chart::window_summary`), rules in `contract/cases/chart-window-summary.json`.
 - **Overview charts** — the Overview pane has two charts, Usage and Speed, switched in the pane header (`overviewChartMode`). Speed (`OverviewSpeedChart`, `SpeedSeries`) draws Max-equivalent %/h per account plus a bold Total, in 6/10/20/30 min steps (`overviewSpeedStepMinutes`); rules in `contract/cases/speed-series.json` and `contract/README.md`, "Speed series"; Rust `core::speed_series`.
 - **AccountCard / UsageBar** — Per-account display with color-interpolated progress bars (green→red).
+- **HelpView** (Tools > Help) — the content is data, `HelpTopic.blocks` in `HelpContent.swift` (Markdown text, `{sym:name}` for an inline SF Symbol), drawn by the components in `HelpBlocks.swift` and searched by `HelpSearch` (pure: every query word in a block or its topic title, a matching subheading keeps its section; ⌘F focuses the field, Esc clears it). Keep the wording in step with the UI labels it names.
 - **SetupView** — Wizard scanning browser profiles for active Claude sessions. Offers the installed browsers (Chrome, Chrome Dev, Arc, Brave, Edge) and scans the one the user picks, remembering the choice in `preferredScanBrowser`.
 - **Settings panes** (`Views/Settings/`) — `ProfilesSettingsPane` (add, rename, delete a profile, existing folders), `AccountsSettingsPane` (add via the `SetupView` sheet, delete, Re-sync All) and `GeneralSettingsPane` (About header, Startup, Auto Refresh, Updates; Auto Switch moved to the profile page). Startup's **Open at login** (default off) is `LaunchAtLoginController` over `SMAppService.mainApp` (`Services/LaunchAtLogin/`): no stored key, the state is read from Login Items each time, in memory under XCTest; Reset All Settings turns it off. Toggling it in a Debug build registers that Debug build. There is no account rename UI (profiles can be renamed); an account's name is derived at sync time (email when available, else the browser profile name).
 
@@ -323,6 +324,12 @@ No external dependencies — pure native Swift (SwiftUI, AppKit, Combine, Securi
   per-process folder in `NSTemporaryDirectory()`, so a `DashboardViewModel` or store built without an injected
   path in a test never writes to the real `~/Library/Application Support/ClaudeDashboard/*.db`; never call
   `FileManager`'s application-support URL for a log path directly (`LogStoreDirectoryTests` guards it)
+- **Screenshots without real addresses** — `DemoNames` (Debug builds only): launch with
+  `open -n --env CLAUDE_DASHBOARD_DEMO_NAMES=1 build/DerivedData/Build/Products/Debug/ClaudeDashboard.app`
+  (quit the installed app first) and every account name and email is drawn as a fake `@acme.dev` one,
+  including addresses inside Switch Log text. Display only (views call `account.shownName` /
+  `shownEmail` / `DemoNames.shown`): the store, logs and switching never see the fakes. A new view that
+  draws an account name should use `shownName`. README images live in `docs/screenshot/`.
 - **ISO8601 date parsing** — Custom decoder handles both with and without fractional seconds (`.SSS`); this is a known API inconsistency
 - **`contract/` is the source of truth for cross-platform behaviour** — plan detection, the
   Fable window, burn-rate thresholds, the helper CLI surface, and the account schema. The

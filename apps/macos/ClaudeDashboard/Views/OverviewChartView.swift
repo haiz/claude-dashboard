@@ -135,9 +135,9 @@ struct OverviewChartView: View {
                         LineMark(
                             x: .value("Time", log.recordedAt),
                             y: .value("Usage", log.utilization),
-                            series: .value("Account", state.account.name)
+                            series: .value("Account", state.account.shownName)
                         )
-                        .foregroundStyle(by: .value("Account", state.account.name))
+                        .foregroundStyle(by: .value("Account", state.account.shownName))
                         .lineStyle(StrokeStyle(lineWidth: 1.5))
                         .interpolationMethod(.monotone)
                     }
@@ -239,7 +239,7 @@ struct OverviewChartView: View {
                     Circle()
                         .fill(colorForAccount(state))
                         .frame(width: 6, height: 6)
-                    Text(state.account.name)
+                    Text(state.account.shownName)
                         .font(.caption2)
                         .lineLimit(1)
                     Spacer(minLength: 8)
@@ -312,7 +312,7 @@ struct OverviewChartView: View {
     }
 
     private var chartColorDomain: [String] {
-        viewModel.accountStates.map { $0.account.name }
+        viewModel.accountStates.map { $0.account.shownName }
     }
 
     private var chartColorRange: [Color] {
@@ -320,7 +320,7 @@ struct OverviewChartView: View {
     }
 
     private var accountNames: [UUID: String] {
-        Dictionary(uniqueKeysWithValues: viewModel.accountStates.map { ($0.id, $0.account.name) })
+        Dictionary(uniqueKeysWithValues: viewModel.accountStates.map { ($0.id, $0.account.shownName) })
     }
 
     private var accountColors: [UUID: Color] {
@@ -350,10 +350,10 @@ struct OverviewChartView: View {
                             Circle()
                                 .fill(isSelected ? color : Color.secondary.opacity(0.3))
                                 .frame(width: 8, height: 8)
-                            Text(state.account.name)
+                            Text(state.account.shownName)
                                 .font(.caption)
                                 .foregroundStyle(isSelected ? .primary : .secondary)
-                            if let email = state.account.email, email != state.account.name {
+                            if let email = state.account.shownEmail, email != state.account.shownName {
                                 Text(email)
                                     .font(.caption2)
                                     .foregroundStyle(.tertiary)

@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Building blocks for the Help pane. Every text argument is a `LocalizedStringKey`,
-/// so `**bold**` and `` `code` `` render as Markdown.
+/// Building blocks for the Help pane. Every text argument goes through `HelpMarkup.text`,
+/// so `**bold**` and `` `code` `` render as Markdown and `{sym:name}` as an SF Symbol.
 ///
 ///     HelpCard(title: "Ping", subtitle: "Start a window now", icon: "bolt", color: .indigo) {
 ///         HelpSteps(["Open the account page.", "Click **Ping**."])
@@ -46,11 +46,11 @@ struct HelpCard<Content: View>: View {
 ///
 ///     HelpSubheading("In the menu bar")
 struct HelpSubheading: View {
-    let text: LocalizedStringKey
-    init(_ text: LocalizedStringKey) { self.text = text }
+    let text: String
+    init(_ text: String) { self.text = text }
 
     var body: some View {
-        Text(text)
+        HelpMarkup.text(text)
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(.secondary)
             .padding(.top, 2)
@@ -61,11 +61,11 @@ struct HelpSubheading: View {
 ///
 ///     HelpText("Usage refreshes every few minutes.")
 struct HelpText: View {
-    let text: LocalizedStringKey
-    init(_ text: LocalizedStringKey) { self.text = text }
+    let text: String
+    init(_ text: String) { self.text = text }
 
     var body: some View {
-        Text(text)
+        HelpMarkup.text(text)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -74,9 +74,9 @@ struct HelpText: View {
 ///
 ///     HelpSteps(["Sign in.", "Click **Add Account…**."])
 struct HelpSteps: View {
-    let steps: [LocalizedStringKey]
+    let steps: [String]
     var color: Color = .accentColor
-    init(_ steps: [LocalizedStringKey], color: Color = .accentColor) {
+    init(_ steps: [String], color: Color = .accentColor) {
         self.steps = steps
         self.color = color
     }
@@ -91,7 +91,7 @@ struct HelpSteps: View {
                         .frame(width: 18, height: 18)
                         .background(Circle().fill(color))
                         .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 5 }
-                    Text(steps[index])
+                    HelpMarkup.text(steps[index])
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -104,10 +104,10 @@ struct HelpSteps: View {
 ///     HelpRow(symbol: "pin.fill", "**Pinned**: kept at the top of the list.")
 ///     HelpRow("Plan badge") { Text("Max").font(.caption.bold()) }
 struct HelpRow<Visual: View>: View {
-    let text: LocalizedStringKey
+    let text: String
     let visual: Visual
 
-    init(_ text: LocalizedStringKey, @ViewBuilder visual: () -> Visual) {
+    init(_ text: String, @ViewBuilder visual: () -> Visual) {
         self.text = text
         self.visual = visual()
     }
@@ -116,7 +116,7 @@ struct HelpRow<Visual: View>: View {
         HStack(alignment: .center, spacing: 12) {
             visual
                 .frame(width: 44, alignment: .center)
-            Text(text)
+            HelpMarkup.text(text)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
@@ -124,7 +124,7 @@ struct HelpRow<Visual: View>: View {
 }
 
 extension HelpRow where Visual == HelpSymbol {
-    init(symbol: String, color: Color = .secondary, _ text: LocalizedStringKey) {
+    init(symbol: String, color: Color = .secondary, _ text: String) {
         self.init(text) { HelpSymbol(name: symbol, color: color) }
     }
 }
@@ -187,8 +187,8 @@ struct HelpCallout: View {
     }
 
     let kind: Kind
-    let text: LocalizedStringKey
-    init(_ kind: Kind, _ text: LocalizedStringKey) {
+    let text: String
+    init(_ kind: Kind, _ text: String) {
         self.kind = kind
         self.text = text
     }
@@ -197,7 +197,7 @@ struct HelpCallout: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: kind.icon)
                 .foregroundStyle(kind.color)
-            Text(text)
+            HelpMarkup.text(text)
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
@@ -211,9 +211,9 @@ struct HelpCallout: View {
 ///
 ///     HelpFAQ("Usage is not updating", "Click **Refresh**.")
 struct HelpFAQ: View {
-    let question: LocalizedStringKey
-    let answer: LocalizedStringKey
-    init(_ question: LocalizedStringKey, _ answer: LocalizedStringKey) {
+    let question: String
+    let answer: String
+    init(_ question: String, _ answer: String) {
         self.question = question
         self.answer = answer
     }
@@ -221,15 +221,45 @@ struct HelpFAQ: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Label {
-                Text(question).font(.body.weight(.semibold))
+                HelpMarkup.text(question).font(.body.weight(.semibold))
             } icon: {
                 Image(systemName: "questionmark.circle.fill").foregroundStyle(.secondary)
             }
-            Text(answer)
+            HelpMarkup.text(answer)
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.leading, 26)
         }
+    }
+}
+
+/// A monospaced snippet the reader can select, with a Copy button.
+///
+///     HelpCode("{ \"env\": {} }")
+struct HelpCode: View {
+    let code: String
+    init(_ code: String) { self.code = code }
+    @State private var copied = false
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Text(code)
+                .font(.system(.callout, design: .monospaced))
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(code, forType: .string)
+                copied = true
+            } label: {
+                Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+            }
+            .controlSize(.small)
+            .help("Copy to the clipboard")
+        }
+        .padding(10)
+        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 }

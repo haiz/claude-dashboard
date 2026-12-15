@@ -19,7 +19,7 @@ struct AccountAvatar: View {
     }
 
     private var initial: String {
-        account.name.first.map { String($0).uppercased() } ?? "?"
+        account.shownName.first.map { String($0).uppercased() } ?? "?"
     }
 
     var body: some View {

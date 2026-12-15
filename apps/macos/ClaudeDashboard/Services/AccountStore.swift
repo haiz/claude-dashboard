@@ -26,6 +26,7 @@ final class AccountStore: ObservableObject {
         let loaded = AccountStoreQuarantine.decodeForWrite(from: defaults, key: Self.storageKey)
         self.accounts = loaded.accounts
         self.loadWasQuarantined = loaded.quarantined != nil
+        DemoNames.configure(with: loaded.accounts)
     }
 
     func addAccount(_ account: Account) {

@@ -89,7 +89,7 @@ struct SidebarView: View {
     private func accountRow(_ state: AccountUsageState) -> some View {
         HStack(spacing: 8) {
             AccountAvatar(account: state.account, size: 20)
-            Text(state.account.name)
+            Text(state.account.shownName)
                 .foregroundStyle(viewModel.isInNoProfile(state.id) ? .secondary : .primary)
                 .lineLimit(1)
                 .truncationMode(.middle)

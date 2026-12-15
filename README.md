@@ -9,24 +9,27 @@ A macOS menu bar app that monitors Claude.ai usage across multiple accounts in r
 ### Usage at a glance
 
 - **Multi-account monitoring**: every Claude.ai account you are signed in to, side by side
-- **Menu bar label**: 5h usage and the time left until reset for your pinned account (or the top account)
+- **Menu bar label**: 5h usage and the time left until reset for the selected profile's pinned account (else its active account, else its top account); a red sync mark when that account stops syncing
 - **Ring gauges** for the 5-hour window, the 7-day window and, when your plan has one, the weekly Fable window. A small countdown ring next to each shows the time until it resets
 - **Burn-rate sorting**: accounts that will hit 100% soonest come first
-- **Plan detection**: Pro, Max 5x, Max 20x, or Max when the tier is unknown
+- **Plan detection**: Pro, Max, Team, Enterprise or Free (claude.ai does not say whether a Max plan is 5x or 20x)
+- **Limit resets**: a badge beside 7d and F counts the free limit resets an account holds, red when they expire within 7 days
 - **Color-coded**: green when there is plenty left, red when almost out
 
 ### Charts
 
 - **History chart** on each account page: 5h, 7d or Fable window over the last 5h, 24h, 3d, 7d or 30d
 - Pan and zoom, filter by reset cycle, and measure the change between two points
-- **Overview**: every account on one chart; click a legend entry to show or hide it
+- **Overview**: every account on one chart, as usage or as speed (Max-equivalent %/h, with a bold total); click a legend entry to show or hide it
 
 ### Claude Code account switching
 
 - **One-click Switch**: point Claude Code at another account. The first switch for an account signs in once through that account's own browser profile; after that it is instant, with no browser, for about 30 days
-- **Auto Switch** (on by default): when the active account reaches 95% of 5h or 99% of 7d, Claude Code moves to the account whose weekly quota is closest to going unused
+- **Profiles**: one per Claude Code config folder (`~/.claude`, or any `CLAUDE_CONFIG_DIR`), each with its own accounts, launch line and Auto Switch. The app finds existing `~/.claude-*` folders for you
+- **Auto Switch** (per profile): when the active account reaches 95% of 5h or 99% of 7d, Claude Code moves to the account whose weekly quota is closest to going unused
 - **Critical accounts**: a flame marks an account whose weekly quota will expire unused even at a steady pace, and Auto Switch uses it first
 - **Home after reset**: tick an account to bring Claude Code back to it each time its 5h limit resets
+- **Claude Desktop** (optional): Switch can move Claude Desktop to the same account
 - **Switch Log**: every switch and failed attempt, with the reason
 
 ### Ping
@@ -38,7 +41,8 @@ A macOS menu bar app that monitors Claude.ai usage across multiple accounts in r
 ### And
 
 - Reads sessions from **Chrome, Chrome Dev, Arc, Brave or Edge**, or takes a pasted session key
-- Auto refresh (every 1 to 60 minutes) and a daily auto-update from GitHub releases
+- **Searchable Help** (Tools > Help, ⌘F) that covers every feature
+- Open at login, auto refresh (every 1 to 60 minutes) and a daily auto-update from GitHub releases
 - **Zero dependencies**: pure native Swift (SwiftUI, AppKit, Combine)
 
 ## Screenshots
@@ -47,13 +51,17 @@ A macOS menu bar app that monitors Claude.ai usage across multiple accounts in r
 |:---:|:---:|
 | ![Menu Bar](docs/screenshot/menubar-popover.png) | ![Account](docs/screenshot/account-detail-chart.png) |
 
-| Overview Chart | Switch Log |
+| Profile Page | Overview (Speed) |
 |:---:|:---:|
-| ![Overview](docs/screenshot/overview-chart.png) | ![Switch Log](docs/screenshot/switch-log.png) |
+| ![Profile](docs/screenshot/profile-page.png) | ![Overview](docs/screenshot/overview-chart.png) |
 
-| Ping Log | Settings |
+| Switch Log | Ping Log |
 |:---:|:---:|
-| ![Ping Log](docs/screenshot/ping-log.png) | ![Settings](docs/screenshot/settings-general.png) |
+| ![Switch Log](docs/screenshot/switch-log.png) | ![Ping Log](docs/screenshot/ping-log.png) |
+
+| Help, searched | Settings |
+|:---:|:---:|
+| ![Help](docs/screenshot/help-search.png) | ![Settings](docs/screenshot/settings-general.png) |
 
 ## Installation
 
@@ -90,6 +98,18 @@ curl -fsSL https://raw.githubusercontent.com/haiz/claude-dashboard/main/install.
 No browser session? Click **Paste a session key instead** and paste the account's claude.ai `sessionKey` cookie. The in-app **Help** page (Tools > Help) covers every feature.
 
 ![Settings > Accounts](docs/screenshot/settings-accounts.png)
+
+### Switching while Claude Code is running
+
+A running Claude Code session asks about it when its account changes. To let **Switch** and **Auto Switch** take over without that question, add this to Claude Code's `settings.json` (`~/.claude/settings.json`, and the `settings.json` in each other profile's folder). If the file already has an `"env"` block, add only the one line inside it:
+
+```json
+{
+  "env": {
+    "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG": "1"
+  }
+}
+```
 
 ### Linux
 
@@ -236,7 +256,7 @@ The `resets` column shows when each window resets (local time). Bars go green, y
 2. Encrypts session keys with AES-GCM (key derived from the machine's identity: the hardware UUID on macOS, `/etc/machine-id` on Linux) and stores them, on macOS in the app's preferences, on Linux in `~/.config/claude-dashboard/accounts.json`
 3. Fetches usage data from Claude.ai's API
 4. Displays real-time utilization with burn-rate-based sorting
-5. To switch Claude Code, keeps a copy of each account's Claude Code login in the Keychain and swaps the active one in `~/.claude`
+5. To switch Claude Code, keeps a copy of each account's Claude Code login in the Keychain, per profile, and swaps the active one in that profile's config folder (`~/.claude` or its `CLAUDE_CONFIG_DIR`)
 
 > **Note:** The app requires access to the browser's cookie database and Keychain (that browser's Safe Storage password). App Sandbox is disabled for this reason. On Linux, the equivalent dependency is a secret-service backend reachable through `secret-tool` (e.g. GNOME Keyring); there is no Keychain or App Sandbox on that platform.
 

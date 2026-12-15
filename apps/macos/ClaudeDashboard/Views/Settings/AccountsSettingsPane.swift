@@ -41,7 +41,7 @@ struct AccountsSettingsPane: View {
         HStack(spacing: 10) {
             AccountAvatar(account: account, size: 28)
             VStack(alignment: .leading, spacing: 2) {
-                Text(account.name)
+                Text(account.shownName)
                 HStack(spacing: 4) {
                     Text(account.plan.rawValue)
                         .font(.caption)
@@ -53,7 +53,7 @@ struct AccountsSettingsPane: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .help(account.source == .manual ? "" : "The browser profile this account's session key is read from"
-                              + (account.browserProfileName.map { " (\($0))" } ?? ""))
+                              + (DemoNames.shown(account.browserProfileName).map { " (\($0))" } ?? ""))
                 }
             }
             Spacer()

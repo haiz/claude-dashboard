@@ -49,7 +49,7 @@ struct AutoSwitchLogView: View {
             Picker("Account", selection: $viewModel.accountFilter) {
                 Text("All accounts").tag(UUID?.none)
                 ForEach(viewModel.accounts) { account in
-                    Text(account.name).tag(UUID?.some(account.id))
+                    Text(account.shownName).tag(UUID?.some(account.id))
                 }
             }
             .labelsHidden()
@@ -83,11 +83,11 @@ struct AutoSwitchLogView: View {
                     Text(accounts(entry))
                         .font(.caption.weight(.medium))
                 }
-                Text(entry.reason)
+                Text(DemoNames.shown(entry.reason))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 if let detail = entry.detail {
-                    Text(detail)
+                    Text(DemoNames.shown(detail))
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
@@ -128,9 +128,9 @@ struct AutoSwitchLogView: View {
 
     private func accounts(_ entry: AutoSwitchLogEntry) -> String {
         // Desktop rows do not record the account Desktop was on.
-        if entry.target == .claudeDesktop, entry.fromName == nil, let to = entry.toName { return "\u{2192} \(to)" }
-        let from = entry.fromName ?? "Unknown account"
-        guard let to = entry.toName else { return from }
+        if entry.target == .claudeDesktop, entry.fromName == nil, let to = DemoNames.shown(entry.toName) { return "\u{2192} \(to)" }
+        let from = DemoNames.shown(entry.fromName) ?? "Unknown account"
+        guard let to = DemoNames.shown(entry.toName) else { return from }
         return "\(from) \u{2192} \(to)"
     }
 

@@ -35,7 +35,7 @@ struct PingLogView: View {
             Picker("Account", selection: $viewModel.accountFilter) {
                 Text("All accounts").tag(UUID?.none)
                 ForEach(viewModel.accounts) { account in
-                    Text(account.name).tag(UUID?.some(account.id))
+                    Text(account.shownName).tag(UUID?.some(account.id))
                 }
             }
             .labelsHidden()

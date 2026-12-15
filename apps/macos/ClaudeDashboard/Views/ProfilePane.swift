@@ -313,7 +313,7 @@ private struct AddAccountsSheet: View {
                             set: { if $0 { selected.insert(state.id) } else { selected.remove(state.id) } })) {
                             HStack(spacing: 8) {
                                 AccountAvatar(account: state.account, size: 20)
-                                Text(state.account.email ?? state.account.name)
+                                Text(state.account.shownEmail ?? state.account.shownName)
                                     .lineLimit(1)
                                     .truncationMode(.middle)
                             }

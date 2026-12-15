@@ -214,7 +214,7 @@ struct MenuBarPopover: View {
         HStack(spacing: 6) {
             Image(systemName: MenuBarLabelRenderer.syncErrorSymbol)
                 .foregroundStyle(.red)
-            Text(Self.syncErrorText(name: state.account.name, lastSuccess: state.account.lastSynced))
+            Text(Self.syncErrorText(name: state.account.shownName, lastSuccess: state.account.lastSynced))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(2)
