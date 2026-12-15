@@ -177,7 +177,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // Drop the SwiftUI view hierarchy to free memory while hidden.
         sender.contentView = nil
         sender.orderOut(nil)
-        NSApp.setActivationPolicy(.accessory)  // hide dock icon
         return false
     }
 
@@ -202,7 +201,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // sheet mid-scan.
         if let window = dashboardWindow, window.contentView != nil {
             if window.isMiniaturized { window.deminiaturize(nil) }
-            NSApp.setActivationPolicy(.regular)
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
             return
@@ -241,7 +239,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
 
         window.contentView = NSHostingView(rootView: contentView)
-        NSApp.setActivationPolicy(.regular)  // show dock icon
+        // The app stays .accessory (no Dock icon) while this window shows. As .regular, a
+        // window opened over another app's full-screen Space shows, but every menu and
+        // tooltip it opens is placed off screen there (Pickers "do nothing"); measured on
+        // macOS 27.2, and deferring the policy switch does not help.
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }

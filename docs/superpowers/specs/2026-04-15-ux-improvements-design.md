@@ -6,7 +6,7 @@ Three UX improvements for the Claude Dashboard macOS menu bar app:
 
 1. **First launch**: Auto-open dashboard on first app launch
 2. **Empty state**: Hide irrelevant buttons and show "Add Account" CTA when no accounts exist
-3. **Dynamic dock icon**: Show dock icon when dashboard is open, hide when closed
+3. **Dynamic dock icon**: Show dock icon when dashboard is open, hide when closed. *Removed 2026-12-15: as `.regular`, the window's menus and tooltips stay off screen over another app's full-screen Space; the app now stays `.accessory`.*
 
 All changes follow inline approach — modifying existing files with minimal additions.
 
