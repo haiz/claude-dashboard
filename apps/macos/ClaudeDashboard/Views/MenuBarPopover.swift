@@ -97,6 +97,9 @@ struct MenuBarPopover: View {
             if viewModel.menuBarSyncFailing, let state = viewModel.menuBarState {
                 syncErrorBanner(state)
             }
+            ForEach(viewModel.loginWarnings(for: viewedId), id: \.self) { warning in
+                loginExpiryBanner(warning)
+            }
 
             Divider()
 
@@ -223,6 +226,24 @@ struct MenuBarPopover: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
         .background(.red.opacity(0.12))
+    }
+
+    /// One login-expiry row (`ProfileWarning.loginExpiring`) for the viewed profile.
+    private func loginExpiryBanner(_ warning: ProfileWarning) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "clock.badge.exclamationmark")
+                .foregroundStyle(.orange)
+            Text(warning.message)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(.orange.opacity(0.12))
     }
 
     /// "Sync failing for alice · last success 14:02" (a date is added when not today;

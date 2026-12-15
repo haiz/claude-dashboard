@@ -292,6 +292,16 @@ extension DashboardViewModel {
             slashVariant: runtime?.slashVariantWarning ?? false,
             copiedFromName: runtime?.copiedChainFrom.map { profileStore.profile($0)?.name ?? "another profile" },
             activeEmail: runtime?.activeEmail,
-            members: members, accounts: accountStore.accounts)
+            members: members, accounts: accountStore.accounts,
+            loginDeadlines: runtime?.loginDeadlines ?? [:], now: Date())
+    }
+
+    /// The profile's login-expiry warnings only, for the popover banner.
+    func loginWarnings(for profileId: UUID) -> [ProfileWarning] {
+        guard let profile = profileStore.profile(profileId) else { return [] }
+        return profileWarnings(for: profile).filter {
+            if case .loginExpiring = $0 { return true }
+            return false
+        }
     }
 }

@@ -2,7 +2,7 @@ import Foundation
 
 /// How close a vault login is to its `refreshTokenExpiresAt`. That deadline is fixed per
 /// sign-in (a refresh does not move it), so the app can warn days ahead.
-enum LoginExpiryState: Equatable {
+enum LoginExpiryState: Hashable {
     case ok
     /// Within `LoginExpiry.warningWindow`; whole days left, floored (0: under a day).
     case expiring(daysLeft: Int)

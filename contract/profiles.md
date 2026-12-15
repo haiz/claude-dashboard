@@ -190,7 +190,14 @@ reconcile (it is new, so not placed). A pasted key that repairs a stored account
   trailing slash). Launch it with the line above.`; `This folder's login was copied from <profile
   name>. Sign in again in this folder.`; the folder's active email is not a member: `Claude Code here
   uses <email>, which is not in this profile.` plus an "Add to profile" action when the email is a
-  known account (case-insensitive), else `Signed in as <email>, not in your accounts. Add it first.`
+  known account (case-insensitive), else `Signed in as <email>, not in your accounts. Add it first.`;
+  last, one per member (member order) whose vault copy's `refreshTokenExpiresAt` is at most 7 days
+  away or past: `Claude Code login for <email> expires in <N days | 1 day | less than a day>.` or
+  `Claude Code login for <email> has expired.`, followed by ` Renew it so Auto Switch can keep using
+  it.` (expiring) or ` Auto Switch skips it until you renew it.` (expired), or, for the folder's active
+  account, ` Run /login in Claude Code with it.`. Days are whole days left, floored. Non-active rows
+  offer "Renew Login": a sign-in in the account's browser profile that saves a fresh vault copy for
+  this profile and does not switch Claude Code. The popover shows the same rows for the viewed profile.
 - Remove from profile is **always** possible, Default and the profile's active account included. It
   deletes only that (profile, account) vault copy. For the profile's active account the app asks
   first, and switches that profile's Claude Code away before removing:

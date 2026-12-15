@@ -3,7 +3,8 @@ import Foundation
 /// A problem the profile page shows under its header. Rules and texts: `contract/profiles.md`.
 ///
 ///     ProfileWarning.make(configDir: "/Users/me/.claude-p", folderMissing: true, slashVariant: false,
-///                         copiedFromName: nil, activeEmail: nil, members: [], accounts: all)
+///                         copiedFromName: nil, activeEmail: nil, members: [], accounts: all,
+///                         loginDeadlines: [:], now: Date())
 ///     // [.folderMissing(path: "/Users/me/.claude-p")]
 enum ProfileWarning: Hashable {
     /// The profile's folder does not exist.
@@ -15,6 +16,9 @@ enum ProfileWarning: Hashable {
     /// The folder's active login is not a member. `knownAccountId` is set when the email is one
     /// of the app's accounts (the page offers "Add to profile"), nil when it is not.
     case activeNotMember(email: String, knownAccountId: UUID?)
+    /// A member's vault login expires within `LoginExpiry.warningWindow` or has expired.
+    /// `isActive`: the folder's Claude Code uses it (renewed by /login, not Renew Login).
+    case loginExpiring(email: String, accountId: UUID, state: LoginExpiryState, isActive: Bool)
 
     var message: String {
         switch self {
@@ -28,12 +32,21 @@ enum ProfileWarning: Hashable {
             return known == nil
                 ? "Signed in as \(email), not in your accounts. Add it first."
                 : "Claude Code here uses \(email), which is not in this profile."
+        case .loginExpiring(let email, _, let state, let isActive):
+            let head = state == .expired
+                ? "Claude Code login for \(email) has expired."
+                : "Claude Code login for \(email) expires in \(Self.days(state))."
+            if isActive { return head + " Run /login in Claude Code with it." }
+            return head + (state == .expired
+                ? " Auto Switch skips it until you renew it."
+                : " Renew it so Auto Switch can keep using it.")
         }
     }
 
     /// The warnings, in display order. Emails are compared case-insensitively.
     static func make(configDir: String?, folderMissing: Bool, slashVariant: Bool, copiedFromName: String?,
-                     activeEmail: String?, members: [Account], accounts: [Account]) -> [ProfileWarning] {
+                     activeEmail: String?, members: [Account], accounts: [Account],
+                     loginDeadlines: [UUID: Date], now: Date) -> [ProfileWarning] {
         var list: [ProfileWarning] = []
         if let configDir {
             if folderMissing { list.append(.folderMissing(path: configDir)) }
@@ -48,6 +61,18 @@ enum ProfileWarning: Hashable {
                 list.append(.activeNotMember(email: email, knownAccountId: accounts.first(where: matches)?.id))
             }
         }
+        for member in members {
+            let state = LoginExpiry.state(deadline: loginDeadlines[member.id], now: now)
+            guard state != .ok else { continue }
+            let email = member.email ?? member.name
+            let isActive = activeEmail.map { email.caseInsensitiveCompare($0) == .orderedSame } ?? false
+            list.append(.loginExpiring(email: email, accountId: member.id, state: state, isActive: isActive))
+        }
         return list
+    }
+
+    private static func days(_ state: LoginExpiryState) -> String {
+        if case .expiring(let days) = state { return LoginExpiry.dayPhrase(days) }
+        return ""
     }
 }

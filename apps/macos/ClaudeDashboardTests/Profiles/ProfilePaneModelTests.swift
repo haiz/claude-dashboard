@@ -247,10 +247,54 @@ final class ProfilePaneModelTests: XCTestCase {
 
     private func warnings(configDir: String? = "/Users/me/.claude-p", folderMissing: Bool = false,
                           slashVariant: Bool = false, copiedFrom: String? = nil, activeEmail: String? = nil,
-                          members: [Account]? = nil) -> [ProfileWarning] {
+                          members: [Account]? = nil, loginDeadlines: [UUID: Date] = [:]) -> [ProfileWarning] {
         ProfileWarning.make(configDir: configDir, folderMissing: folderMissing, slashVariant: slashVariant,
                             copiedFromName: copiedFrom, activeEmail: activeEmail,
-                            members: members ?? [b], accounts: [a, b, c])
+                            members: members ?? [b], accounts: [a, b, c],
+                            loginDeadlines: loginDeadlines, now: warningNow)
+    }
+
+    private let warningNow = Date(timeIntervalSince1970: 1_800_000_000)
+    private let day: TimeInterval = 86_400
+
+    func testExpiringMemberWarns() {
+        let list = warnings(loginDeadlines: [b.id: warningNow + 3 * day])
+        XCTAssertEqual(list, [.loginExpiring(email: "b@x.com", accountId: b.id, state: .expiring(daysLeft: 3), isActive: false)])
+        XCTAssertEqual(list.map(\.message), [
+            "Claude Code login for b@x.com expires in 3 days. Renew it so Auto Switch can keep using it."])
+    }
+
+    func testExpiredMemberWarns() {
+        let list = warnings(loginDeadlines: [b.id: warningNow - 60])
+        XCTAssertEqual(list, [.loginExpiring(email: "b@x.com", accountId: b.id, state: .expired, isActive: false)])
+        XCTAssertEqual(list.map(\.message), [
+            "Claude Code login for b@x.com has expired. Auto Switch skips it until you renew it."])
+    }
+
+    func testFarDeadlineNoWarning() {
+        XCTAssertEqual(warnings(loginDeadlines: [b.id: warningNow + 20 * day]), [])
+    }
+
+    func testNonMemberDeadlineIgnored() {
+        XCTAssertEqual(warnings(loginDeadlines: [a.id: warningNow + day]), [])
+    }
+
+    func testActiveMemberMessageSaysRunLogin() {
+        let list = warnings(activeEmail: "B@x.com", loginDeadlines: [b.id: warningNow + day])
+        XCTAssertEqual(list, [.loginExpiring(email: "b@x.com", accountId: b.id, state: .expiring(daysLeft: 1), isActive: true)])
+        XCTAssertEqual(list.map(\.message), [
+            "Claude Code login for b@x.com expires in 1 day. Run /login in Claude Code with it."])
+        XCTAssertEqual(warnings(activeEmail: "b@x.com", loginDeadlines: [b.id: warningNow]).map(\.message), [
+            "Claude Code login for b@x.com has expired. Run /login in Claude Code with it."])
+    }
+
+    func testLoginWarningsComeLastInMemberOrder() {
+        let list = warnings(copiedFrom: "Default", members: [c, b],
+                            loginDeadlines: [b.id: warningNow + day, c.id: warningNow + 2 * day])
+        XCTAssertEqual(list.first, .copiedChain(fromProfileName: "Default"))
+        XCTAssertEqual(Array(list.dropFirst()), [
+            .loginExpiring(email: "c@x.com", accountId: c.id, state: .expiring(daysLeft: 2), isActive: false),
+            .loginExpiring(email: "b@x.com", accountId: b.id, state: .expiring(daysLeft: 1), isActive: false)])
     }
 
     func testNoWarningsForAHealthyProfile() {
