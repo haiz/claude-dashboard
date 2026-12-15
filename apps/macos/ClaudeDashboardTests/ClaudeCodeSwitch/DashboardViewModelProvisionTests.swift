@@ -160,6 +160,53 @@ final class DashboardViewModelProvisionTests: XCTestCase {
         XCTAssertEqual(vm.switchMessage, "The browser signed in as other@gotitapp.co, not backend@gotitapp.co. Nothing was changed.")
     }
 
+    /// Claude Code moved to backend after the last refresh (a switch that left the runtime stale).
+    private func moveClaudeCode(to account: Account) throws {
+        try JSONSerialization.data(withJSONObject: ["oauthAccount": ["emailAddress": account.email!]]).write(to: configURL)
+    }
+
+    func testRenewRefusesAnAccountThatBecameActive() async throws {
+        let kc = InMemoryKeychain()
+        let (store, frontend, backend) = try makeStore()
+        let switcher = try makeSwitcher(kc, frontend: frontend)
+        try saveExpiredCopy(kc, backend, token: "old-be")
+        var opened = false
+        let vm = makeViewModel(store: store, switcher: switcher,
+                               exchange: FakeExchange(email: backend.email!), listener: FakeListener(),
+                               opened: { _ in opened = true })
+        await vm.refreshAll()
+        try moveClaudeCode(to: backend)
+
+        let renewed = await vm.renewClaudeCodeLogin(for: backend.id, in: Profile.defaultId)
+
+        XCTAssertFalse(renewed)
+        XCTAssertFalse(opened, "no browser for the active account")
+        XCTAssertEqual(vm.switchMessage, Self.activeRenewMessage)
+        XCTAssertEqual(try KeychainCredentialVault(keychain: kc).load(backend.id)?.oauth.refreshToken, "old-be")
+    }
+
+    func testRenewRefusesWhenTheAccountBecomesActiveDuringTheBrowserWait() async throws {
+        let kc = InMemoryKeychain()
+        let (store, frontend, backend) = try makeStore()
+        let switcher = try makeSwitcher(kc, frontend: frontend)
+        try saveExpiredCopy(kc, backend, token: "old-be")
+        let listener = FakeListener()
+        let vm = makeViewModel(store: store, switcher: switcher,
+                               exchange: FakeExchange(email: backend.email!), listener: listener)
+        await vm.refreshAll()
+        listener.onWait = { try? self.moveClaudeCode(to: backend) }
+
+        let renewed = await vm.renewClaudeCodeLogin(for: backend.id, in: Profile.defaultId)
+
+        XCTAssertFalse(renewed)
+        XCTAssertEqual(vm.switchMessage, Self.activeRenewMessage)
+        XCTAssertEqual(try KeychainCredentialVault(keychain: kc).load(backend.id)?.oauth.refreshToken, "old-be")
+        XCTAssertFalse(vm.isSwitchingClaudeCode)
+    }
+
+    private static let activeRenewMessage =
+        "backend@gotitapp.co is the account Claude Code uses now. Run /login in Claude Code with it to renew its login."
+
     func testRenewActiveAccountDoesNothing() async throws {
         let kc = InMemoryKeychain()
         let (store, frontend, _) = try makeStore()

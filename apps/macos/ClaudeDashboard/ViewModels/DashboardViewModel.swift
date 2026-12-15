@@ -1064,7 +1064,7 @@ final class DashboardViewModel: ObservableObject {
         // by opening the account's browser profile on Claude's consent page, then switch.
         // Switching to an already-captured account never reaches this: it just swaps the token.
         if availability == .notCaptured || availability == .loginExpired {
-            guard await provisionLogin(for: target, into: switcher) else {
+            guard await provisionLogin(for: target, into: switcher, renewing: false) == .stored else {
                 // No message: the user cancelled the browser wait, which is not logged.
                 if let switchMessage { await log(switchMessage) }
                 return false
@@ -1283,13 +1283,23 @@ final class DashboardViewModel: ObservableObject {
         guard let runtime = profileCoordinator.runtimes[profileId], let switcher = runtime.switcher,
               let profile = profileStore.profile(profileId),
               let target = accountStore.accounts.first(where: { $0.id == accountId }) else { return false }
-        let availability = runtime.availability[accountId]
-        guard availability != .active, availability != .needsLogin else { return false }
+        let activeMessage = "\(target.email ?? target.name) is the account Claude Code uses now. "
+            + "Run /login in Claude Code with it to renew its login."
+        // Fresh read: a switch since the last refresh leaves `runtime.availability` stale.
+        runtime.refreshActiveEmail()
+        if let email = target.email, runtime.activeEmail?.caseInsensitiveCompare(email) == .orderedSame {
+            switchMessage = activeMessage
+            return false
+        }
         guard !isSwitchingClaudeCode, runtime.beginSwitch() else { return false }
         claudeCodeSwitchesRunning += 1
         defer { claudeCodeSwitchesRunning -= 1; runtime.endSwitch(); awaitingBrowserAccount = nil }
 
-        guard await provisionLogin(for: target, into: switcher) else { return false }
+        switch await provisionLogin(for: target, into: switcher, renewing: true) {
+        case .stored: break
+        case .targetActive: switchMessage = activeMessage; return false
+        case .failed: return false
+        }
         switchMessage = "Saved a new Claude Code login for \(target.email ?? target.name). Claude Code was not switched."
         await runtime.refresh(members: accountStore.accounts.filter { profile.accountIds.contains($0.id) })
         if profileId == Profile.defaultId { switchAvailability = runtime.availability }
@@ -1305,28 +1315,36 @@ final class DashboardViewModel: ObservableObject {
     /// expired, by opening its browser profile on Claude's consent page. Returns false (and
     /// sets `switchMessage`, unless the user cancelled) when it could not, so the caller
     /// skips the switch. `switcher` is the profile's: the login is stored as (profile, account).
-    private func provisionLogin(for target: Account, into switcher: ClaudeCodeSwitcher) async -> Bool {
-        guard let ccProvisioner else { return false }
+    /// `renewing`: Renew Login stores only while `target` is not the folder's active account
+    /// (`storeIfInactive`); `.targetActive` sets no message (the caller words it).
+    private func provisionLogin(for target: Account, into switcher: ClaudeCodeSwitcher,
+                                renewing: Bool) async -> ProvisionOutcome {
+        guard let ccProvisioner else { return .failed }
         guard let input = provisionInput(for: target) else {
             switchMessage = "Re-sync \(target.email ?? target.name) first so the dashboard knows its Browser profile."
-            return false
+            return .failed
         }
         let result = await runProvision(ccProvisioner, input: input, target: target)
 
         switch result {
         case .success(let entry):
             do {
+                if renewing {
+                    return try switcher.storeIfInactive(entry, for: target) ? .stored : .targetActive
+                }
                 try switcher.store(entry, for: target.id)
-                return true
+                return .stored
             } catch {
                 switchMessage = "Could not save the new Claude Code login for \(target.email ?? target.name)."
-                return false
+                return .failed
             }
         case .failure(let error):
             switchMessage = Self.provisionMessage(for: error, target: target)
-            return false
+            return .failed
         }
     }
+
+    private enum ProvisionOutcome { case stored, targetActive, failed }
 
     /// One interactive provision, registered in `provisionTask` so Cancel can abort the wait.
     private func runProvision(_ provisioner: ClaudeCodeLoginProvisioner, input: ProvisionInput,

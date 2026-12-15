@@ -149,6 +149,28 @@ final class ClaudeCodeSwitcherTests: XCTestCase {
         XCTAssertNotNil(state.deadlines[backend.id])
     }
 
+    func testSwitchStateTakesActiveDeadlineFromSlot() throws {
+        // The active account's vault copy is stale (capture skipped); the slot is the truth.
+        try vault.save(VaultEntry(oauth: cred("x1", refreshExpiresIn: 2 * 86400), oauthAccount: accountJSON("frontend@gotitapp.co")),
+                       for: frontend.id)
+        let live = cred("f1", refreshExpiresIn: 25 * 86400)
+        try signIn("frontend@gotitapp.co", live)
+
+        let state = makeSwitcher().switchState(for: [frontend])
+        XCTAssertEqual(state.deadlines[frontend.id], live.refreshTokenExpiresAt)
+    }
+
+    func testStoreIfInactiveRefusesTheActiveAccount() throws {
+        try signIn("frontend@gotitapp.co", cred("f1"))
+        let fresh = VaultEntry(oauth: cred("n1"), oauthAccount: accountJSON("frontend@gotitapp.co"))
+
+        XCTAssertFalse(try makeSwitcher().storeIfInactive(fresh, for: frontend))
+        XCTAssertNil(try vault.load(frontend.id))
+        let other = VaultEntry(oauth: cred("b1"), oauthAccount: accountJSON("backend@gotitapp.co"))
+        XCTAssertTrue(try makeSwitcher().storeIfInactive(other, for: backend))
+        XCTAssertEqual(try vault.load(backend.id)?.oauth.refreshToken, "b1")
+    }
+
     func testSwitchStateOmitsUncaptured() throws {
         try signIn("frontend@gotitapp.co", cred("f1"))
         let state = makeSwitcher().switchState(for: [frontend, backend])

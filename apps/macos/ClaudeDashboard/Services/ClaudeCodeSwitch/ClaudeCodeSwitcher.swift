@@ -177,6 +177,20 @@ final class ClaudeCodeSwitcher: @unchecked Sendable {
         try vault.save(entry, for: accountId)
     }
 
+    /// Renew Login's store: saves `entry` as `account`'s vault copy unless this folder's Claude
+    /// Code uses `account` now (read under the lock, so a switch cannot land in between). Its
+    /// login lives in the slot; a vault write would be overwritten by the next capture.
+    ///
+    ///     try switcher.storeIfInactive(entry, for: account)   // false: active, nothing written
+    func storeIfInactive(_ entry: VaultEntry, for account: Account) throws -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        let activeEmail = (try? config.readOAuthAccount()).flatMap { OAuthAccountJSON.email($0) }
+        if let activeEmail, Self.match(activeEmail, in: [account]) != nil { return false }
+        try vault.save(entry, for: account.id)
+        return true
+    }
+
     // MARK: Forget
 
     /// Drops a removed account's vault copy, so no refresh token outlives its account.
@@ -194,8 +208,8 @@ final class ClaudeCodeSwitcher: @unchecked Sendable {
         switchState(for: accounts).availability
     }
 
-    /// Availability plus each account's vault `refreshTokenExpiresAt` (accounts with a vault
-    /// copy holding one, the active account included), from one vault read per account.
+    /// Availability plus each account's login deadline (`refreshTokenExpiresAt`): the vault copy's
+    /// for the others (one vault read each, as before), the slot's for the active account.
     ///
     ///     let s = switcher.switchState(for: members)
     ///     s.availability[id]   // .ready
@@ -203,16 +217,19 @@ final class ClaudeCodeSwitcher: @unchecked Sendable {
     func switchState(for accounts: [Account]) -> (availability: [UUID: SwitchAvailability], deadlines: [UUID: Date]) {
         let activeEmail = (try? config.readOAuthAccount()).flatMap { OAuthAccountJSON.email($0) }
         let activeId = activeEmail.flatMap { Self.match($0, in: accounts)?.id }
-        let activeBlank = (try? slot.readOAuth())?.isBlank ?? true
+        let activeOAuth = try? slot.readOAuth()
+        let activeBlank = activeOAuth?.isBlank ?? true
         var map: [UUID: SwitchAvailability] = [:]
         var deadlines: [UUID: Date] = [:]
         for account in accounts {
-            let entry = try? vault.load(account.id)
-            if let deadline = entry?.oauth.refreshTokenExpiresAt { deadlines[account.id] = deadline }
             if account.id == activeId {
+                // The slot is the active login (its vault copy may be stale); no vault read.
                 map[account.id] = activeBlank ? .needsLogin : .active
+                if !activeBlank, let deadline = activeOAuth?.refreshTokenExpiresAt { deadlines[account.id] = deadline }
                 continue
             }
+            let entry = try? vault.load(account.id)
+            if let deadline = entry?.oauth.refreshTokenExpiresAt { deadlines[account.id] = deadline }
             guard let entry else {
                 map[account.id] = .notCaptured
                 continue
