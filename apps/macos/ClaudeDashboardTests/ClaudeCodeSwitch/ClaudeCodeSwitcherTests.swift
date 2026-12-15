@@ -138,6 +138,34 @@ final class ClaudeCodeSwitcherTests: XCTestCase {
         XCTAssertEqual(makeSwitcher().availability(for: [blank])[blank.id], .needsLogin)
     }
 
+    func testSwitchStateReportsVaultDeadline() throws {
+        let entry = VaultEntry(oauth: cred("b1", refreshExpiresIn: 3 * 86400), oauthAccount: accountJSON("backend@gotitapp.co"))
+        try vault.save(entry, for: backend.id)
+        try signIn("frontend@gotitapp.co", cred("f1"))
+
+        let state = makeSwitcher().switchState(for: [frontend, backend])
+        XCTAssertEqual(state.availability[backend.id], .ready)
+        XCTAssertEqual(state.deadlines[backend.id], entry.oauth.refreshTokenExpiresAt)
+        XCTAssertNotNil(state.deadlines[backend.id])
+    }
+
+    func testSwitchStateOmitsUncaptured() throws {
+        try signIn("frontend@gotitapp.co", cred("f1"))
+        let state = makeSwitcher().switchState(for: [frontend, backend])
+        XCTAssertEqual(state.availability[backend.id], .notCaptured)
+        XCTAssertNil(state.deadlines[backend.id])
+    }
+
+    func testSwitchStateIncludesExpired() throws {
+        let entry = VaultEntry(oauth: cred("b1", refreshExpiresIn: -60), oauthAccount: accountJSON("backend@gotitapp.co"))
+        try vault.save(entry, for: backend.id)
+        try signIn("frontend@gotitapp.co", cred("f1"))
+
+        let state = makeSwitcher().switchState(for: [frontend, backend])
+        XCTAssertEqual(state.availability[backend.id], .loginExpired)
+        XCTAssertEqual(state.deadlines[backend.id], entry.oauth.refreshTokenExpiresAt)
+    }
+
     // MARK: switch
 
     func testSwitchSavesCurrentThenActivatesTargetKeepingMcpOAuth() async throws {

@@ -191,22 +191,35 @@ final class ClaudeCodeSwitcher: @unchecked Sendable {
     // MARK: Availability
 
     func availability(for accounts: [Account]) -> [UUID: SwitchAvailability] {
+        switchState(for: accounts).availability
+    }
+
+    /// Availability plus each account's vault `refreshTokenExpiresAt` (accounts with a vault
+    /// copy holding one, the active account included), from one vault read per account.
+    ///
+    ///     let s = switcher.switchState(for: members)
+    ///     s.availability[id]   // .ready
+    ///     s.deadlines[id]      // the copy's fixed login deadline
+    func switchState(for accounts: [Account]) -> (availability: [UUID: SwitchAvailability], deadlines: [UUID: Date]) {
         let activeEmail = (try? config.readOAuthAccount()).flatMap { OAuthAccountJSON.email($0) }
         let activeId = activeEmail.flatMap { Self.match($0, in: accounts)?.id }
         let activeBlank = (try? slot.readOAuth())?.isBlank ?? true
         var map: [UUID: SwitchAvailability] = [:]
+        var deadlines: [UUID: Date] = [:]
         for account in accounts {
+            let entry = try? vault.load(account.id)
+            if let deadline = entry?.oauth.refreshTokenExpiresAt { deadlines[account.id] = deadline }
             if account.id == activeId {
                 map[account.id] = activeBlank ? .needsLogin : .active
                 continue
             }
-            guard let entry = try? vault.load(account.id) else {
+            guard let entry else {
                 map[account.id] = .notCaptured
                 continue
             }
             map[account.id] = isExpired(entry) ? .loginExpired : .ready
         }
-        return map
+        return (map, deadlines)
     }
 
     // MARK: Switch

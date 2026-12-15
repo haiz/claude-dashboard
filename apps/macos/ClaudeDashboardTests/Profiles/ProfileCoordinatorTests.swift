@@ -113,6 +113,25 @@ final class ProfileCoordinatorTests: XCTestCase {
         XCTAssertEqual(coordinator.runtimes[Profile.defaultId]?.availability[a.id], .active)
     }
 
+    func testRefreshPublishesLoginDeadlines() async throws {
+        profileStore.addAccounts([a.id, b.id], to: p.id)
+        try signIn(pDir.path, as: a, token: "ra")
+        let deadline = Date(timeIntervalSince1970: 1_900_000_000)
+        let oauth = try XCTUnwrap(OAuthCredential(object: ["refreshToken": "rb",
+                                                           "refreshTokenExpiresAt": 1_900_000_000_000]))
+        try vault(p.id).save(VaultEntry(oauth: oauth,
+                                        oauthAccount: try XCTUnwrap(OAuthAccountJSON.canonical(["emailAddress": b.email!]))),
+                             for: b.id)
+        let coordinator = makeCoordinator()
+
+        await coordinator.refreshSwitchState()
+
+        let runtime = try XCTUnwrap(coordinator.runtimes[p.id])
+        XCTAssertEqual(runtime.loginDeadlines[b.id], deadline)
+        XCTAssertNil(runtime.loginDeadlines[a.id], "a's login carries no deadline")
+        XCTAssertNil(coordinator.runtimes[Profile.defaultId]?.loginDeadlines[b.id])
+    }
+
     func testCaptureOnlyForMemberAccounts() async throws {
         profileStore.addAccounts([b.id], to: p.id)
         try signIn(pDir.path, as: a, token: "ra")

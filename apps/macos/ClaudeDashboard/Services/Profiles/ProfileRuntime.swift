@@ -17,6 +17,8 @@ final class ProfileRuntime: ObservableObject {
     @Published private(set) var activeEmail: String?
     /// Member accounts only; empty while the folder is missing or there is no switcher.
     @Published private(set) var availability: [UUID: SwitchAvailability] = [:]
+    /// Member accounts' vault login deadlines (`refreshTokenExpiresAt`), for the expiry warning.
+    @Published private(set) var loginDeadlines: [UUID: Date] = [:]
     /// The profile's folder does not exist: capture and Switch are off for it.
     @Published private(set) var folderMissing = false
     /// The expected Keychain entry is missing but the one for `<path>/` exists: Claude Code
@@ -97,6 +99,7 @@ final class ProfileRuntime: ObservableObject {
         let found = await Task.detached { look.run(members: members) }.value
         if activeEmail != found.activeEmail { activeEmail = found.activeEmail }
         if availability != found.availability { availability = found.availability }
+        if loginDeadlines != found.loginDeadlines { loginDeadlines = found.loginDeadlines }
         if folderMissing != found.folderMissing { folderMissing = found.folderMissing }
         if slashVariantWarning != found.slashVariantWarning { slashVariantWarning = found.slashVariantWarning }
         if copiedChainFrom != found.copiedChainFrom { copiedChainFrom = found.copiedChainFrom }
@@ -111,6 +114,7 @@ final class ProfileRuntime: ObservableObject {
     private struct Found {
         var activeEmail: String?
         var availability: [UUID: SwitchAvailability] = [:]
+        var loginDeadlines: [UUID: Date] = [:]
         var folderMissing = false
         var slashVariantWarning = false
         var copiedChainFrom: UUID?
@@ -142,7 +146,7 @@ final class ProfileRuntime: ObservableObject {
             } catch {
                 print("[ClaudeCodeSwitcher] capture failed for profile \(profileId): \(error)")
             }
-            found.availability = switcher.availability(for: members)
+            (found.availability, found.loginDeadlines) = switcher.switchState(for: members)
             return found
         }
 
