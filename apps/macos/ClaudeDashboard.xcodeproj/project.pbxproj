@@ -84,6 +84,7 @@
 		461D4020A13B0D19AA564B0B /* ClaudeDesktopProcess.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87C0CF38FFFAB2C9C27F3BEC /* ClaudeDesktopProcess.swift */; };
 		4643BBD702D297406C8B3DD5 /* PingLogView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A13471E54BDEEA14818A35E /* PingLogView.swift */; };
 		46ACA4D872B48395C5A010F6 /* UsageAPIService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D57AC22215AA530FAC3ED67 /* UsageAPIService.swift */; };
+		46E8EA1E37128EE455433D27 /* HelpHighlightTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCED946670E11E4B6B04FDF5 /* HelpHighlightTests.swift */; };
 		49F45640C3EB1048441C4F49 /* ClaudeCodeCredential.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADDFE458A047B94A7BDECE60 /* ClaudeCodeCredential.swift */; };
 		4BA658DB89EAC4997E431C13 /* ClaudeCodeAccountDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CECA8F5BDB86E3741F82280 /* ClaudeCodeAccountDetector.swift */; };
 		4C53E5634BE6BEB75B5E870C /* BrowserCookieService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4ED0121EB136414664B103B /* BrowserCookieService.swift */; };
@@ -533,6 +534,7 @@
 		CBC96C2BB8D763106FBEA74A /* AccountCodableTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountCodableTests.swift; sourceTree = "<group>"; };
 		CBFA427293BFC51355250BB1 /* SyncCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncCommand.swift; sourceTree = "<group>"; };
 		CC8D042B668E6287A4479B94 /* AnimalDisplayClockTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnimalDisplayClockTests.swift; sourceTree = "<group>"; };
+		CCED946670E11E4B6B04FDF5 /* HelpHighlightTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelpHighlightTests.swift; sourceTree = "<group>"; };
 		CDC2FF15CF85CB89A6E8154A /* UsageRatioStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageRatioStore.swift; sourceTree = "<group>"; };
 		CEA505924741CE7A0DFBB32F /* ClaudeDashboard.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ClaudeDashboard.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		CF4F9B34DE056043F08BA84A /* UsagePageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsagePageTests.swift; sourceTree = "<group>"; };
@@ -706,6 +708,7 @@
 				6AEEE9F49814CD1D3889C573 /* DemoNamesTests.swift */,
 				B97C7A111F9FB5CE6E67CD60 /* DesktopSwitchFlowTests.swift */,
 				E79F99E6791ECFF919869DD5 /* DesktopSwitchSettingsTests.swift */,
+				CCED946670E11E4B6B04FDF5 /* HelpHighlightTests.swift */,
 				A6CE00C16CB08438BD3F6CBB /* HelpSearchTests.swift */,
 				A611F07BAC02000B46CBDD4B /* LaunchAtLoginControllerTests.swift */,
 				19C947C6438EDF3AF54D925C /* LimitResetBadgeLayoutTests.swift */,
@@ -1104,7 +1107,7 @@
 			path = LaunchAtLogin;
 			sourceTree = "<group>";
 		};
-		"TEMP_8BB24C41-C55F-4ACF-9B23-33E8C404FA19" /* Resources */ = {
+		"TEMP_22872E35-32FB-4E49-B58D-4781722E2D4F" /* Resources */ = {
 			isa = PBXGroup;
 			children = (
 			);
@@ -1306,6 +1309,7 @@
 				14E1A2437A2103B2A0DE0F20 /* DesktopSwitchSettingsTests.swift in Sources */,
 				25BA86086240DFE09483A19C /* ExistingFolderScannerTests.swift in Sources */,
 				0F3D68AF3F3645FE3E1BFD0C /* FakePinger.swift in Sources */,
+				46E8EA1E37128EE455433D27 /* HelpHighlightTests.swift in Sources */,
 				BB34B386A3A4028D0EE35AAF /* HelpSearchTests.swift in Sources */,
 				390BB1B38D799B09D2603F36 /* InMemoryKeychain.swift in Sources */,
 				2312EBDA9D35723053983324 /* LaunchAtLoginControllerTests.swift in Sources */,

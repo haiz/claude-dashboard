@@ -51,25 +51,52 @@ enum HelpVisual {
 }
 
 /// Turns Help text into a `Text`: Markdown, plus `{sym:name}` tokens drawn as SF Symbols.
+/// Search terms passed in are highlighted, matched like `HelpSearch.matches` (case and
+/// accent insensitive), so every block a search keeps shows why it was kept.
 ///
 ///     HelpMarkup.text("Click {sym:bolt} to **pin**.")
+///     HelpMarkup.text("Click **Switch**", highlighting: ["switch"])   // "Switch" on a yellow background
 enum HelpMarkup {
     static let symbolOpen = "{sym:"
+    /// The background behind a search match.
+    static let highlightColor = Color.yellow.opacity(0.45)
 
-    static func text(_ source: String) -> Text {
+    static func text(_ source: String, highlighting terms: [String] = []) -> Text {
         var result = Text("")
         var rest = Substring(source)
         while let start = rest.range(of: symbolOpen),
               let end = rest[start.upperBound...].firstIndex(of: "}") {
-            result = result + markdown(rest[..<start.lowerBound])
+            result = result + markdown(rest[..<start.lowerBound], terms)
                 + Text(Image(systemName: String(rest[start.upperBound..<end])))
             rest = rest[rest.index(after: end)...]
         }
-        return result + markdown(rest)
+        return result + markdown(rest, terms)
     }
 
-    private static func markdown(_ part: Substring) -> Text {
-        part.isEmpty ? Text("") : Text(LocalizedStringKey(String(part)))
+    /// Inline Markdown (whitespace kept) with every occurrence of `terms` highlighted.
+    /// Text that does not parse as Markdown is shown as is.
+    static func attributed(_ markdown: String, highlighting terms: [String]) -> AttributedString {
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        let parsed = (try? AttributedString(markdown: markdown, options: options)) ?? AttributedString(markdown)
+        return highlight(parsed, terms: terms)
+    }
+
+    /// `text` with every occurrence of each term on `highlightColor`, ignoring case and accents.
+    static func highlight(_ text: AttributedString, terms: [String]) -> AttributedString {
+        var out = text
+        for term in terms where !term.isEmpty {
+            var from = out.startIndex
+            while from < out.endIndex,
+                  let found = out[from...].range(of: term, options: [.caseInsensitive, .diacriticInsensitive]) {
+                out[found].backgroundColor = highlightColor
+                from = found.upperBound
+            }
+        }
+        return out
+    }
+
+    private static func markdown(_ part: Substring, _ terms: [String]) -> Text {
+        part.isEmpty ? Text("") : Text(attributed(String(part), highlighting: terms))
     }
 }
 
