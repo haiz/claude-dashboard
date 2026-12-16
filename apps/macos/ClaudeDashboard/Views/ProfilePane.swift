@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// Main-window pane for one profile: the launch line, warnings, this profile's Auto Switch
-/// settings and the cards of its member accounts. Resolves the profile and its runtime, so a
+/// Main-window pane for one profile: the launch line, warnings, the cards of its member
+/// accounts and this profile's Auto Switch settings. Resolves the profile and its runtime, so a
 /// profile deleted while selected renders nothing (the view model reselects the dashboard).
 /// Give it `.id(profileId)` so switching profiles rebuilds the state.
 ///
@@ -106,11 +106,11 @@ private struct ProfilePaneContent: View {
                     VStack(alignment: .leading, spacing: 16) {
                         launchSection
                         warningsSection
+                        cards
                         ProfileAutoSwitchSection(
                             settings: settings,
                             setEnabled: { viewModel.setAutoSwitchEnabled($0, in: profile.id) },
                             openHelp: openHelp)
-                        cards
                     }
                     .padding(.horizontal, 20)
                     .padding(.bottom, 20)
@@ -286,7 +286,7 @@ private struct ProfileAutoSwitchSection: View {
                     Toggle("", isOn: $settings.showWidgetToggle)
                         .toggleStyle(.switch).labelsHidden().controlSize(.small)
                 }
-                Text("Moves Claude Code in this profile only, between the accounts listed below. Tick a card's bolt for its home account; use its menu to exclude an account.")
+                Text("Moves Claude Code in this profile only, between the accounts listed above. Tick a card's bolt for its home account; use its menu to exclude an account.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
