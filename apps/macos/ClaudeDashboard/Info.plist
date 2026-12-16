@@ -11,9 +11,9 @@
     <key>CFBundleVersion</key>
     <string>1</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.46.0</string>
+    <string>1.46.1</string>
     <key>CDReleaseDate</key>
-    <string>2026-12-15</string>
+    <string>2026-12-16</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleExecutable</key>
