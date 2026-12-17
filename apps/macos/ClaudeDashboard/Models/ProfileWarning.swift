@@ -4,7 +4,7 @@ import Foundation
 ///
 ///     ProfileWarning.make(configDir: "/Users/me/.claude-p", folderMissing: true, slashVariant: false,
 ///                         copiedFromName: nil, activeEmail: nil, members: [], accounts: all,
-///                         loginDeadlines: [:], now: Date())
+///                         loginDeadlines: [:], notCaptured: [], now: Date())
 ///     // [.folderMissing(path: "/Users/me/.claude-p")]
 enum ProfileWarning: Hashable {
     /// The profile's folder does not exist.
@@ -19,6 +19,9 @@ enum ProfileWarning: Hashable {
     /// A member's vault login expires within `LoginExpiry.warningWindow` or has expired.
     /// `isActive`: the folder's Claude Code uses it (renewed by /login, not Renew Login).
     case loginExpiring(email: String, accountId: UUID, state: LoginExpiryState, isActive: Bool)
+    /// Members Auto Switch cannot move Claude Code to: the profile holds no saved login for them
+    /// (`SwitchAvailability.notCaptured`). One Switch press signs each in.
+    case notCaptured(emails: [String])
 
     var message: String {
         switch self {
@@ -40,13 +43,16 @@ enum ProfileWarning: Hashable {
             return head + (state == .expired
                 ? " Auto Switch skips it until you renew it."
                 : " Renew it so Auto Switch can keep using it.")
+        case .notCaptured(let emails):
+            return "Auto Switch can't move Claude Code to \(emails.joined(separator: ", ")) yet: no saved login. "
+                + "Press Switch on \(emails.count == 1 ? "it" : "each") once to sign in."
         }
     }
 
     /// The warnings, in display order. Emails are compared case-insensitively.
     static func make(configDir: String?, folderMissing: Bool, slashVariant: Bool, copiedFromName: String?,
                      activeEmail: String?, members: [Account], accounts: [Account],
-                     loginDeadlines: [UUID: Date], now: Date) -> [ProfileWarning] {
+                     loginDeadlines: [UUID: Date], notCaptured: Set<UUID>, now: Date) -> [ProfileWarning] {
         var list: [ProfileWarning] = []
         if let configDir {
             if folderMissing { list.append(.folderMissing(path: configDir)) }
@@ -68,6 +74,8 @@ enum ProfileWarning: Hashable {
             let isActive = activeEmail.map { email.caseInsensitiveCompare($0) == .orderedSame } ?? false
             list.append(.loginExpiring(email: email, accountId: member.id, state: state, isActive: isActive))
         }
+        let missing = members.filter { notCaptured.contains($0.id) }.map { $0.email ?? $0.name }
+        if !missing.isEmpty { list.append(.notCaptured(emails: missing)) }
         return list
     }
 

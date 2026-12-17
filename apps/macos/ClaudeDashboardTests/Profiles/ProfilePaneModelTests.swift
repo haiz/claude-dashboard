@@ -247,11 +247,26 @@ final class ProfilePaneModelTests: XCTestCase {
 
     private func warnings(configDir: String? = "/Users/me/.claude-p", folderMissing: Bool = false,
                           slashVariant: Bool = false, copiedFrom: String? = nil, activeEmail: String? = nil,
-                          members: [Account]? = nil, loginDeadlines: [UUID: Date] = [:]) -> [ProfileWarning] {
+                          members: [Account]? = nil, loginDeadlines: [UUID: Date] = [:],
+                          notCaptured: Set<UUID> = []) -> [ProfileWarning] {
         ProfileWarning.make(configDir: configDir, folderMissing: folderMissing, slashVariant: slashVariant,
                             copiedFromName: copiedFrom, activeEmail: activeEmail,
                             members: members ?? [b], accounts: [a, b, c],
-                            loginDeadlines: loginDeadlines, now: warningNow)
+                            loginDeadlines: loginDeadlines, notCaptured: notCaptured, now: warningNow)
+    }
+
+    func testNotCapturedMembersWarnInOneRowLast() {
+        let list = warnings(members: [b, c], loginDeadlines: [b.id: warningNow + 3 * day],
+                            notCaptured: [b.id, c.id])
+        XCTAssertEqual(list.last, .notCaptured(emails: ["b@x.com", "c@x.com"]))
+        XCTAssertEqual(list.count, 2, "one row for every member without a saved login")
+        XCTAssertEqual(list.last?.message,
+                       "Auto Switch can't move Claude Code to b@x.com, c@x.com yet: no saved login. "
+                       + "Press Switch on each once to sign in.")
+    }
+
+    func testNotCapturedIgnoresNonMembers() {
+        XCTAssertEqual(warnings(members: [b], notCaptured: [c.id]), [])
     }
 
     private let warningNow = Date(timeIntervalSince1970: 1_800_000_000)

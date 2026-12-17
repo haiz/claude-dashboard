@@ -331,6 +331,14 @@ final class AutoSwitchControllerTests: XCTestCase {
         XCTAssertNil(rows.first?.toName)
     }
 
+    func testNoCandidateDetailNamesWhoWasSkipped() async {
+        let active = account("a", five: 96, seven: 10, active: true)
+        let notReady = account("b@x.com", five: 0, seven: 10, availability: .notCaptured)
+        _ = await controller.evaluate([active, notReady], pruneStale: true) { _ in }
+        let rows = await logged()
+        XCTAssertEqual(rows.first?.detail, "Skipped: b@x.com (no saved login)")
+    }
+
     func testNothingIsLoggedBelowThresholdOrWhileDisabled() async {
         let target = account("b", five: 10, seven: 10)
         _ = await controller.evaluate([account("a", five: 50, seven: 10, active: true), target], pruneStale: true) { _ in }

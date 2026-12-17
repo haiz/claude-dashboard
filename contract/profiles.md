@@ -197,7 +197,13 @@ reconcile (it is new, so not placed). A pasted key that repairs a stored account
   it.` (expiring) or ` Auto Switch skips it until you renew it.` (expired), or, for the folder's active
   account, ` Run /login in Claude Code with it.`. Days are whole days left, floored. Non-active rows
   offer "Renew Login": a sign-in in the account's browser profile that saves a fresh vault copy for
-  this profile and does not switch Claude Code. The popover shows the same rows for the viewed profile.
+  this profile and does not switch Claude Code. After those, while the profile's Auto Switch is on, one
+  row for the members the profile holds no saved login for (`notCaptured`, not excluded from Auto
+  Switch, member order): `Auto Switch can't move Claude Code to <email, email> yet: no saved login.
+  Press Switch on <it | each> once to sign in.` The popover shows the same rows for the viewed profile.
+- A "No candidate" Switch Log row carries a detail `Skipped: <name> (<reason>), ...` naming every other
+  account Auto Switch rejected: `no saved login`, `login expired`, `needs /login`, `excluded or cooling
+  down`, `account expired`, `usage not fresh`, `5h at 100%`, `7d at 100%` (first match, in that order).
 - Remove from profile is **always** possible, Default and the profile's active account included. It
   deletes only that (profile, account) vault copy. For the profile's active account the app asks
   first, and switches that profile's Claude Code away before removing:

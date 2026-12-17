@@ -131,7 +131,8 @@ final class AutoSwitchController: ObservableObject {
             if !loggedNoCandidate {
                 loggedNoCandidate = true
                 await logStore.insert(date: t, trigger: .auto, outcome: .noCandidate, fromName: active?.displayName,
-                                      toName: nil, reason: triggerText(active), detail: nil,
+                                      toName: nil, reason: triggerText(active),
+                                      detail: CandidateDiagnosis.skipped(accounts, excluded: snapshot.excluded),
                                       profileId: profileId, fromId: active?.id, toId: nil)
             }
             return nil

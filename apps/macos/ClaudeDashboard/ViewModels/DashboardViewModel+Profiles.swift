@@ -293,15 +293,26 @@ extension DashboardViewModel {
             copiedFromName: runtime?.copiedChainFrom.map { profileStore.profile($0)?.name ?? "another profile" },
             activeEmail: runtime?.activeEmail,
             members: members, accounts: accountStore.accounts,
-            loginDeadlines: runtime?.loginDeadlines ?? [:], now: Date())
+            loginDeadlines: runtime?.loginDeadlines ?? [:],
+            notCaptured: autoSwitchUnreachable(in: profile.id, members: members), now: Date())
     }
 
-    /// The profile's login-expiry warnings only, for the popover banner.
+    /// Members Auto Switch would use but cannot: no saved login in this profile. Empty while the
+    /// profile's Auto Switch is off; an account excluded from it is not wanted, so not reported.
+    private func autoSwitchUnreachable(in profileId: UUID, members: [Account]) -> Set<UUID> {
+        guard let settings = autoSwitchSettings(for: profileId), settings.isEnabled,
+              let availability = profileCoordinator.runtimes[profileId]?.availability else { return [] }
+        return Set(members.map(\.id).filter { availability[$0] == .notCaptured && !settings.excluded.contains($0) })
+    }
+
+    /// The profile's login warnings only (expiring or missing), for the popover banner.
     func loginWarnings(for profileId: UUID) -> [ProfileWarning] {
         guard let profile = profileStore.profile(profileId) else { return [] }
         return profileWarnings(for: profile).filter {
-            if case .loginExpiring = $0 { return true }
-            return false
+            switch $0 {
+            case .loginExpiring, .notCaptured: return true
+            default: return false
+            }
         }
     }
 }
