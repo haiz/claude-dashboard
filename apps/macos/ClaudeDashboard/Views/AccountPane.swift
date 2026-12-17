@@ -182,6 +182,13 @@ struct AccountPane: View {
                 .font(.callout)
                 .foregroundStyle(.red)
         }
+        if !dashboardViewModel.isExcludedFromAutoSwitch(state.id),
+           let warning = dashboardViewModel.switchAvailability[state.id]?.loginWarning {
+            Label(warning, systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     @ViewBuilder private var gauges: some View {

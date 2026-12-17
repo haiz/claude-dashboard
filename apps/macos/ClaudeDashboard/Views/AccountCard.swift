@@ -92,6 +92,14 @@ struct AccountCard: View {
                     Spacer(minLength: 0)
 
                     HStack(spacing: 2) {
+                        if !isExcluded, let warning = switchAvailability?.loginWarning {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.callout)
+                                .foregroundStyle(.orange)
+                                .padding(.horizontal, 3)
+                                .help(warning)
+                                .accessibilityLabel(warning)
+                        }
                         if let critical {
                             Image(systemName: critical.level == .high ? "flame.fill" : "flame")
                                 .font(.callout)
@@ -187,6 +195,7 @@ struct AccountCard: View {
                     } else if state.account.status == .expired {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundStyle(.orange)
+                            .help("Session expired. Re-sync to read a fresh key from the browser.")
                     }
                     // Dots temporarily hidden
                     // else if let usage = state.usage {
@@ -295,6 +304,16 @@ struct SwitchMenuItem: Identifiable {
 }
 
 extension SwitchAvailability {
+    /// Warning for an account Auto Switch cannot move Claude Code to (card and account page);
+    /// nil when the login is usable.
+    var loginWarning: String? {
+        switch self {
+        case .notCaptured: return "No saved Claude Code login. Auto Switch can't move here until you sign in (Switch, or Renew Login)."
+        case .loginExpired: return "The saved Claude Code login has expired. Auto Switch skips this account until you sign in again."
+        case .active, .ready, .needsLogin: return nil
+        }
+    }
+
     /// Tooltip for the Switch control; nil when the control is hidden.
     var switchHelp: String? {
         switch self {

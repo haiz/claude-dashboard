@@ -104,6 +104,10 @@ struct ClaudeDashboardApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
 
     init() {
+        // AppKit reads this key (ms) from the standard domain when a `.help` tooltip is about to show;
+        // register-only, nothing is written to disk. Measured by hand: about 3 s by default, 2 s at
+        // 1000, so roughly 1 s is added on top; 10 (not 0, which may read as unset) targets ~1 s total.
+        UserDefaults.standard.register(defaults: ["NSInitialToolTipDelay": 10])
         // The test host is the real app; its launch must not delete files on disk.
         if !AppDefaults.isRunningTests() {
             PingMigration.run(defaults: AppDefaults.shared, logsDirectory: LogStoreDirectory.current)
