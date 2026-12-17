@@ -201,6 +201,8 @@ reconcile (it is new, so not placed). A pasted key that repairs a stored account
   row for the members the profile holds no saved login for (`notCaptured`, not excluded from Auto
   Switch, member order): `Auto Switch can't move Claude Code to <email, email> yet: no saved login.
   Press Switch on <it | each> once to sign in.` The popover shows the same rows for the viewed profile.
+  On macOS the account page (Default's login) offers "Sign In" for a `notCaptured` account, Auto Switch
+  on or off: the same sign-in as "Renew Login", saved without switching.
 - A "No candidate" Switch Log row carries a detail `Skipped: <name> (<reason>), ...` naming every other
   account Auto Switch rejected: `no saved login`, `login expired`, `needs /login`, `excluded or cooling
   down`, `account expired`, `usage not fresh`, `5h at 100%`, `7d at 100%` (first match, in that order).

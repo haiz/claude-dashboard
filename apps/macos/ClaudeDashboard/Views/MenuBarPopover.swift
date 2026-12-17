@@ -240,7 +240,7 @@ struct MenuBarPopover: View {
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             if case .loginExpiring(_, let accountId, _, false) = warning {
-                RenewLoginButton(viewModel: viewModel, accountId: accountId, profileId: profileId)
+                RenewLoginButton(viewModel: viewModel, accountId: accountId, profileId: profileId, kind: .renew)
                     .controlSize(.small)
             }
         }

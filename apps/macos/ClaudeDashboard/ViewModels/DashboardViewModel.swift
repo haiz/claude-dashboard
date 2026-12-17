@@ -1272,7 +1272,7 @@ final class DashboardViewModel: ObservableObject {
         }
     }
 
-    /// Renew Login: signs `accountId` in through its browser profile and saves the fresh login
+    /// Renew Login / Sign In: signs `accountId` in through its browser profile and saves the fresh login
     /// as the profile's vault copy, without switching Claude Code. False (nothing done) for the
     /// profile's active account (only /login in Claude Code renews that one), while a switch runs,
     /// or when the sign-in fails or is cancelled (`switchMessage` says why, except on cancel).
@@ -1379,7 +1379,7 @@ final class DashboardViewModel: ObservableObject {
         if let callback = error as? OAuthCallbackError {
             switch callback {
             case .cancelled: return nil
-            case .timedOut: return "Timed out waiting for the browser. Try Switch again for \(name)."
+            case .timedOut: return "Timed out waiting for the browser. Try again for \(name)."
             case .listenerFailed: return "Could not open a local callback for \(name). Try again."
             }
         }
@@ -1387,7 +1387,7 @@ final class DashboardViewModel: ObservableObject {
             return "The browser signed in as \(got), not \(name). Nothing was changed."
         }
         return "Could not sign \(name) in to Claude Code. Make sure the Browser profile is "
-            + "logged in to claude.ai as \(name), then try Switch again."
+            + "logged in to claude.ai as \(name), then try again."
     }
 
     static func message(for error: SwitchError, target: Account) -> String {

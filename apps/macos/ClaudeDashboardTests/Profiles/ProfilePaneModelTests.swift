@@ -269,6 +269,19 @@ final class ProfilePaneModelTests: XCTestCase {
         XCTAssertEqual(warnings(members: [b], notCaptured: [c.id]), [])
     }
 
+    func testAccountWithNoSavedLoginGetsASignInButton() {
+        XCTAssertEqual(LoginButtonKind.make(availability: .notCaptured, isExpiring: false), .signIn)
+    }
+
+    func testRenewButtonOnlyForAnExpiringLogin() {
+        XCTAssertEqual(LoginButtonKind.make(availability: .ready, isExpiring: true), .renew)
+        XCTAssertEqual(LoginButtonKind.make(availability: .loginExpired, isExpiring: true), .renew)
+        for availability in [SwitchAvailability.ready, .active, .needsLogin] {
+            XCTAssertNil(LoginButtonKind.make(availability: availability, isExpiring: false))
+        }
+        XCTAssertNil(LoginButtonKind.make(availability: nil, isExpiring: false), "not a Default member")
+    }
+
     private let warningNow = Date(timeIntervalSince1970: 1_800_000_000)
     private let day: TimeInterval = 86_400
 

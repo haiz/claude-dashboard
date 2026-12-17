@@ -178,7 +178,7 @@ private struct ProfilePaneContent: View {
                                 .help("Make this account a member of the profile")
                         }
                         if case .loginExpiring(_, let accountId, _, false) = warning {
-                            RenewLoginButton(viewModel: viewModel, accountId: accountId, profileId: profile.id)
+                            RenewLoginButton(viewModel: viewModel, accountId: accountId, profileId: profile.id, kind: .renew)
                         }
                     }
                 }

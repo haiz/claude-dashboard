@@ -308,7 +308,7 @@ extension SwitchAvailability {
     /// nil when the login is usable.
     var loginWarning: String? {
         switch self {
-        case .notCaptured: return "No saved Claude Code login. Auto Switch can't move here until you sign in (Switch, or Renew Login)."
+        case .notCaptured: return "No saved Claude Code login. Auto Switch can't move here until you sign in."
         case .loginExpired: return "The saved Claude Code login has expired. Auto Switch skips this account until you sign in again."
         case .active, .ready, .needsLogin: return nil
         }

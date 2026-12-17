@@ -43,11 +43,9 @@ struct AccountPane: View {
                     .disabled(dashboardViewModel.isSwitchingClaudeCode)
                     .help(help)
                 }
-                if dashboardViewModel.loginWarnings(for: Profile.defaultId).contains(where: {
-                    if case .loginExpiring(_, state.id, _, false) = $0 { return true }
-                    return false
-                }) {
-                    RenewLoginButton(viewModel: dashboardViewModel, accountId: state.id, profileId: Profile.defaultId)
+                if let kind = loginButtonKind {
+                    RenewLoginButton(viewModel: dashboardViewModel, accountId: state.id,
+                                     profileId: Profile.defaultId, kind: kind)
                 }
                 if dashboardViewModel.isActiveClaudeCodeAccount(state), dashboardViewModel.desktopDiffers {
                     Button {
@@ -112,6 +110,15 @@ struct AccountPane: View {
             recentPings = await dashboardViewModel.pingController.logStore
                 .fetch(accountId: state.id, limit: Self.recentPingCount)
         }
+    }
+
+    /// Default's login for this account, like the Switch button beside it.
+    private var loginButtonKind: LoginButtonKind? {
+        let isExpiring = dashboardViewModel.loginWarnings(for: Profile.defaultId).contains {
+            if case .loginExpiring(_, state.id, _, false) = $0 { return true }
+            return false
+        }
+        return .make(availability: dashboardViewModel.switchAvailability[state.id], isExpiring: isExpiring)
     }
 
     /// Identity and the usage gauges in one box: avatar, name and status on
