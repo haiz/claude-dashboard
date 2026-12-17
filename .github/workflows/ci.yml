@@ -42,7 +42,7 @@ jobs:
           components: clippy
       - uses: actions/setup-node@v7
         with:
-          node-version: "20"
+          node-version: "24"
       - name: Test core on Windows
         working-directory: apps/linux
         run: cargo test -p claude-dashboard-core
