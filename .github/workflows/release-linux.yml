@@ -77,7 +77,7 @@ jobs:
       # runs build.rs / proc-macro code from dependencies during the build and
       # test steps below; the contents:write token has no business surviving
       # in .git/config while third-party code executes.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ steps.resolve.outputs.tag }}
           persist-credentials: false
