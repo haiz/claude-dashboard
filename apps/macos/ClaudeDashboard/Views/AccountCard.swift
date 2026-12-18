@@ -31,6 +31,11 @@ struct AccountCard: View {
     /// Profile page only: non-nil adds "Exclude from Auto Switch" to the card menu (and, while
     /// excluded, a marker that includes it again).
     var onToggleExcluded: (() -> Void)? = nil
+    /// General dashboard and popover: the tooltip of a read-only `nosign` marker (nil: none).
+    /// Ignored when `onToggleExcluded` is set, which draws the clickable one instead.
+    ///
+    ///     AccountCard(..., excludedNote: "Excluded from Auto Switch in: Default, Work", ...)
+    var excludedNote: String? = nil
     /// Profile page only: non-nil adds "Remove from profile" to the card menu.
     var onRemoveFromProfile: (() -> Void)? = nil
     /// General dashboard: the account belongs to no profile. Its name is dimmed and a small
@@ -134,6 +139,13 @@ struct AccountCard: View {
                             .buttonStyle(Self.iconButtonStyle)
                             .help("Excluded from Auto Switch in this profile. Click to include it again")
                             .accessibilityLabel("Excluded from Auto Switch")
+                        } else if onToggleExcluded == nil, let excludedNote {
+                            Image(systemName: "nosign")
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 3)
+                                .help(excludedNote)
+                                .accessibilityLabel("Excluded from Auto Switch")
                         }
                         if let onTogglePriority {
                             Button {

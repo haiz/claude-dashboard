@@ -139,6 +139,9 @@ struct MenuBarPopover: View {
                                     isPriorityTarget: viewModel.isPriorityTarget(state.id, in: viewedId),
                                     onTogglePriority: viewModel.showsPriorityControl(state, in: viewedId)
                                         ? { viewModel.togglePriority(for: state.id, in: viewedId) } : nil,
+                                    isExcluded: viewModel.isExcludedFromAutoSwitch(state.id, in: viewedId),
+                                    excludedNote: viewModel.isExcludedFromAutoSwitch(state.id, in: viewedId)
+                                        ? "Excluded from Auto Switch in this profile" : nil,
                                     critical: viewModel.criticalBadge(for: state),
                                     burnAnimal: viewModel.burnAnimalSource(for: state),
                                     isCompact: true

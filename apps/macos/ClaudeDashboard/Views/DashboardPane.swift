@@ -141,11 +141,18 @@ struct AccountCardGrid: View {
                 viewModel.setExcludedFromAutoSwitch(
                     state.id, !viewModel.isExcludedFromAutoSwitch(state.id, in: profileId), in: profileId)
             } : nil,
+            excludedNote: isGeneral ? excludedNote(viewModel.autoSwitchExcludedProfiles(of: state.id)) : nil,
             onRemoveFromProfile: onRemove.map { remove in { remove(state) } },
             isInNoProfile: isGeneral && viewModel.isInNoProfile(state.id),
             critical: viewModel.criticalBadge(for: state),
             burnAnimal: viewModel.burnAnimalSource(for: state),
             isCompact: false
         )
+    }
+
+    /// The general dashboard's read-only marker: nil when no member profile excludes the account.
+    private func excludedNote(_ profiles: [Profile]) -> String? {
+        profiles.isEmpty ? nil
+            : "Excluded from Auto Switch in: " + profiles.map(\.name).joined(separator: ", ")
     }
 }
