@@ -219,6 +219,15 @@ extension DashboardViewModel {
         autoSwitchSettings(for: profileId)?.excluded.contains(id) ?? false
     }
 
+    /// The profiles holding the account whose Auto Switch excludes it, in profile order: what the
+    /// general dashboard's read-only `nosign` marker names. A stale id left in the excluded set of a
+    /// profile the account no longer belongs to does not count.
+    ///
+    ///     vm.autoSwitchExcludedProfiles(of: id).map(\.name)   // ["Default", "Work"]
+    func autoSwitchExcludedProfiles(of accountId: UUID) -> [Profile] {
+        profileStore.profiles(containing: accountId).filter { isExcludedFromAutoSwitch(accountId, in: $0.id) }
+    }
+
     /// A tick needs a member that is active in the profile or one auto switch could move to,
     /// with loaded usage for the baseline.
     func canTickPriority(_ state: AccountUsageState, in profileId: UUID) -> Bool {

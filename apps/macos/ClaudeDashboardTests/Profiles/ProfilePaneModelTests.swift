@@ -382,4 +382,33 @@ final class ProfilePaneModelTests: XCTestCase {
         await runtime.refresh(members: [])
         XCTAssertEqual(vm.profileWarnings(for: p), [.folderMissing(path: pDir.path)])
     }
+
+    // MARK: Excluded marker
+
+    func testExcludedProfilesEmptyWhenNotExcluded() {
+        XCTAssertEqual(vm.autoSwitchExcludedProfiles(of: b.id).map(\.id), [])
+    }
+
+    func testExcludedProfilesDefaultOnly() {
+        vm.setExcludedFromAutoSwitch(b.id, true, in: Profile.defaultId)
+        XCTAssertEqual(vm.autoSwitchExcludedProfiles(of: b.id).map(\.id), [Profile.defaultId])
+    }
+
+    func testExcludedProfilesOtherProfileOnly() {
+        vm.setExcludedFromAutoSwitch(b.id, true, in: p.id)
+        XCTAssertEqual(vm.autoSwitchExcludedProfiles(of: b.id).map(\.id), [p.id])
+    }
+
+    func testExcludedProfilesBothInProfileOrder() {
+        vm.setExcludedFromAutoSwitch(b.id, true, in: p.id)
+        vm.setExcludedFromAutoSwitch(b.id, true, in: Profile.defaultId)
+        XCTAssertEqual(vm.autoSwitchExcludedProfiles(of: b.id).map(\.id), [Profile.defaultId, p.id])
+    }
+
+    func testExcludedProfilesIgnoresNonMember() throws {
+        // A stale id: the setter refuses a non-member, so write it into P's settings directly.
+        try pSettings().setExcluded(a.id, true)
+        XCTAssertTrue(vm.isExcludedFromAutoSwitch(a.id, in: p.id))
+        XCTAssertEqual(vm.autoSwitchExcludedProfiles(of: a.id).map(\.id), [], "a is not in P")
+    }
 }
