@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The single main window: a System Settings-style sidebar and the selected pane.
-/// The Setup sheet hangs off this view so any pane can open it.
+/// The Setup sheet and the sidebar's Add Profile sheet hang off this view so any pane can open them.
 ///
 ///     MainWindow(viewModel: vm, showSetupOnAppear: vm.accountStore.accounts.isEmpty)
 ///         .environmentObject(updateViewModel)
@@ -12,6 +12,7 @@ struct MainWindow: View {
     @StateObject private var pingLogViewModel: PingLogViewModel
     @StateObject private var switchLogViewModel: AutoSwitchLogViewModel
     @State private var showingSetup = false
+    @State private var addingProfile = false
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
 
     init(viewModel: DashboardViewModel, showSetupOnAppear: Bool) {
@@ -30,7 +31,9 @@ struct MainWindow: View {
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
-            SidebarView(viewModel: viewModel)
+            SidebarView(viewModel: viewModel,
+                        onAddProfile: { addingProfile = true },
+                        onAddAccount: { showingSetup = true })
         } detail: {
             pane
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -54,6 +57,10 @@ struct MainWindow: View {
                 showingSetup = false
             }
             .buttonStyle(HoverBorderedButtonStyle())
+        }
+        .sheet(isPresented: $addingProfile) {
+            AddProfileSheet(store: viewModel.profileStore, onClose: { addingProfile = false })
+                .buttonStyle(HoverBorderedButtonStyle())
         }
     }
 

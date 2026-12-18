@@ -1,16 +1,23 @@
 import SwiftUI
 
 /// The main window's sidebar, grouped like System Settings: Usage, Profiles, Accounts, Tools, Settings. Selecting a row
-/// goes through `DashboardViewModel.selectFromSidebar`; `MainWindow` renders the matching pane.
+/// goes through `DashboardViewModel.selectFromSidebar`; `MainWindow` renders the matching pane. The Profiles and
+/// Accounts headers carry a + button that opens the Add Profile sheet and the Add Account wizard.
 ///
-///     NavigationSplitView { SidebarView(viewModel: vm) } detail: { ... }
+///     NavigationSplitView {
+///         SidebarView(viewModel: vm, onAddProfile: { addingProfile = true }, onAddAccount: { showingSetup = true })
+///     } detail: { ... }
 struct SidebarView: View {
     @ObservedObject var viewModel: DashboardViewModel
     @ObservedObject private var profileStore: ProfileStore
+    let onAddProfile: () -> Void
+    let onAddAccount: () -> Void
 
-    init(viewModel: DashboardViewModel) {
+    init(viewModel: DashboardViewModel, onAddProfile: @escaping () -> Void, onAddAccount: @escaping () -> Void) {
         self.viewModel = viewModel
         profileStore = viewModel.profileStore
+        self.onAddProfile = onAddProfile
+        self.onAddAccount = onAddAccount
     }
 
     var body: some View {
@@ -18,17 +25,20 @@ struct SidebarView: View {
             Section("Usage") {
                 ForEach(SidebarItem.usageItems, id: \.self) { staticRow($0) }
             }
-            Section("Profiles") {
+            Section {
                 ForEach(profileStore.profiles) { profile in
                     profileRow(profile).tag(SidebarItem.profile(profile.id))
                 }
+            } header: {
+                sectionHeader("Profiles", addHelp: "Add Profile", action: onAddProfile)
             }
-            if !viewModel.accountStates.isEmpty {
-                Section("Accounts") {
-                    ForEach(viewModel.accountStatesMembersFirst) { state in
-                        accountRow(state).tag(SidebarItem.account(state.id))
-                    }
+            // Always shown, even with no accounts, so its + can add the first one.
+            Section {
+                ForEach(viewModel.accountStatesMembersFirst) { state in
+                    accountRow(state).tag(SidebarItem.account(state.id))
                 }
+            } header: {
+                sectionHeader("Accounts", addHelp: "Add Account", action: onAddAccount)
             }
             Section("Tools") {
                 ForEach(SidebarItem.toolItems, id: \.self) { staticRow($0) }
@@ -48,6 +58,24 @@ struct SidebarView: View {
             get: { viewModel.selection },
             set: { if let item = $0 { viewModel.selectFromSidebar(item) } }
         )
+    }
+
+    /// A section title with a borderless + button at its trailing edge.
+    private func sectionHeader(_ title: String, addHelp: String, action: @escaping () -> Void) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Button(action: action) {
+                Image(systemName: "plus")
+                    .font(.system(size: 11, weight: .semibold))
+                    .frame(width: 18, height: 18)
+                    .contentShape(Rectangle())
+            }
+            // MainWindow sets a bordered style for everything; a header button stays plain.
+            .buttonStyle(.borderless)
+            .help(addHelp)
+            .accessibilityLabel(addHelp)
+        }
     }
 
     private func staticRow(_ item: SidebarItem) -> some View {
