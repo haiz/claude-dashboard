@@ -200,7 +200,9 @@ reconcile (it is new, so not placed). A pasted key that repairs a stored account
   this profile and does not switch Claude Code. After those, while the profile's Auto Switch is on, one
   row for the members the profile holds no saved login for (`notCaptured`, not excluded from Auto
   Switch, member order): `Auto Switch can't move Claude Code to <email, email> yet: no saved login.
-  Press Switch on <it | each> once to sign in.` The popover shows the same rows for the viewed profile.
+  Press Switch on <it | each> once to sign in.` On macOS each email in that row is a link that opens the
+  account's login warning modal (the same as the card's warning icon: why, plus "Sign In"). The popover
+  shows the same rows for the viewed profile.
   On macOS the account page (Default's login) offers "Sign In" for a `notCaptured` account, Auto Switch
   on or off: the same sign-in as "Renew Login", saved without switching.
 - A "No candidate" Switch Log row carries a detail `Skipped: <name> (<reason>), ...` naming every other

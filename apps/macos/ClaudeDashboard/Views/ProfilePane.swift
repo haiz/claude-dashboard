@@ -170,8 +170,9 @@ private struct ProfilePaneContent: View {
                 ForEach(warnings, id: \.self) { warning in
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                        Text(warning.message)
+                        Text(warning.linkedMessage)
                             .fixedSize(horizontal: false, vertical: true)
+                            .signInLinks(viewModel, profileId: profile.id)
                         Spacer(minLength: 8)
                         if case .activeNotMember(_, let accountId?) = warning {
                             Button("Add to profile") { addAccounts([accountId]) }

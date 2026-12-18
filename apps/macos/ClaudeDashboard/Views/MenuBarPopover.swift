@@ -234,10 +234,11 @@ struct MenuBarPopover: View {
         HStack(spacing: 6) {
             Image(systemName: "clock.badge.exclamationmark")
                 .foregroundStyle(.orange)
-            Text(warning.message)
+            Text(warning.linkedMessage)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(3)
+                .signInLinks(viewModel, profileId: profileId)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             if case .loginExpiring(_, let accountId, _, false) = warning {

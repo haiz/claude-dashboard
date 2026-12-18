@@ -258,11 +258,27 @@ final class ProfilePaneModelTests: XCTestCase {
     func testNotCapturedMembersWarnInOneRowLast() {
         let list = warnings(members: [b, c], loginDeadlines: [b.id: warningNow + 3 * day],
                             notCaptured: [b.id, c.id])
-        XCTAssertEqual(list.last, .notCaptured(emails: ["b@x.com", "c@x.com"]))
+        XCTAssertEqual(list.last, .notCaptured(members: [.init(accountId: b.id, email: "b@x.com"),
+                                                         .init(accountId: c.id, email: "c@x.com")]))
         XCTAssertEqual(list.count, 2, "one row for every member without a saved login")
         XCTAssertEqual(list.last?.message,
                        "Auto Switch can't move Claude Code to b@x.com, c@x.com yet: no saved login. "
                        + "Press Switch on each once to sign in.")
+    }
+
+    func testNotCapturedEmailsLinkToTheirSignIn() throws {
+        let warning = try XCTUnwrap(warnings(members: [b, c], notCaptured: [b.id, c.id]).last)
+        let linked = warning.linkedMessage
+        XCTAssertEqual(String(linked.characters), warning.message, "links do not change the text")
+        let links = linked.runs.compactMap { run in run.link.map { (String(linked[run.range].characters), $0) } }
+        XCTAssertEqual(links.map(\.0), ["b@x.com", "c@x.com"])
+        XCTAssertEqual(links.map { ProfileWarning.signInAccountId(from: $0.1) }, [b.id, c.id])
+    }
+
+    func testOtherWarningsHaveNoSignInLinks() {
+        let warning = ProfileWarning.folderMissing(path: "/x")
+        XCTAssertTrue(warning.linkedMessage.runs.allSatisfy { $0.link == nil })
+        XCTAssertNil(ProfileWarning.signInAccountId(from: URL(string: "https://claude.ai")!))
     }
 
     func testNotCapturedIgnoresNonMembers() {

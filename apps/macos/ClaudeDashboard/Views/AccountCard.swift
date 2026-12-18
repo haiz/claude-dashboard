@@ -342,6 +342,16 @@ extension SwitchAvailability {
 }
 
 extension View {
+    /// Opens the login warning modal (`requestLoginPrompt`) when a `ProfileWarning.linkedMessage`
+    /// email is clicked; other links open as usual.
+    func signInLinks(_ viewModel: DashboardViewModel, profileId: UUID) -> some View {
+        environment(\.openURL, OpenURLAction { url in
+            guard let accountId = ProfileWarning.signInAccountId(from: url) else { return .systemAction }
+            viewModel.requestLoginPrompt(for: accountId, in: profileId)
+            return .handled
+        })
+    }
+
     /// Shows `viewModel.switchMessage` once, then clears it, and — while a Switch is
     /// waiting on a browser sign-in — a cancellable "finish in your browser" prompt.
     /// Also asks to confirm a `viewModel.pendingSwitch`.

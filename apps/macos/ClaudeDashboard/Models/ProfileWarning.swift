@@ -20,8 +20,15 @@ enum ProfileWarning: Hashable {
     /// `isActive`: the folder's Claude Code uses it (renewed by /login, not Renew Login).
     case loginExpiring(email: String, accountId: UUID, state: LoginExpiryState, isActive: Bool)
     /// Members Auto Switch cannot move Claude Code to: the profile holds no saved login for them
-    /// (`SwitchAvailability.notCaptured`). One Switch press signs each in.
-    case notCaptured(emails: [String])
+    /// (`SwitchAvailability.notCaptured`). One Switch press signs each in; each email in
+    /// `linkedMessage` opens that account's Sign In modal.
+    case notCaptured(members: [LoginMember])
+
+    /// A member named in a warning: the account and the email (or name) shown for it.
+    struct LoginMember: Hashable {
+        let accountId: UUID
+        let email: String
+    }
 
     var message: String {
         switch self {
@@ -43,7 +50,8 @@ enum ProfileWarning: Hashable {
             return head + (state == .expired
                 ? " Auto Switch skips it until you renew it."
                 : " Renew it so Auto Switch can keep using it.")
-        case .notCaptured(let emails):
+        case .notCaptured(let members):
+            let emails = members.map(\.email)
             return "Auto Switch can't move Claude Code to \(emails.joined(separator: ", ")) yet: no saved login. "
                 + "Press Switch on \(emails.count == 1 ? "it" : "each") once to sign in."
         }
@@ -74,10 +82,40 @@ enum ProfileWarning: Hashable {
             let isActive = activeEmail.map { email.caseInsensitiveCompare($0) == .orderedSame } ?? false
             list.append(.loginExpiring(email: email, accountId: member.id, state: state, isActive: isActive))
         }
-        let missing = members.filter { notCaptured.contains($0.id) }.map { $0.email ?? $0.name }
-        if !missing.isEmpty { list.append(.notCaptured(emails: missing)) }
+        let missing = members.filter { notCaptured.contains($0.id) }
+            .map { LoginMember(accountId: $0.id, email: $0.email ?? $0.name) }
+        if !missing.isEmpty { list.append(.notCaptured(members: missing)) }
         return list
     }
+
+    /// `message` with each `notCaptured` email linked to `signInURL` for its account; other
+    /// warnings come back unlinked. The view resolves a click with `signInAccountId(from:)`.
+    ///
+    ///     ProfileWarning.notCaptured(members: [b]).linkedMessage   // "b@x.com" links to signInURL(b.accountId)
+    var linkedMessage: AttributedString {
+        var text = AttributedString(message)
+        guard case .notCaptured(let members) = self else { return text }
+        var from = text.startIndex
+        for member in members {
+            guard let range = text[from...].range(of: member.email) else { continue }
+            text[range].link = Self.signInURL(member.accountId)
+            from = range.upperBound
+        }
+        return text
+    }
+
+    /// The in-app link behind an email in `linkedMessage`; never handed to the system.
+    static func signInURL(_ accountId: UUID) -> URL {
+        URL(string: "\(signInScheme):\(accountId.uuidString)")!
+    }
+
+    /// The account a `signInURL` names; nil for any other URL.
+    static func signInAccountId(from url: URL) -> UUID? {
+        guard url.scheme == signInScheme else { return nil }
+        return UUID(uuidString: String(url.absoluteString.dropFirst(signInScheme.count + 1)))
+    }
+
+    private static let signInScheme = "claude-dashboard-sign-in"
 
     private static func days(_ state: LoginExpiryState) -> String {
         if case .expiring(let days) = state { return LoginExpiry.dayPhrase(days) }
