@@ -134,6 +134,7 @@ struct MenuBarPopover: View {
                                     onSwitchClaudeCode: {
                                         Task { await viewModel.requestSwitchClaudeCode(to: state.id, in: viewedId) }
                                     },
+                                    onLoginWarning: { viewModel.requestLoginPrompt(for: state.id, in: viewedId) },
                                     isSwitchingClaudeCode: viewModel.isSwitchingClaudeCode,
                                     isPriorityTarget: viewModel.isPriorityTarget(state.id, in: viewedId),
                                     onTogglePriority: viewModel.showsPriorityControl(state, in: viewedId)

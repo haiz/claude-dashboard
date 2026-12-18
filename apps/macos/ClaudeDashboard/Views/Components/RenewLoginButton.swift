@@ -17,7 +17,7 @@ enum LoginButtonKind: String {
 
     var help: String {
         switch self {
-        case .signIn: return "Sign this account in in its Browser profile and save the login. Claude Code is not switched."
+        case .signIn: return LoginPrompt.signInHelp
         case .renew: return "Sign this account in again in its Browser profile. Claude Code is not switched."
         }
     }

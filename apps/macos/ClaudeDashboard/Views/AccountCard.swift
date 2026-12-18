@@ -16,6 +16,8 @@ struct AccountCard: View {
     /// Replaces the Switch button's help (general dashboard: names a non-Default profile).
     var switchButtonHelp: String? = nil
     var onSwitchClaudeCode: (() -> Void)? = nil
+    /// Non-nil turns the login warning icon into a button that opens the Sign In modal.
+    var onLoginWarning: (() -> Void)? = nil
     /// General dashboard, account in 2+ profiles: Switch becomes a menu with one item per profile
     /// ("Switch <profile> to this account"). Fewer than two keep the plain button above.
     var switchMenu: [SwitchMenuItem] = []
@@ -93,12 +95,25 @@ struct AccountCard: View {
 
                     HStack(spacing: 2) {
                         if !isExcluded, let warning = switchAvailability?.loginWarning {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .font(.callout)
-                                .foregroundStyle(.orange)
-                                .padding(.horizontal, 3)
-                                .help(warning)
+                            if let onLoginWarning {
+                                Button {
+                                    onLoginWarning()
+                                } label: {
+                                    Image(systemName: "exclamationmark.triangle.fill")
+                                        .font(.callout)
+                                        .foregroundStyle(.orange)
+                                }
+                                .buttonStyle(Self.iconButtonStyle)
+                                .help(warning + " Click to sign in.")
                                 .accessibilityLabel(warning)
+                            } else {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .font(.callout)
+                                    .foregroundStyle(.orange)
+                                    .padding(.horizontal, 3)
+                                    .help(warning)
+                                    .accessibilityLabel(warning)
+                            }
                         }
                         if let critical {
                             Image(systemName: critical.level == .high ? "flame.fill" : "flame")
@@ -348,6 +363,16 @@ extension View {
             Text("Claude Dashboard opened your Browser profile for this account. Sign in and "
                 + "click Authorize to finish, then it switches automatically.")
         }
+        .alert(viewModel.pendingLoginPrompt?.title ?? "", isPresented: Binding(
+            get: { viewModel.pendingLoginPrompt != nil },
+            set: { if !$0 { viewModel.cancelLoginPrompt() } }
+        ), presenting: viewModel.pendingLoginPrompt) { prompt in
+            Button("Sign In") { Task { await viewModel.confirmLoginPrompt(prompt) } }
+                .help(LoginPrompt.signInHelp)
+            Button("Cancel", role: .cancel) {}
+        } message: { prompt in
+            Text(prompt.message)
+        }
         // `presenting` hands the button its own copy of the pending switch (see `confirmSwitch`).
         // With Desktop running a checkbox is needed, which an `.alert` cannot hold: a sheet instead.
         .alert("Switch Claude Code?", isPresented: Binding(
@@ -394,6 +419,12 @@ extension View {
                                 : nil,
                              onCancel: { viewModel.cancelPendingSwitch() }) {
                     Task { await viewModel.confirmSwitch(pending) }
+                }
+            } else if let prompt = viewModel.pendingLoginPrompt {
+                InlinePrompt(title: prompt.title, message: prompt.message, button: "Sign In",
+                             buttonHelp: LoginPrompt.signInHelp,
+                             onCancel: { viewModel.cancelLoginPrompt() }) {
+                    Task { await viewModel.confirmLoginPrompt(prompt) }
                 }
             } else if let message = viewModel.switchMessage {
                 InlinePrompt(title: "Claude Code", message: message, button: "OK",

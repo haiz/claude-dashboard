@@ -125,6 +125,7 @@ struct AccountCardGrid: View {
                 let target = single?.profileId ?? profileId
                 Task { await viewModel.requestSwitchClaudeCode(to: state.id, in: target) }
             },
+            onLoginWarning: { viewModel.requestLoginPrompt(for: state.id, in: single?.profileId ?? profileId) },
             switchMenu: targets.count > 1 ? targets.map { target in
                 SwitchMenuItem(id: target.profileId, profileName: target.profileName,
                                help: target.availability.switchHelp ?? "") {

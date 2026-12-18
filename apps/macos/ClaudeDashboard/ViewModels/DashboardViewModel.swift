@@ -113,6 +113,8 @@ final class DashboardViewModel: ObservableObject {
     /// Non-nil while a Switch waits for the user to confirm leaving an active account
     /// that still has quota left; the UI shows `message` with Switch / Cancel.
     @Published private(set) var pendingSwitch: PendingSwitch?
+    /// Non-nil while a card's login warning modal is open (Sign In / Cancel).
+    @Published private(set) var pendingLoginPrompt: LoginPrompt?
     /// Non-nil while a Desktop switch waits for the user to agree to close Claude Desktop.
     @Published private(set) var pendingDesktopClose: PendingDesktopClose?
     /// True while a Desktop switch (quit, capture, write) runs.
@@ -1016,6 +1018,26 @@ final class DashboardViewModel: ObservableObject {
 
     func cancelPendingSwitch() {
         pendingSwitch = nil
+    }
+
+    /// Opens the login warning modal for `accountId` in `profileId`; does nothing when that
+    /// account's login there is usable.
+    func requestLoginPrompt(for accountId: UUID, in profileId: UUID) {
+        guard let account = accountStore.accounts.first(where: { $0.id == accountId }),
+              let profile = profileStore.profile(profileId) else { return }
+        pendingLoginPrompt = LoginPrompt.make(account: account,
+                                              availability: switchAvailability(for: accountId, in: profileId),
+                                              profileId: profileId, profileName: profile.name)
+    }
+
+    func cancelLoginPrompt() {
+        pendingLoginPrompt = nil
+    }
+
+    /// The modal's Sign In: closes it, then runs the browser sign-in (`renewClaudeCodeLogin`).
+    func confirmLoginPrompt(_ prompt: LoginPrompt) async {
+        pendingLoginPrompt = nil
+        await renewClaudeCodeLogin(for: prompt.accountId, in: prompt.profileId)
     }
 
     /// True while an account is below both limits that make a switch worth it:
