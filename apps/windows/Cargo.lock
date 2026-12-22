@@ -776,7 +776,7 @@ dependencies = [
 
 [[package]]
 name = "claude-dashboard"
-version = "1.50.0"
+version = "1.51.0"
 dependencies = [
  "anyhow",
  "claude-dashboard-core",
@@ -798,7 +798,7 @@ dependencies = [
 
 [[package]]
 name = "claude-dashboard-bridge"
-version = "1.50.0"
+version = "1.51.0"
 dependencies = [
  "claude-dashboard-core",
  "serde",
@@ -809,7 +809,7 @@ dependencies = [
 
 [[package]]
 name = "claude-dashboard-core"
-version = "1.50.0"
+version = "1.51.0"
 dependencies = [
  "aes 0.8.4",
  "aes-gcm",
