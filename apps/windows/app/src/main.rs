@@ -15,6 +15,7 @@ mod help;
 mod history;
 mod instance;
 mod migration;
+mod login_place;
 mod model;
 mod overview;
 mod pin;

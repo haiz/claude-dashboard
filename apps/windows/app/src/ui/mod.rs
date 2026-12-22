@@ -24,7 +24,7 @@ pub mod sidebar;
 pub mod theme;
 pub mod wizard;
 
-use gpui::{App, AppContext, Entity, Pixels, Point, ScrollHandle, SharedString, Window, WindowId};
+use gpui::{div, prelude::*, px, App, AppContext, Entity, Pixels, Point, ScrollHandle, SharedString, Window, WindowId};
 
 use crate::app::with;
 use input::TextInput;
@@ -147,10 +147,11 @@ pub fn switch_prompt(d: &crate::app::Dash) -> Option<gpui::AnyElement> {
         K::Confirm => ("Switch", "Switch Claude Code to this account", Some("Cancel")),
         K::Message => ("OK", "Dismiss this message", None),
         K::Waiting => ("Cancel", "Stop waiting for the browser sign-in", None),
+        K::PickProfile => ("Cancel", "Close without signing in", None),
         K::CloseDesktop => ("Close and Switch", "Quit Claude Desktop and switch it", Some("Not Now")),
         K::Login => ("Sign In", claude_dashboard_core::profiles::warning::SIGN_IN_HELP, Some("Cancel")),
     };
-    let ok = if f.kind == K::Waiting { kit::act(|_, cx| cc_cancel(cx)) } else { kit::act(|_, cx| cc_ok(cx)) };
+    let ok = if matches!(f.kind, K::Waiting | K::PickProfile) { kit::act(|_, cx| cc_cancel(cx)) } else { kit::act(|_, cx| cc_ok(cx)) };
     let toggle: Option<kit::PromptToggle> =
         (f.kind == K::Confirm && f.was_running).then(|| {
             let f2: kit::OnToggle =
@@ -166,5 +167,36 @@ pub fn switch_prompt(d: &crate::app::Dash) -> Option<gpui::AnyElement> {
         toggle,
         cancel: cancel.map(|c| (c.into(), kit::act(|_, cx| cc_cancel(cx)))),
         ok,
+        body: (f.kind == K::PickProfile).then(|| place_list(&f.places).into_any_element()),
     })))
+}
+
+/// The browser profiles to sign in with; a click opens one.
+fn place_list(places: &[crate::login_place::Place]) -> impl IntoElement {
+    let t = theme::th();
+    div().id("places").max_h(px(200.)).overflow_y_scroll().flex().flex_col().gap(px(4.)).children(places.iter().enumerate().map(
+        |(i, p)| {
+            let place = p.clone();
+            div()
+                .id(("place", i))
+                .flex_none()
+                .px(px(10.))
+                .py(px(6.))
+                .rounded(px(6.))
+                .bg(t.primary.opacity(0.07))
+                .hover(|s| s.bg(theme::th().primary.opacity(0.15)))
+                .child(div().truncate().child(format!("{} \u{b7} {}", p.browser.display_name(), p.name)))
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(6.))
+                        .text_size(px(11.))
+                        .line_height(px(14.))
+                        .child(div().min_w_0().truncate().text_color(t.secondary).child(crate::profiles::shown(p.detail())))
+                        .children(p.evidence.hint().map(|h| div().flex_none().text_color(t.accent).child(h))),
+                )
+                .tooltip(kit::tip(format!("Open {} on Claude's sign-in page", p.label())))
+                .on_click(move |_, _, cx| crate::app::cc_pick(cx, place.clone()))
+        },
+    ))
 }

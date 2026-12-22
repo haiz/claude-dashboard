@@ -1,6 +1,6 @@
 //! The tray flyout (macOS `MenuBarPopover` and `PopoverFooter`).
 
-use gpui::{canvas, div, prelude::*, px, AnyElement, Context, Div, FocusHandle, FontWeight, Window};
+use gpui::{canvas, div, prelude::*, px, AnyElement, App, Context, Div, FocusHandle, FontWeight, KeyDownEvent, Window};
 
 use claude_dashboard_core::profiles::view::shows_auto_switch_toggle;
 use claude_dashboard_core::profiles::Profile;
@@ -175,6 +175,14 @@ fn banner(color: gpui::Hsla, lead: AnyElement, text: impl IntoElement) -> Div {
         .child(text)
 }
 
+/// Esc closes the topmost menu or prompt, else the flyout.
+fn escape(cx: &mut App) {
+    if with(cx, |d, _| d.ui.menu.take().is_some() || std::mem::take(&mut d.ui.quit_asked)) || app::cc_escape(cx) {
+        return;
+    }
+    shell::close_flyout(cx);
+}
+
 impl Render for Flyout {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let entity = dash();
@@ -220,10 +228,12 @@ impl Render for Flyout {
         };
         // Measures the content, then sizes the window to it.
         let scale = window.scale_factor();
+        // The profile picker needs more room than one or two cards.
+        let least = if d.flow.kind == app::PromptKind::PickProfile { 420. } else { 0. };
         col = col.child(hline()).child(footer(d, &viewed)).child(
             canvas(
                 move |b, _, cx| {
-                    let h = f32::from(b.size.height);
+                    let h = f32::from(b.size.height).max(least);
                     // In a task: gpui drops the resize event while the app is being updated.
                     cx.spawn(async move |_| shell::fit_flyout(h, scale)).detach();
                 },
@@ -241,6 +251,11 @@ impl Render for Flyout {
             .line_height(px(17.))
             .text_color(t.text)
             .track_focus(&self.focus)
+            .on_key_down(|e: &KeyDownEvent, _, cx| {
+                if e.keystroke.key == "escape" {
+                    escape(cx);
+                }
+            })
             .child(col)
             .children(kit::floating(|| switch_prompt(d)))
             .when(d.ui.quit_asked, |x| {
@@ -253,6 +268,7 @@ impl Render for Flyout {
                     toggle: None,
                     cancel: Some(("Cancel".into(), act(|_, cx| with(cx, |d, _| d.ui.quit_asked = false)))),
                     ok: act(|_, cx| cx.quit()),
+                    body: None,
                 })))
             })
             .children(kit::floating(|| menu_overlay(d, window)))

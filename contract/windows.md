@@ -270,8 +270,15 @@ the active login into the app's vault, one DPAPI-sealed file per account in
 `%LOCALAPPDATA%\claude-dashboard\cc-vault\<account id>.bin`; deleting an account deletes its file.
 A switch writes the target's `claudeAiOauth` and `oauthAccount` (temp file + rename, compare
 before write, rollback on failure). An account with no usable copy signs in once through its
-browser profile (`--profile-directory`; extension-fed accounts open their browser without a
-profile; pasted keys cannot). Dev runs have no switcher.
+browser profile (`--profile-directory`), and the waiting prompt names that profile and the account's
+email. Only a scanned account stores its profile. For an extension-fed or pasted account every sign-in
+(Switch, Sign In, Renew Login, Claude Desktop) first asks: a list of the browser profiles on this PC,
+likeliest first (`app/src/login_place.rs`): the one its last sign-in ran in, then the one whose
+extension feeds the account (its install id is in the profile's `Local Extension Settings\<id>`
+files), then the same Google email, then one that has the extension. After a sign-in that gave the
+right email the profile is kept in `%APPDATA%\claude-dashboard\login-profiles.json`
+(`{ "<account id>": { "browser", "profileDir" } }`; only a hint, a corrupt file reads as empty). "Open
+Usage Page" uses the first two kinds without asking. Dev runs have no switcher.
 
 A config folder with no `.claude.json` (Claude Code never ran there) gets one holding only
 `oauthAccount`, created without replacing a file made meanwhile; a file that is not a JSON object is

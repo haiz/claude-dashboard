@@ -1,18 +1,18 @@
 //! The account page's "Open Usage Page" (macOS `UsagePage`): opens claude.ai's usage page in
-//! the browser the account signs in with, so it loads as that account. A scanned account opens
-//! its own profile, an extension-fed account its browser (no profile switch, as the Switch
-//! sign-in does), and a pasted key, or a browser not installed in a known place, the default
-//! browser.
+//! the browser the account signs in with, so it loads as that account: the profile it is known
+//! to use, else an extension-fed account's browser (no profile switch), else, or when the browser
+//! is not installed in a known place, the default browser.
 //!
-//!     usage_page::open(&account, &extension_sources);
+//!     usage_page::open(&account, &extension_sources, known_place.as_ref());
 
 use std::path::PathBuf;
 
 use claude_dashboard_core::account_kind::{kind_of, AccountKind};
 use claude_dashboard_core::extension_sources::ExtensionSources;
-use claude_dashboard_core::model::{Account, AccountSource, Browser};
+use claude_dashboard_core::model::{Account, Browser};
 
 use crate::cc_login::{browser_command, install_roots};
+use crate::login_place::Place;
 
 pub const URL: &str = "https://claude.ai/settings/usage";
 
@@ -23,11 +23,12 @@ pub enum Target {
     Default,
 }
 
-pub fn target(a: &Account, sources: &ExtensionSources) -> Target {
+/// `known`: the profile the account is known to use (`login_place::known`).
+pub fn target(a: &Account, sources: &ExtensionSources, known: Option<&Place>) -> Target {
+    if let Some(p) = known {
+        return Target::Browser { browser: p.browser.clone(), profile_dir: Some(p.profile_dir.clone()) };
+    }
     match kind_of(a, sources) {
-        AccountKind::Scanned { browser, .. } if a.source == AccountSource::Browser && !a.chrome_profile_path.is_empty() => {
-            Target::Browser { browser, profile_dir: Some(a.chrome_profile_path.clone()) }
-        }
         AccountKind::Extension { browser } => Target::Browser { browser, profile_dir: None },
         _ => Target::Default,
     }
@@ -45,14 +46,15 @@ pub fn command(target: &Target, roots: &[PathBuf]) -> (PathBuf, Vec<String>) {
 }
 
 /// Launches the browser; false when the process could not start.
-pub fn open(a: &Account, sources: &ExtensionSources) -> bool {
-    let (exe, args) = command(&target(a, sources), &install_roots());
+pub fn open(a: &Account, sources: &ExtensionSources, known: Option<&Place>) -> bool {
+    let (exe, args) = command(&target(a, sources, known), &install_roots());
     std::process::Command::new(exe).args(args).spawn().is_ok()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::login_place::own;
     use claude_dashboard_core::extension_sources::Binding;
 
     fn account(json: &str) -> Account {
@@ -79,12 +81,12 @@ mod tests {
     #[test]
     fn target_per_account_kind() {
         let none = ExtensionSources::default();
-        assert_eq!(target(&scanned(), &none), Target::Browser { browser: Browser::Edge, profile_dir: Some("Profile 2".into()) });
-        assert_eq!(target(&pasted(), &none), Target::Default);
+        assert_eq!(target(&scanned(), &none, own(&scanned()).as_ref()), Target::Browser { browser: Browser::Edge, profile_dir: Some("Profile 2".into()) });
+        assert_eq!(target(&pasted(), &none, None), Target::Default);
 
         let mut sources = ExtensionSources::default();
         sources.bindings.insert("install".into(), Binding { account_id: "p".into(), browser: "brave".into() });
-        assert_eq!(target(&pasted(), &sources), Target::Browser { browser: Browser::Brave, profile_dir: None });
+        assert_eq!(target(&pasted(), &sources, None), Target::Browser { browser: Browser::Brave, profile_dir: None });
     }
 
     #[test]
@@ -93,7 +95,7 @@ mod tests {
         let exe = d.path().join("Microsoft").join("Edge").join("Application").join("msedge.exe");
         std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
         std::fs::write(&exe, b"").unwrap();
-        let t = target(&scanned(), &ExtensionSources::default());
+        let t = target(&scanned(), &ExtensionSources::default(), own(&scanned()).as_ref());
         assert_eq!(command(&t, &[d.path().to_path_buf()]), (exe, vec!["--profile-directory=Profile 2".into(), URL.into()]));
     }
 
@@ -102,7 +104,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let roots = [d.path().to_path_buf()];
         // Browser not installed under the roots.
-        assert_eq!(command(&target(&scanned(), &ExtensionSources::default()), &roots), default_command());
+        assert_eq!(command(&target(&scanned(), &ExtensionSources::default(), own(&scanned()).as_ref()), &roots), default_command());
         // Arc has no Windows command.
         assert_eq!(command(&Target::Browser { browser: Browser::Arc, profile_dir: None }, &roots), default_command());
         // A pasted key.

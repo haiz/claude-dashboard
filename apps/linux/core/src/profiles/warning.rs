@@ -9,7 +9,7 @@ use super::runtime::RuntimeState;
 use super::Profile;
 use crate::cc_switch::switcher::Availability;
 use crate::login_expiry::{day_phrase, state, LoginExpiryState};
-use crate::model::Account;
+use crate::model::{Account, AccountSource};
 use crate::rows::DisplayRow;
 
 /// A member named in a warning: the account and the email (or name) shown for it.
@@ -208,15 +208,21 @@ impl LoginPrompt {
             ),
             Availability::Active | Availability::Ready | Availability::NeedsLogin => return None,
         };
-        let browser_profile = account
-            .chrome_profile_name
-            .as_ref()
-            .map(|p| format!(" ({} profile \"{p}\")", account.browser.display_name()))
-            .unwrap_or_default();
-        let message = format!(
-            "{reason}\n\nSign In opens this account's Browser profile{browser_profile} on Claude's sign-in page. \
-             Sign in there and click Authorize: the login is saved for this profile. Claude Code is not switched."
-        );
+        let folder = (account.source == AccountSource::Browser).then_some(&account.chrome_profile_path);
+        let browser_profile = account.chrome_profile_name.as_ref().or(folder).filter(|p| !p.is_empty());
+        let opens = match browser_profile {
+            Some(p) => format!(
+                "Sign In opens this account's Browser profile ({} profile \"{p}\") on Claude's sign-in page. \
+                 Sign in there and click Authorize: the login is saved for this profile",
+                account.browser.display_name()
+            ),
+            // An extension-fed or pasted account stores no profile.
+            None => format!(
+                "Sign In asks which Browser profile is signed in to claude.ai as {who}, then opens it on Claude's \
+                 sign-in page. Click Authorize there: the login is saved for Claude Code profile \"{name}\""
+            ),
+        };
+        let message = format!("{reason}\n\n{opens}. Claude Code is not switched.");
         Some(LoginPrompt { account_id: account.id.clone(), profile_id: profile.id.clone(), title, message })
     }
 }
@@ -384,9 +390,16 @@ mod tests {
              Sign In opens this account's Browser profile (Google Chrome profile \"Alice\") on Claude's sign-in page. \
              Sign in there and click Authorize: the login is saved for this profile. Claude Code is not switched."
         );
-        let p = LoginPrompt::make(&account("a"), Some(Availability::LoginExpired), &profile()).unwrap();
+        a.chrome_profile_name = None;
+        a.chrome_profile_path = "Default".into();
+        let p = LoginPrompt::make(&a, Some(Availability::LoginExpired), &profile()).unwrap();
         assert_eq!(p.title, "Claude Code Login Expired");
-        assert!(p.message.contains("Browser profile on Claude's"), "no browser profile name known");
+        assert!(p.message.contains("(Google Chrome profile \"Default\")"), "no display name: the folder. {}", p.message);
+        let mut pasted = account("a");
+        pasted.source = AccountSource::Manual;
+        pasted.chrome_profile_path = String::new();
+        let p = LoginPrompt::make(&pasted, Some(Availability::NotCaptured), &profile()).unwrap();
+        assert!(p.message.contains("asks which Browser profile is signed in to claude.ai as a@x.com, then"), "{}", p.message);
         for usable in [None, Some(Availability::Active), Some(Availability::Ready), Some(Availability::NeedsLogin)] {
             assert_eq!(LoginPrompt::make(&account("a"), usable, &profile()), None);
             assert_eq!(usable.and_then(login_warning), None);

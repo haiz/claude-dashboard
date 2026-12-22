@@ -3,7 +3,7 @@
 //! worker that quits and switches Desktop. Texts and rules live in `cd_flow`.
 
 use std::cell::Cell;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use claude_dashboard_core::auto_switch_log::{AutoSwitchLogStore, EntryIds, NewEntry};
@@ -15,7 +15,7 @@ use gpui::App;
 
 use crate::app::{self, with};
 use crate::ui::post::post;
-use crate::{cc_flow, cc_login, cd_flow, cd_state};
+use crate::{cd_flow, cd_state};
 
 /// Claude Desktop runs now; false without a switcher (dev runs, not installed).
 pub fn desktop_running() -> bool {
@@ -113,32 +113,17 @@ fn attempt(account: &Account, accounts: &[Account], quit_first: bool, cancel: &A
         eprintln!("[cd-switch] switch -> {}: account not found", account.id);
         return None;
     };
-    // Without a browser profile no capture is possible: core then reports NotCaptured /
-    // LoginExpired, worded as "Re-sync first".
-    let sources = claude_dashboard_core::extension_sources::load(&claude_dashboard_core::extension_sources::sources_path())
-        .unwrap_or_default();
-    let input = cc_flow::provision_input(account, &sources);
+    // Without an email no capture is possible: core then reports NotCaptured / LoginExpired,
+    // worded as "Re-sync first".
+    let has_email = account.email.as_ref().is_some_and(|e| !e.is_empty());
     let cancelled = Cell::new(false);
-    let capture = input.as_ref().map(|input| {
-        let (name, cancelled) = (&name, &cancelled);
-        move || -> Result<VaultEntry, DesktopSwitchError> {
-            let on_awaiting = || {
-                post(|cx| app::cc_prompt(cx, app::PromptKind::Waiting, cc_flow::WAITING_TITLE, cc_flow::WAITING_TEXT));
-            };
-            match cc_login::provision(input, cancel, on_awaiting, &cc_login::RealDeps, cc_login::BROWSER_TIMEOUT) {
-                Ok(entry) if !cancel.load(Ordering::SeqCst) => Ok(entry),
-                Ok(_) => {
-                    cancelled.set(true);
-                    Err(DesktopSwitchError::Provision(String::new()))
-                }
-                Err(e) => Err(DesktopSwitchError::Provision(e.message(name).unwrap_or_else(|| {
-                    cancelled.set(true);
-                    String::new()
-                }))),
-            }
-        }
-    });
-    let provision = capture.as_ref().map(|f| f as &dyn Fn() -> Result<VaultEntry, DesktopSwitchError>);
+    let capture = || {
+        app::browser_sign_in(&account.id, cancel).map_err(|message| {
+            cancelled.set(message.is_none());
+            DesktopSwitchError::Provision(message.unwrap_or_default())
+        })
+    };
+    let provision = has_email.then_some(&capture as &dyn Fn() -> Result<VaultEntry, DesktopSwitchError>);
     let result = switcher.switch_to(target, &all, provision);
     // A cancelled browser wait shows nothing and is not logged (as for Claude Code).
     if result.is_err() && cancelled.get() {
@@ -147,7 +132,7 @@ fn attempt(account: &Account, accounts: &[Account], quit_first: bool, cancel: &A
     log_row(&account.id, &cd_flow::log_entry(&name, result.as_ref().err(), app::unix_now()));
     Some(match result {
         Ok(()) => cd_flow::success_message(&name),
-        Err(e) => cd_flow::error_message(&e, &name, input.is_some()),
+        Err(e) => cd_flow::error_message(&e, &name, has_email),
     })
 }
 

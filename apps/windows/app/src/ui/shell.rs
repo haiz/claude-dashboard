@@ -206,7 +206,13 @@ pub fn close_flyout(cx: &mut App) {
     }) else {
         return;
     };
-    let _ = handle.update(cx, |_, window, _| window.remove_window());
+    // Deferred: a click inside the flyout is still updating its window, and updating it again
+    // fails, which left the flyout on screen with nothing able to close it.
+    cx.defer(move |cx| {
+        if let Err(e) = handle.update(cx, |_, window, _| window.remove_window()) {
+            eprintln!("flyout: could not close: {e}");
+        }
+    });
     with(cx, |d, _| {
         d.ui.quit_asked = false;
         d.ui.menu = None;

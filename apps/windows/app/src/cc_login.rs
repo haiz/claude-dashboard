@@ -21,9 +21,8 @@ pub const BROWSER_TIMEOUT: Duration = Duration::from_secs(300);
 pub struct ProvisionInput {
     pub email: String,
     pub browser: Browser,
-    /// The profile directory (`Profile 1`); `None` for an extension-fed account, whose URL
-    /// opens in its browser without a profile switch.
-    pub profile_dir: Option<String>,
+    /// The profile directory (`Profile 1`).
+    pub profile_dir: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -182,7 +181,7 @@ pub struct RealDeps;
 
 impl ProvisionDeps for RealDeps {
     fn open(&self, input: &ProvisionInput, url: &str) -> bool {
-        let Some((exe, args)) = browser_command(&input.browser, input.profile_dir.as_deref(), url, &install_roots()) else {
+        let Some((exe, args)) = browser_command(&input.browser, Some(&input.profile_dir), url, &install_roots()) else {
             eprintln!("[cc-switch] {} is not installed in a known place", input.browser.display_name());
             return false;
         };
@@ -336,7 +335,7 @@ mod tests {
     }
 
     fn input() -> ProvisionInput {
-        ProvisionInput { email: "a@x.com".into(), browser: Browser::Chrome, profile_dir: Some("Default".into()) }
+        ProvisionInput { email: "a@x.com".into(), browser: Browser::Chrome, profile_dir: "Default".into() }
     }
 
     #[test]

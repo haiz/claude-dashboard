@@ -656,6 +656,8 @@ pub struct Prompt {
     pub toggle: Option<PromptToggle>,
     pub cancel: Option<(SharedString, Act)>,
     pub ok: Act,
+    /// Between the message and the buttons.
+    pub body: Option<AnyElement>,
 }
 
 pub fn prompt_card(p: Prompt) -> Div {
@@ -675,6 +677,7 @@ pub fn prompt_card(p: Prompt) -> Div {
         .line_height(px(17.))
         .child(div().font_weight(FontWeight::BOLD).child(p.title))
         .child(div().children(p.message.split('\n').map(|l| div().child(l.to_string())).collect::<Vec<_>>()))
+        .children(p.body)
         .when_some(p.toggle, |d, (label, on, f)| d.child(checkbox("prompt-check", label, on, true, move |v, w, cx| f(v, w, cx))))
         .child(
             div()

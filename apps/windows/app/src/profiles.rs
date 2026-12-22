@@ -122,8 +122,10 @@ fn fake_accounts(now: f64) -> Vec<Account> {
         .rows
         .iter()
         .filter_map(|r| {
+            // carol: a pasted key, so its sign-in asks for a browser profile.
+            let (path, source) = if r.name == "carol" { ("", "manual") } else { ("Default", "browser") };
             let json = serde_json::json!({
-                "id": r.account_id, "name": r.name, "email": r.email, "chromeProfilePath": "Default",
+                "id": r.account_id, "name": r.name, "email": r.email, "chromeProfilePath": path, "source": source,
                 "plan": "Pro", "status": "active",
             });
             Account::from_json_object(&json.to_string()).ok()

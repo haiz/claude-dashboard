@@ -95,8 +95,11 @@ pub fn pane_header(title: impl Into<SharedString>, buttons: Vec<AnyElement>) -> 
 
 /// Esc closes the topmost menu, popover, confirmation or sheet.
 fn escape(cx: &mut gpui::App) {
+    if with(cx, |d, _| d.ui.menu.take().is_some()) || crate::app::cc_escape(cx) {
+        return;
+    }
     let sheet = with(cx, |d, _| {
-        if d.ui.menu.take().is_some() || d.ui.tip.take().is_some() || d.ui.confirm.take().is_some() {
+        if d.ui.tip.take().is_some() || d.ui.confirm.take().is_some() {
             return false;
         }
         if d.ratio.open {
@@ -217,6 +220,7 @@ impl Render for Root {
                     with(cx, |d, _| d.ui.confirm = None);
                     (c.act)(w, cx)
                 }),
+                body: None,
             }))));
         }
         kit::floating(|| {

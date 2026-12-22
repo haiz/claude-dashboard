@@ -16,11 +16,12 @@ use claude_dashboard_core::rows::DisplayRow;
 use claude_dashboard_core::settings;
 use gpui::{App, AppContext, Context, Entity};
 
+use crate::login_place::Place;
 use crate::refresh::Nudge;
 use crate::ui::post::post;
 use crate::ui::shell;
 use crate::{
-    animal_assets, animal_clock, cc_flow, cc_login, cd_flow, cd_run, cd_state, history, model, overview, pin, ping,
+    animal_assets, animal_clock, cc_flow, cc_login, cd_flow, cd_run, cd_state, history, login_place, model, overview, pin, ping,
     ping_log_view, profile_actions, profiles, ratio, refresh, resync, settings_accounts, settings_general,
     switch_log_view, tray, updater, usage_page, wizard,
 };
@@ -54,6 +55,8 @@ pub enum PromptKind {
     CloseDesktop,
     /// The login warning's modal: why, and Sign In.
     Login,
+    /// The sign-in asks which browser profile to open (`CcFlow::places`).
+    PickProfile,
 }
 
 /// The confirmation waiting for the user, the running switches, the browser wait it can cancel
@@ -72,6 +75,9 @@ pub struct CcFlow {
     pub text: String,
     desktop_pending: Option<String>,
     login_pending: Option<LoginPrompt>,
+    /// The browser profiles to pick from, and the sign-in worker waiting for the pick.
+    pub places: Vec<Place>,
+    place_tx: Option<Sender<Place>>,
     pub ticked: bool,
     pub was_running: bool,
     /// Dismissing the message scrolls the cards to the top, where the account now is.
@@ -945,26 +951,104 @@ fn cc_run(
     Some(switch.switch())
 }
 
-/// Worker: opens the account's browser on Claude's consent page and waits for the login.
-/// `Err(None)` when the user cancelled.
-fn browser_sign_in(id: &str, cancel: &AtomicBool) -> Result<VaultEntry, Option<String>> {
-    if dev_run() {
-        return Err(Some("The browser sign-in is off in dev runs.".into()));
-    }
+/// Worker: opens the account's browser profile on Claude's consent page and waits for the
+/// login, first asking which profile when the account stores none. `Err(None)` when the user
+/// cancelled.
+pub fn browser_sign_in(id: &str, cancel: &AtomicBool) -> Result<VaultEntry, Option<String>> {
     let accounts = profiles::get().accounts();
     let account = accounts.iter().find(|a| a.id == id).ok_or(None)?;
-    let name = account.email.clone().unwrap_or_else(|| account.name.clone());
-    let sources = claude_dashboard_core::extension_sources::load(&claude_dashboard_core::extension_sources::sources_path())
-        .unwrap_or_default();
-    let input = cc_flow::provision_input(account, &sources).ok_or_else(|| cc_flow::resync_first_message(&name))?;
-    let on_awaiting = || {
-        post(|cx| cc_prompt(cx, PromptKind::Waiting, cc_flow::WAITING_TITLE, cc_flow::WAITING_TEXT));
+    let Some(email) = account.email.clone().filter(|e| !e.is_empty()) else {
+        return Err(Some(cc_flow::resync_first_message(&account.name)));
+    };
+    let own = login_place::own(account);
+    let place = match own.clone() {
+        Some(place) => place,
+        None => {
+            let places = if dev_run() { fake_places() } else { login_place::current(account, &extension_sources()) };
+            if places.is_empty() {
+                return Err(Some(cc_flow::NO_BROWSER_PROFILE.into()));
+            }
+            ask_place(&email, places, cancel).ok_or(None)?
+        }
+    };
+    let waiting = cc_flow::waiting_text(&place.label(), &email);
+    let on_awaiting = || post(move |cx| cc_prompt(cx, PromptKind::Waiting, cc_flow::WAITING_TITLE, &waiting));
+    if dev_run() {
+        on_awaiting();
+        std::thread::sleep(std::time::Duration::from_secs(5));
+        return Err(Some("The browser sign-in is off in dev runs.".into()));
+    }
+    let input = cc_login::ProvisionInput {
+        email: email.clone(),
+        browser: place.browser.clone(),
+        profile_dir: place.profile_dir.clone(),
     };
     match cc_login::provision(&input, cancel, on_awaiting, &cc_login::RealDeps, cc_login::BROWSER_TIMEOUT) {
         Ok(_) if cancel.load(Ordering::SeqCst) => Err(None),
-        Ok(entry) => Ok(entry),
-        Err(e) => Err(e.message(&name)),
+        Ok(entry) => {
+            if own.is_none() {
+                login_place::remember(id, &place, &accounts);
+            }
+            Ok(entry)
+        }
+        Err(e) => Err(e.message(&email)),
     }
+}
+
+fn extension_sources() -> claude_dashboard_core::extension_sources::ExtensionSources {
+    use claude_dashboard_core::extension_sources::{load, sources_path};
+    load(&sources_path()).unwrap_or_default()
+}
+
+/// Worker: shows the picker and waits for a click. `None` when cancelled or left alone.
+fn ask_place(email: &str, places: Vec<Place>, cancel: &AtomicBool) -> Option<Place> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let text = cc_flow::pick_text(email);
+    post(move |cx| {
+        with(cx, |d, _| {
+            d.flow.places = places;
+            d.flow.place_tx = Some(tx);
+        });
+        cc_prompt(cx, PromptKind::PickProfile, cc_flow::PICK_TITLE, &text);
+    });
+    let deadline = std::time::Instant::now() + cc_login::BROWSER_TIMEOUT;
+    while !cancel.load(Ordering::SeqCst) && std::time::Instant::now() < deadline {
+        match rx.recv_timeout(std::time::Duration::from_millis(100)) {
+            Ok(place) => return Some(place),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return None,
+        }
+    }
+    None
+}
+
+/// A click on one of the picker's profiles.
+pub fn cc_pick(cx: &mut App, place: Place) {
+    let tx = with(cx, |d, _| d.flow.place_tx.take());
+    cc_hide(cx);
+    if let Some(tx) = tx {
+        let _ = tx.send(place);
+    }
+}
+
+/// Dev runs: the picker's sample profiles.
+fn fake_places() -> Vec<Place> {
+    use claude_dashboard_core::model::Browser;
+    use login_place::Evidence as E;
+    let place = |browser, dir: &str, name: &str, google: Option<&str>, evidence| Place {
+        browser,
+        profile_dir: dir.into(),
+        name: name.into(),
+        google_email: google.map(Into::into),
+        evidence,
+    };
+    vec![
+        place(Browser::Chrome, "Profile 7", "Work", None, E::Extension),
+        place(Browser::Chrome, "Default", "Home", Some("home@example.com"), E::None),
+        place(Browser::Chrome, "Profile 1", "Client", Some("client@example.com"), E::None),
+        place(Browser::Chrome, "Profile 3", "Person 3", None, E::None),
+        place(Browser::Edge, "Default", "Default", None, E::None),
+    ]
 }
 
 /// Renew Login / Sign In: a fresh browser sign-in saved as the profile's copy, without
@@ -1046,15 +1130,26 @@ pub fn cc_ok(cx: &mut App) {
                 renew_login(cx, p.account_id, p.profile_id);
             }
         }
-        PromptKind::None | PromptKind::Waiting => {}
+        PromptKind::None | PromptKind::Waiting | PromptKind::PickProfile => {}
     }
+}
+
+/// Esc on a prompt: false when none is up, or only the browser wait (Esc must not end that).
+pub fn cc_escape(cx: &mut App) -> bool {
+    match dash().read(cx).flow.kind {
+        PromptKind::None | PromptKind::Waiting => return false,
+        PromptKind::Message => cc_ok(cx),
+        _ => cc_cancel(cx),
+    }
+    true
 }
 
 /// Cancel: drops what the prompt was about, or stops waiting for the browser.
 pub fn cc_cancel(cx: &mut App) {
     with(cx, |d, _| match d.flow.kind {
         PromptKind::Confirm => d.flow.pending = None,
-        PromptKind::Waiting => {
+        PromptKind::Waiting | PromptKind::PickProfile => {
+            d.flow.place_tx = None;
             if let Some(c) = &d.flow.cancel {
                 c.store(true, Ordering::SeqCst);
             }
@@ -1120,10 +1215,9 @@ pub fn open_usage_page(id: String) {
         return;
     }
     std::thread::spawn(move || {
-        use claude_dashboard_core::{extension_sources, store};
-        let Some(a) = store::load_accounts().ok().and_then(|all| all.into_iter().find(|a| a.id == id)) else { return };
-        let sources = extension_sources::load(&extension_sources::sources_path()).unwrap_or_default();
-        if !usage_page::open(&a, &sources) {
+        let Some(a) = claude_dashboard_core::store::load_accounts().ok().and_then(|all| all.into_iter().find(|a| a.id == id)) else { return };
+        let sources = extension_sources();
+        if !usage_page::open(&a, &sources, login_place::known(&a, &sources).as_ref()) {
             eprintln!("open usage page {id}: could not start the browser");
         }
     });

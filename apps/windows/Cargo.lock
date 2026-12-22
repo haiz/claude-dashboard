@@ -786,6 +786,7 @@ dependencies = [
  "iana-time-zone",
  "image",
  "raw-window-handle",
+ "serde",
  "serde_json",
  "tempfile",
  "tiny-skia",

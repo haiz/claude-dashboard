@@ -1,16 +1,14 @@
 //! The Switch flow's rules and texts (macOS `DashboardViewModel` Claude Code Switch section):
-//! when to ask first, what to say, and what a first login needs for an account.
-
-use claude_dashboard_core::account_kind::{kind_of, AccountKind};
-use claude_dashboard_core::extension_sources::ExtensionSources;
-use claude_dashboard_core::model::{Account, AccountSource};
-
-use crate::cc_login::ProvisionInput;
+//! when to ask first and what to say.
 
 pub const CONFIRM_TITLE: &str = "Switch Claude Code?";
 pub const MESSAGE_TITLE: &str = "Claude Code";
 pub const WAITING_TITLE: &str = "Finish signing in";
-pub const WAITING_TEXT: &str = "Claude Dashboard opened your browser profile for this account. Sign in and click Authorize to finish, then it switches automatically.";
+
+/// Names the profile that opened, so the user finds its window and signs in as the right account.
+pub fn waiting_text(place: &str, email: &str) -> String {
+    format!("Claude Dashboard opened {place}. Sign in there as {email} and click Authorize to finish.")
+}
 
 /// The browser sign-in takes focus and the flyout hides on focus loss, taking its prompt
 /// with it: when neither window is showing, a prompt opens the main window.
@@ -35,19 +33,14 @@ pub fn resync_first_message(name: &str) -> String {
     format!("Re-sync {name} first so the dashboard knows its browser profile.")
 }
 
-/// What the first login needs for `a`: its email and browser, with the profile directory of a
-/// scanned account; an extension-fed account opens its browser without a profile. `None` for
-/// a pasted key (no browser behind it) or an account without an email.
-pub fn provision_input(a: &Account, sources: &ExtensionSources) -> Option<ProvisionInput> {
-    let email = a.email.clone()?;
-    match kind_of(a, sources) {
-        AccountKind::Scanned { browser, .. } if a.source == AccountSource::Browser && !a.chrome_profile_path.is_empty() => {
-            Some(ProvisionInput { email, browser, profile_dir: Some(a.chrome_profile_path.clone()) })
-        }
-        AccountKind::Extension { browser } => Some(ProvisionInput { email, browser, profile_dir: None }),
-        _ => None,
-    }
+pub const PICK_TITLE: &str = "Choose a browser profile";
+
+/// Above the picker's profiles, for an account whose own profile is not known.
+pub fn pick_text(email: &str) -> String {
+    format!("Which browser profile is signed in to claude.ai as {email}? Click it to open Claude's sign-in page there.")
 }
+
+pub const NO_BROWSER_PROFILE: &str = "No Chrome, Edge or Brave profile was found on this PC to sign in with.";
 
 #[cfg(test)]
 mod tests {
@@ -81,30 +74,10 @@ mod tests {
         assert_eq!(resync_first_message("a@x.com"), "Re-sync a@x.com first so the dashboard knows its browser profile.");
     }
 
-    fn account(json: &str) -> Account {
-        Account::from_json_object(json).unwrap()
-    }
-
     #[test]
-    fn provision_input_per_account_kind() {
-        let scanned = account(r#"{"id":"s","name":"s","email":"s@x.com","chromeProfilePath":"Profile 2","browser":"edge","plan":"Pro","status":"active"}"#);
-        let i = provision_input(&scanned, &ExtensionSources::default()).unwrap();
-        assert_eq!((i.email.as_str(), i.profile_dir.as_deref()), ("s@x.com", Some("Profile 2")));
-        assert_eq!(i.browser, claude_dashboard_core::model::Browser::Edge);
-
-        let pasted = account(r#"{"id":"p","name":"p","email":"p@x.com","chromeProfilePath":"","plan":"Pro","status":"active","source":"manual"}"#);
-        assert!(provision_input(&pasted, &ExtensionSources::default()).is_none());
-
-        let mut sources = ExtensionSources::default();
-        sources.bindings.insert(
-            "install".into(),
-            claude_dashboard_core::extension_sources::Binding { account_id: "p".into(), browser: "edge".into() },
-        );
-        let ext = provision_input(&pasted, &sources).unwrap();
-        assert_eq!(ext.profile_dir, None);
-        assert_eq!(ext.browser, claude_dashboard_core::model::Browser::Edge);
-
-        let no_email = account(r#"{"id":"n","name":"n","chromeProfilePath":"Default","plan":"Pro","status":"active"}"#);
-        assert!(provision_input(&no_email, &ExtensionSources::default()).is_none());
+    fn sign_in_texts_name_the_profile_and_the_account() {
+        let text = waiting_text("Google Chrome profile \"Work\"", "a@x.com");
+        assert!(text.contains("opened Google Chrome profile \"Work\". Sign in there as a@x.com"), "{text}");
+        assert!(pick_text("a@x.com").contains("as a@x.com?"));
     }
 }
