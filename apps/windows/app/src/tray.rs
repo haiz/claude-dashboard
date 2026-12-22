@@ -63,7 +63,7 @@ pub fn render_tray_icon(peak_utilization: f64) -> RgbaImage {
 }
 
 /// What the tray does; every callback may run on any thread (the caller
-/// marshals to the UI thread with `slint::invoke_from_event_loop`).
+/// marshals to the UI thread with `ui::post::post`).
 pub struct TrayActions {
     /// Left click; receives the tray icon rect in physical screen pixels.
     pub toggle_popover: Box<dyn Fn(crate::popover::Rect) + Send + Sync>,

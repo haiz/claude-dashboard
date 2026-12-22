@@ -29,6 +29,11 @@ pub mod cd_switch;
 pub mod critical;
 pub mod auto_switch;
 pub mod auto_switch_log;
+pub mod auto_switch_controller;
+pub mod config_dir;
+pub mod login_expiry;
+pub mod demo_names;
+pub mod profiles;
 pub mod usage_ratio;
 pub mod animal_display;
 

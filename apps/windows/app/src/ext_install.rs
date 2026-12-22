@@ -34,17 +34,6 @@ pub enum ExtState {
     TurnedOff,
 }
 
-impl ExtState {
-    /// The `ExtProfile.state` value the wizard UI switches on.
-    pub fn ui(self) -> i32 {
-        match self {
-            ExtState::NotInstalled => 0,
-            ExtState::Installed => 1,
-            ExtState::TurnedOff => 2,
-        }
-    }
-}
-
 /// One `extensions.settings.<id>` entry. Chrome keeps id-only tombstones too, so
 /// an entry counts only when it has a `location`. Off: a non-empty
 /// `disable_reasons` (a list today, a bitmask before) or the legacy `state: 0`.

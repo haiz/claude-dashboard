@@ -1,11 +1,10 @@
-//! Burn-animal assets and activity for the Windows app. Pure (no Slint, no Windows API), so
+//! Burn-animal assets and activity for the Windows app. Pure (no UI, no Windows API), so
 //! the logic is unit-testable on any host.
 //!
 //! * Manifest: `ui/assets/burn-animals/manifest.json` is embedded at compile time and
 //!   validated once ([`catalog`]). An invalid manifest, or an animal missing from it, makes
 //!   [`asset_for_emoji`] return `None`: the percentage-only fallback, never a crash. The
-//!   sheets themselves are referenced by compile-time `@image-url` literals in
-//!   `ui/theme.slint` (`BurnAnimalSheets`), so a missing PNG fails the build.
+//!   sheets themselves are embedded by `ui/assets.rs`, so a missing PNG fails the build.
 //! * Time: activity expires 600 s after the last change even with no refresh, so it is stored
 //!   as a timestamp on a monotonic clock ([`monotonic_now`], seconds since the first call)
 //!   and re-checked by whoever draws (core's `AnimalActivityTracker::is_active`). Callers pass the time in; tests never sleep.
@@ -32,7 +31,7 @@ use claude_dashboard_core::rows::DisplayRow;
 
 const MANIFEST_JSON: &str = include_str!("../ui/assets/burn-animals/manifest.json");
 
-/// Sheet grid columns and square cell side, in sheet pixels. `ui/components.slint` clips
+/// Sheet grid columns and square cell side, in sheet pixels. The ring clips
 /// 128 px cells, so the validator requires exactly these.
 pub const SHEET_COLUMNS: u32 = 6;
 pub const CELL_PX: u32 = 128;
@@ -110,7 +109,7 @@ pub fn asset_for_emoji(emoji: &str) -> Option<&'static str> {
 }
 
 /// Top-left sheet pixel of frame `index`'s cell: row-major, [`SHEET_COLUMNS`] cells of
-/// [`CELL_PX`] per row. The Slint ring clips this cell (`source-clip-x` / `-y`).
+/// [`CELL_PX`] per row. The ring draws only this cell.
 ///
 ///     assert_eq!(cell_origin(7), (128, 128)); // second row, second column
 pub fn cell_origin(index: u32) -> (i32, i32) {

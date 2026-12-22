@@ -36,7 +36,7 @@ cd apps/linux && cargo test -p claude-dashboard-core
 cd apps/windows && cargo test --workspace
 # Windows: the browser extension
 cd apps/windows/extension && node --test
-# Windows: run the Slint app (CLAUDE_DASHBOARD_FAKE_ROWS=1 seeds sample cards, no network)
+# Windows: run the gpui app (CLAUDE_DASHBOARD_FAKE_ROWS=1 seeds sample cards, no network)
 cd apps/windows && cargo run -p claude-dashboard
 # Windows: build the per-user MSI (needs WiX 3.14 + cargo-wix 0.3.9; output apps/windows/target/wix/)
 powershell -File apps/windows/scripts/build-msi.ps1
@@ -181,10 +181,14 @@ No external dependencies — pure native Swift (SwiftUI, AppKit, Combine, Securi
 ### Windows
 - **apps/windows/** — a separate Cargo workspace (Rust) for the Windows port. It reuses
   `apps/linux/core` by path dependency (no crate move), so the Linux CI and release flow are
-  untouched. Sub-project 1 delivers the bridge and extension; sub-project 2 the Slint app:
-  - **apps/windows/app/** — `claude-dashboard`, the Slint UI binary: main window with Mica and
-    system light/dark theme, sidebar, Dashboard card grid with core-driven ring gauges,
-    per-account page, tray ring icon (the menu-bar row's 5h usage) with a Mica flyout popover, a background
+  untouched. Sub-project 1 delivers the bridge and extension; sub-project 2 the app (Slint at first, now gpui):
+  - **apps/windows/app/** — `claude-dashboard`, the UI binary, drawn with **gpui** (pinned version) to look like the
+    macOS app: macOS palette, radii, switches, segmented controls and sidebar in light and dark, with the
+    caption buttons at the top right; Inter, JetBrains Mono and Lucide icons (`ui/assets/`) stand in for SF.
+    `src/app.rs` holds the one state entity (`Dash`; change it with `with(cx, ..)`, never nested) and the
+    actions; `src/ui/` holds the views (`theme`, `kit` controls, one file per pane, `flyout`, `shell` for the
+    Win32 window work, `post` to reach the UI thread). It has the sidebar, Dashboard card grid, profile and
+    per-account pages, a tray ring icon (the menu-bar row's 5h usage) with a flyout, a background
     refresh loop, a single-instance mutex, and the consumer of the `\\.\pipe\claude-dashboard`
     reload pipe. Closing the window hides it; the app lives in the tray. GUI rendering is
     verified by run-checks, not CI. Sub-project 3 adds the Add Account wizard (extension / scan /
@@ -192,7 +196,7 @@ No external dependencies — pure native Swift (SwiftUI, AppKit, Combine, Securi
     Install button, `src/ext_install.rs`, see `contract/windows.md`, "Extension tab", and
     `extension/STORE.md` for the store submission) and the Settings Accounts (delete + mute, re-sync) and General (auto refresh,
     launch at startup) panes. Sub-project 4 adds charts: the per-account interactive usage chart
-    (`ui/chart.slint`, `src/chart.rs`, pure helpers in `chart_model.rs`), shown in the History
+    (`src/ui/chart.rs`, `src/chart.rs`, pure helpers in `chart_model.rs`), shown in the History
     box on the account page (`src/history.rs`, with the Reset Cycles list), and the Overview multi-account chart opened from the sidebar "Overview" item. Sub-project 5 adds
     the green Claude Code badge (`core::claude_code`) and the Help pane. Ping, Auto Ping and
     the Ping Log match macOS (`core::ping`, `core::ping_log`, `app/src/ping.rs`; see
@@ -201,7 +205,7 @@ No external dependencies — pure native Swift (SwiftUI, AppKit, Combine, Securi
     see `contract/windows.md`, "Claude Code switch"). The Claude Desktop switch matches macOS too
     (`core::cd_switch`, `app/src/cd_*.rs`; see `contract/windows.md`, "Claude Desktop switch"). Auto Switch, the Switch Log, critical
     accounts and X match macOS as well (`core::auto_switch`, `core::auto_switch_log`,
-    `core::critical`, `core::usage_ratio`; `app/src/auto_switch.rs`, `ratio.rs`,
+    `core::critical`, `core::usage_ratio`, `core::auto_switch_controller`; `app/src/ratio.rs`,
     `switch_log_view.rs`; see `contract/windows.md`, "Auto Switch and Critical accounts"). Run Command and the
     Command Log were later removed, as on macOS; the app deletes their leftover files at launch
     (`app/src/migration.rs`; see `contract/windows.md`, "Launch cleanup"). Sub-project 6 adds
@@ -218,8 +222,12 @@ No external dependencies — pure native Swift (SwiftUI, AppKit, Combine, Securi
     `autoRefreshEnabled`, `autoRefreshMinutes`, `launchAtStartup`, `autoUpdate`, `lastAutoUpdateCheck`
     (+ `preferredScanBrowser`); the dev seed (`CLAUDE_DASHBOARD_FAKE_ROWS=1`) shows alice/bob/carol/dave/erin,
     covering every card state. Also `pin.rs` (one pinned account), `resync.rs` (per-kind re-sync and
-    Re-sync All), `tips.rs` (Settings info tips), `help.rs` (Help topics) and `row_sync.rs` (refreshes
-    update the row models in place, so pane state survives). Auto Refresh changes send
+    Re-sync All), `tips.rs` (Settings info tips), `help.rs` (Help topics). Dev runs open a pane with
+    `CLAUDE_DASHBOARD_PANE` (e.g. `overview`, `speed`, `account:f2`, `profile:0`, `flyout`) and force a theme with
+    `CLAUDE_DASHBOARD_THEME=dark|light`.
+  - **Profiles** match macOS: `core::profiles` (store, vault, coordinator, warnings), `core::config_dir`,
+    `core::login_expiry`; app side `profiles.rs`, `profile_actions.rs`, `ui/profile.rs`,
+    `ui/profile_sheets.rs`. Rules: `contract/profiles.md` and `contract/windows.md`, "Profiles". Auto Refresh changes send
     `Nudge::Reschedule` (re-arm the timer, no fetch).
   - **apps/windows/bridge/** — `claude-dashboard-bridge.exe`, a native-messaging host for the
     browser extension. `handler.rs` runs the key intake over an injected `Environment` trait

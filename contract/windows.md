@@ -14,6 +14,8 @@ only what is Windows-specific.
 | Accounts store | `%APPDATA%\claude-dashboard\accounts.json` |
 | Usage log DB | `%LOCALAPPDATA%\claude-dashboard\usage_logs.db` |
 | Switch Log DB | `%LOCALAPPDATA%\claude-dashboard\auto_switch_logs.db` (newest 500) |
+| Profiles | `%APPDATA%\claude-dashboard\profiles.json` (see "Profiles") |
+| Claude Code logins | `%LOCALAPPDATA%\claude-dashboard\cc-vault\` (DPAPI; see "Profiles") |
 | X history DB | `%LOCALAPPDATA%\claude-dashboard\ratio_logs.db` (90 days) |
 | Extension sources | `%APPDATA%\claude-dashboard\extension-sources.json` (beside the store) |
 | Store write lock | `%APPDATA%\claude-dashboard\accounts.json.lock` |
@@ -220,7 +222,7 @@ and hints come from `core::account_kind`:
 
 | Kind | How to tell | Settings > Accounts label | Expired-card hint | Re-sync |
 |---|---|---|---|---|
-| Scanned | `source` is a browser and `chromeProfilePath` is set | the profile name (else path) | `Open <browser> profile "<profile>" and login to claude.ai, then re-sync.` | re-reads the key from that `v10` profile with the macOS `resyncCore` rules: stop if the profile now holds a different account (by `account_uuid`), else save the key, set `active` and re-resolve the org (the `lastActiveOrg` cookie, ignored when empty, else the stored org, as the org-selection preference) |
+| Scanned | `source` is a browser and `chromeProfilePath` is set | `<browser> profile "<profile folder>"` | `Open <browser> Browser profile "<profile name, else folder>" and login to claude.ai, then re-sync.` | re-reads the key from that `v10` profile with the macOS `resyncCore` rules: stop if the profile now holds a different account (by `account_uuid`), else save the key, set `active` and re-resolve the org (the `lastActiveOrg` cookie, ignored when empty, else the stored org, as the org-selection preference) |
 | Extension | `source: manual` with a binding in `extension-sources.json` | `Browser extension (<browser>)` | `Open <browser> and sign in to claude.ai; the extension sends the new key.` | reads nothing; refreshes usage |
 | Pasted key | `source: manual`, no binding | `Pasted key` | `This key was pasted by hand. Add it again from Settings › Accounts, Add Account, "Paste a session key instead".` | fails with "This account's session key was pasted by hand. Paste a new one to re-sync it." |
 
@@ -271,21 +273,32 @@ before write, rollback on failure). An account with no usable copy signs in once
 browser profile (`--profile-directory`; extension-fed accounts open their browser without a
 profile; pasted keys cannot). Dev runs have no switcher.
 
-**Pending on Windows (macOS fixed 2026-12-15):** a switch into a config folder with no
-`.claude.json` (Claude Code never ran there, e.g. a fresh `CLAUDE_CONFIG_DIR`) fails, then
-stays stuck with `ActiveAccountUnknown`. Port both macOS rules from the account switch spec
-(`docs/superpowers/specs/2026-10-08-claude-code-account-switch-design.md`, steps 2 and 5):
-- `core::cc_switch::files` `write_oauth_account` (`files.rs`): on `Ok(None)` (missing file)
-  create `{"oauthAccount": ...}` without replacing a file created meanwhile; keep refusing a
-  file that is not a JSON object.
-- `core::cc_switch::switcher` `install_target`: with a live credential and no active account,
-  proceed when some account's vault copy equals it exactly; otherwise keep
-  `ActiveAccountUnknown` / `ActiveAccountNotInDashboard`.
-- The `ActiveAccountUnknown` message names `%USERPROFILE%\.claude.json`; it is wrong under
-  `CLAUDE_CONFIG_DIR` (macOS now says "its .claude.json").
-macOS reference: `ClaudeConfigFile.writeOAuthAccount`, `ClaudeCodeSwitcher.installTarget`, tests
-`testWriteCreatesMissingFileOwnerOnly`, `testSwitchCreatesConfigWhenFolderHasNone`,
-`testSwitchProceedsWhenUnnamedLiveLoginIsAVaultCopy`.
+A config folder with no `.claude.json` (Claude Code never ran there) gets one holding only
+`oauthAccount`, created without replacing a file made meanwhile; a file that is not a JSON object is
+still refused. A live login that no `.claude.json` names is replaced only when some account's vault
+copy equals it exactly; otherwise the switch stops with `ActiveAccountUnknown`.
+
+## Profiles
+
+Rules: `profiles.md` (with its "Profiles on Windows" section). The logic is `core::profiles`,
+`core::config_dir`, `core::auto_switch_controller` and `core::login_expiry`; the app calls
+`ProfileCoordinator`.
+
+`%APPDATA%\claude-dashboard\profiles.json` (temp file + rename; only the app writes it) holds `profiles`
+(`id`, `name`, `configDir`, `accountIds`, `autoSwitch`), `selectedProfileId`, `placedAccountIds`,
+`profileVaultKeys`, `declinedProfileFolders`, `profileFoldersOffered` and `seenAccountQuarantines`.
+Default's `autoSwitch` is written back to the `autoSwitch*` keys of `settings.json` on every change, for
+older builds; after the first launch those keys are never read back.
+
+| | Default | Other profile |
+|---|---|---|
+| Login | `%USERPROFILE%\.claude\.credentials.json` | `<configDir>\.credentials.json` |
+| Identity | `%USERPROFILE%\.claude.json` | `<configDir>\.claude.json` |
+| Saved logins | `cc-vault\<account id>.bin` | `cc-vault\<profile id>\<account id>.bin` |
+| Launch line (PowerShell) | `claude` | `$env:CLAUDE_CONFIG_DIR = '<configDir>'; claude` |
+
+`auto_switch_logs.db` gains the nullable text columns `profile_id` (NULL is Default), `from_id` and
+`to_id`, added when an older database is opened; its rows read as Default's.
 
 ## Claude Desktop switch
 
@@ -526,13 +539,15 @@ single-instance mutex). Check each pane:
 - **Dashboard:** five cards: alice (pinned, Pro), bob (Max 5x, green Claude Code dot, Fable ring at 40%),
   carol (5h at 100%), dave (expired, pasted-key hint), erin (expired, scanned-browser hint).
 - **Account page (bob):** summary gauges, History chart with a reset inside the last 24 h and a limited
-  point, Reset Cycles list, Pin / Re-sync / Remove with inline confirmation.
-- **Overview:** one line per account with data, `(no data)` chips for alice, dave and erin, hover card,
-  pan and window chips.
+  point, Reset Cycles list, Open Usage Page, Profiles buttons; Pin / Re-sync / Remove.
+- **Overview:** one line per account with data, the legend rows toggle a line, hover card,
+  pan and window chips; Speed shows %/h per account and a bold Total.
 - **Settings > Accounts:** Add Account wizard (extension / scan / paste), Re-sync All progress `(n/5)`,
-  the trash button, kind labels (Default, Browser extension (Microsoft Edge), Pasted key, Work).
+  the trash button, kind labels (Google Chrome profile "Default", Browser extension (Microsoft Edge), Pasted key).
 - **Settings > General:** About header, info tips on Enable auto refresh and Interval, interval stepper,
-  Launch at startup, Updates card, Reset All Settings with confirmation (accounts, logs and launch at
+  Open at login, Updates card, Reset All Settings with confirmation (accounts, logs and launch at
   startup kept). The stepper and Reset write the real `settings.json`, even under FAKE_ROWS.
-- **Help:** the seven topic chips and their cards.
+- **Help:** the topic chips and their cards; search highlights matches, Esc clears it.
+- **Profile page:** launch line, login warnings, member cards with their "..." menu, Auto Switch.
+- **Settings > Profiles:** Add Profile sheet, rename, delete.
 - **Tray flyout:** left-click the tray icon; cards fit, Quit confirmation.

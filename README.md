@@ -267,7 +267,7 @@ apps/macos/       SwiftUI menu bar app, tests, and the Swift helper binary
 apps/linux/       Rust workspace: the shared core plus the Linux helper binary.
                   Drives the same bash CLI. apps/linux/gnome-extension/ is a
                   GNOME Shell panel indicator built on the same helper.
-apps/windows/     Rust workspace for Windows: the Slint tray app, the
+apps/windows/     Rust workspace for Windows: the gpui tray app, the
                   native-messaging bridge, and the browser extension
 contract/         Behaviour shared across platforms: docs plus executable cases
 cli/              claude-dashboard-cli, the bash terminal dashboard

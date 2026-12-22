@@ -14,7 +14,7 @@ jobs:
           bash scripts/test-sync-version.sh
           bash scripts/test-release-workflow.sh
           bash scripts/test-no-codename.sh
-      - uses: dtolnay/rust-toolchain@1.98.0
+      - uses: dtolnay/rust-toolchain@1.100.1
         with:
           components: clippy
       - name: Test and lint apps/linux (core + helper)
@@ -37,7 +37,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.98.0
+      - uses: dtolnay/rust-toolchain@1.100.1
         with:
           components: clippy
       - uses: actions/setup-node@v7
@@ -52,7 +52,7 @@ jobs:
           cargo test --workspace
           cargo clippy --all-targets -- -D warnings
       # GUI rendering is not covered by CI (no display); it is verified by the
-      # run-checks. These steps prove the Slint app compiles and its non-UI
+      # run-checks. These steps prove the gpui app compiles and its non-UI
       # helper tests (merge_errors, single-instance, popover_origin,
       # render_tray_icon) pass.
       - name: Build the Windows app

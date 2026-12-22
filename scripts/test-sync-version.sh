@@ -62,7 +62,7 @@ for member in claude-dashboard claude-dashboard-bridge claude-dashboard-core; do
     got="$(awk -v m="$member" '$0 == "name = \"" m "\"" { getline; print; exit }' "$T1/apps/windows/Cargo.lock")"
     [[ "$got" == 'version = "9.9.9"' ]] && ok "windows Cargo.lock bumped ($member)" || ko "windows Cargo.lock bumped ($member)"
 done
-# Third-party crates (slint etc.) sit at the old version; only the three members may move.
+# Third-party crates (gpui etc.) sit at the old version; only the three members may move.
 grep -c '^version = "9.9.9"' "$T1/apps/windows/Cargo.lock" | { read -r n; [[ "$n" -eq 3 ]]; } && ok "only 3 lock entries changed" || ko "only 3 lock entries changed"
 rm -rf "$T1"
 

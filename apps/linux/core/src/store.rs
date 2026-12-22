@@ -647,6 +647,13 @@ impl UsageLogStore {
         );
     }
 
+    /// Runs `f`'s records as one transaction (one disk sync, not one each). For bulk writes.
+    pub fn batch(&mut self, f: impl FnOnce(&mut Self)) {
+        let _ = self.conn.execute_batch("BEGIN");
+        f(self);
+        let _ = self.conn.execute_batch("COMMIT");
+    }
+
     /// Deletes every row logged before `cutoff_unix` (macOS `deleteOlderThan`, run at
     /// launch with now - 90 days). Best-effort: a SQLite failure deletes nothing.
     pub fn delete_older_than(&mut self, cutoff_unix: f64) {

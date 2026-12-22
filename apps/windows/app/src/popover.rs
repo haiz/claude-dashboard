@@ -84,22 +84,24 @@ pub fn work_area_near(tray_rect: Rect) -> Rect {
     Rect { x: w.left, y: w.top, width: w.right - w.left, height: w.bottom - w.top }
 }
 
-fn hwnd_of(window: &slint::Window) -> Option<isize> {
-    let binding = window.window_handle();
-    let handle = binding.window_handle().ok()?;
+/// The Win32 handle of a gpui window.
+pub fn hwnd_of(window: &gpui::Window) -> Option<isize> {
+    // gpui's own `window_handle` returns its handle type: name the trait.
+    let handle = HasWindowHandle::window_handle(window).ok()?;
     match handle.as_raw() {
         RawWindowHandle::Win32(h) => Some(h.hwnd.get()),
         _ => None,
     }
 }
 
-/// One-time styling of the flyout: rounded corners, hidden from the taskbar.
-pub fn style_flyout(window: &slint::Window) {
+/// One-time styling of the flyout: rounded corners, no frame (gpui's popup style gets a caption
+/// from Windows, which would eat into the content), hidden from the taskbar.
+pub fn style_flyout(hwnd: isize) {
     use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_TOOLWINDOW,
+        GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, GWL_STYLE, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+        SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WS_EX_TOOLWINDOW, WS_POPUP,
     };
-    let Some(hwnd) = hwnd_of(window) else { return };
     let hwnd = hwnd as *mut core::ffi::c_void;
     let round: i32 = 2; // DWMWCP_ROUND
     unsafe {
@@ -111,30 +113,44 @@ pub fn style_flyout(window: &slint::Window) {
         );
         let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
         SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | WS_EX_TOOLWINDOW as isize);
+        SetWindowLongPtrW(hwnd, GWL_STYLE, WS_POPUP as isize);
+        let keep = SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED;
+        SetWindowPos(hwnd, std::ptr::null_mut(), 0, 0, 0, 0, keep);
     }
 }
 
 /// Bring the flyout to the foreground so focus-loss can be detected.
-pub fn focus_flyout(window: &slint::Window) {
+pub fn focus_flyout(hwnd: isize) {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        SetForegroundWindow, SetWindowPos, HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE,
+        SetForegroundWindow, SetWindowPos, HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
     };
-    if let Some(hwnd) = hwnd_of(window) {
-        let hwnd = hwnd as *mut core::ffi::c_void;
-        unsafe {
-            SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
-            SetForegroundWindow(hwnd);
-        }
+    let hwnd = hwnd as *mut core::ffi::c_void;
+    unsafe {
+        SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+        SetForegroundWindow(hwnd);
+    }
+}
+
+/// Moves and resizes the flyout (physical pixels) without activating it.
+pub fn place_flyout(hwnd: isize, at: Point, size: Size) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE};
+    unsafe {
+        SetWindowPos(hwnd as *mut core::ffi::c_void, HWND_TOPMOST, at.x, at.y, size.width, size.height, SWP_NOACTIVATE);
+    }
+}
+
+/// Brings any window of ours to the foreground (needs the second instance's
+/// `AllowSetForegroundWindow`, or that we already may take it).
+pub fn raise(hwnd: isize) {
+    unsafe {
+        windows_sys::Win32::UI::WindowsAndMessaging::SetForegroundWindow(hwnd as *mut core::ffi::c_void);
     }
 }
 
 /// True when the flyout window is no longer the foreground window.
-pub fn lost_focus(window: &slint::Window) -> bool {
+pub fn lost_focus(hwnd: isize) -> bool {
     use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
-    match hwnd_of(window) {
-        Some(h) => unsafe { GetForegroundWindow() as isize != h },
-        None => false,
-    }
+    unsafe { GetForegroundWindow() as isize != hwnd }
 }
 
 #[cfg(test)]

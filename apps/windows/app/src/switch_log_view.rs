@@ -2,21 +2,34 @@
 //! switch, failed attempt and no-candidate stretch, and every Switch button press, newest
 //! first, each tagged Auto or Manual.
 
-use claude_dashboard_core::auto_switch_log::{Entry, Outcome, SwitchTarget};
+use claude_dashboard_core::auto_switch_log::{Entry, EntryIds, LoggedRow, Outcome, SwitchTarget, Trigger};
 
-use crate::UiSwitchRow;
+use crate::profiles::shown;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct UiSwitchRow {
+    pub time: String,
+    pub trigger: String,
+    pub accounts: String,
+    pub desktop: bool,
+    pub reason: String,
+    pub detail: String,
+    pub outcome: String,
+    /// 0 switched, 1 failed, 2 no candidate or skipped.
+    pub kind: i32,
+}
 
 /// The rows for `entries` (newest first). Times are local, shifted by `local_offset_s`.
-pub fn rows(entries: &[Entry], local_offset_s: f64) -> Vec<UiSwitchRow> {
+pub fn rows<'a>(entries: impl IntoIterator<Item = &'a Entry>, local_offset_s: f64) -> Vec<UiSwitchRow> {
     entries
-        .iter()
+        .into_iter()
         .map(|e| UiSwitchRow {
-            time: crate::ping_log_view::medium_date_time(e.date_unix + local_offset_s).into(),
+            time: crate::ping_log_view::medium_date_time(e.date_unix + local_offset_s),
             trigger: e.trigger.label().into(),
-            accounts: accounts(e.from_name.as_deref(), e.to_name.as_deref(), e.target == SwitchTarget::ClaudeDesktop).into(),
+            accounts: shown(&accounts(e.from_name.as_deref(), e.to_name.as_deref(), e.target == SwitchTarget::ClaudeDesktop)),
             desktop: e.target == SwitchTarget::ClaudeDesktop,
-            reason: e.reason.as_str().into(),
-            detail: e.detail.clone().unwrap_or_default().into(),
+            reason: shown(&e.reason),
+            detail: e.detail.as_deref().map(shown).unwrap_or_default(),
             outcome: e.outcome.label().into(),
             kind: match e.outcome {
                 Outcome::Switched => 0,
@@ -42,10 +55,36 @@ pub fn accounts(from: Option<&str>, to: Option<&str>, desktop: bool) -> String {
     }
 }
 
+/// Dev runs: one row of each kind, newest first.
+pub fn fake_rows(now: f64) -> Vec<LoggedRow> {
+    let other = crate::profiles::get().store().profiles().into_iter().nth(1).map(|p| p.id);
+    let row = |id: i64, ago: f64, trigger, target, outcome, from: Option<&str>, to: Option<&str>, reason: &str, detail: &str| LoggedRow {
+        entry: Entry {
+            id,
+            date_unix: now - ago,
+            trigger,
+            target,
+            outcome,
+            from_name: from.map(|n| format!("{n}@example.com")),
+            to_name: to.map(|n| format!("{n}@example.com")),
+            reason: reason.into(),
+            detail: (!detail.is_empty()).then(|| detail.into()),
+        },
+        ids: EntryIds { profile_id: if id == 2 { other.clone() } else { None }, ..EntryIds::default() },
+    };
+    use {Outcome::*, SwitchTarget::*, Trigger::*};
+    vec![
+        row(5, 900., Auto, ClaudeCode, Switched, Some("alice"), Some("bob"), "5h 96% >= 95%, tier 1", "bob@example.com: 5h 12%, 7d 48%"),
+        row(4, 5_400., Manual, ClaudeDesktop, Switched, None, Some("bob"), "Switch button", ""),
+        row(3, 5_410., Manual, ClaudeCode, Failed, Some("carol"), Some("bob"), "Switch button", "The saved login has expired."),
+        row(2, 40_000., Auto, ClaudeCode, NoCandidate, Some("alice"), None, "7d 99% >= 99%", "no account is under its limits"),
+        row(1, 90_000., Auto, ClaudeDesktop, Skipped, None, Some("alice"), "Claude Desktop is running", ""),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use claude_dashboard_core::auto_switch_log::{SwitchTarget, Trigger};
 
     fn e(outcome: Outcome, from: Option<&str>, to: Option<&str>, detail: Option<&str>) -> Entry {
         Entry {

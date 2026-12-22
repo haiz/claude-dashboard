@@ -1,24 +1,43 @@
-//! Overview pane: one line per selected account on shared axes. Reuses
-//! `chart::Interaction` for range/zoom/hover/size and `chart_model` for
-//! geometry; this module only adds the per-account series and the toggles.
+//! Overview pane: one line per shown account on shared axes, as usage or as speed (macOS
+//! `OverviewChartView` / `OverviewSpeedChart`). Reuses `chart::Interaction` for
+//! range/zoom/hover/size and `chart_model` for geometry; this module adds the per-account
+//! series, the legend toggles and the speed lines. The state lives in `Dash::overview`.
 
-use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use claude_dashboard_core::chart::{
-    limit_points, rate_at, weighted_average_rate, with_reset_transitions, Entry,
-};
+use claude_dashboard_core::chart::{limit_points, rate_at, weighted_average_rate, with_reset_transitions, Entry};
+use claude_dashboard_core::speed_series::{account_speed, total_speed, AccountSpeed, SpeedPoint};
 use claude_dashboard_core::store::UsageLogStore;
-use slint::{ComponentHandle, Model};
+use gpui::App;
 
-use crate::chart::{
-    now_ms, offset_ms, to_state, vis_with_context, Interaction, Mode, Tip, TipRow, View,
-};
-use crate::chart_model::{
-    format_stamp, interpolate, palette_slot, points_to_entries, series_path, x_to_ms,
-};
-use crate::{AppWindow, ChartLegendItem, ChartLine, ChartPoint};
+use crate::app::{dash, with};
+use crate::chart::{frame_top, now_ms, vis_with_context, Interaction, Tip, TipRow, View};
+use crate::chart_model::{format_stamp, interpolate, palette_slot, points_to_entries, series_path, x_to_ms};
+use crate::ui::post::post;
+
+/// One drawn line.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChartLine {
+    pub path: String,
+    /// Palette slot; [`TOTAL_SLOT`] is the bold primary-coloured Total.
+    pub slot: i32,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChartLegendItem {
+    pub id: String,
+    pub name: String,
+    pub email: String,
+    pub slot: i32,
+    pub on: bool,
+}
+
+pub const TOTAL_SLOT: i32 = -1;
+/// macOS `SpeedStep`, minutes.
+pub const STEPS: [i64; 4] = [6, 10, 20, 30];
+/// The Speed chart's smallest y-axis top (%/h).
+const MIN_SPEED_TOP: f64 = 10.0;
 
 /// macOS `OverviewChartView.initialPreset` (.fiveHour).
 const DEFAULT_PRESET: &str = "5h";
@@ -55,14 +74,21 @@ pub use claude_dashboard_core::speed_series::plan_weight;
 pub type OverviewView = (View, Vec<ChartLine>, Vec<ChartLegendItem>, Vec<(f64, f64)>);
 
 pub struct Overview {
-    inner: Interaction,
-    window: String,
+    pub inner: Interaction,
+    pub window: String,
     accounts: Vec<Account>,
     /// Accounts with at least one point in the loaded window (absent == no line).
     series: BTreeMap<String, Vec<Entry>>,
     /// The limited samples per account (red dot + warning).
     limited: BTreeMap<String, Vec<Entry>>,
     hidden: HashSet<String>,
+    /// Speed chart shown instead of Usage.
+    pub speed: bool,
+    pub step_min: i64,
+    /// Accounts of the picked profile; `None` = all accounts.
+    pub scope: Option<HashSet<String>>,
+    /// The first load finished (an empty chart then reads "No data yet").
+    pub has_loaded: bool,
 }
 
 impl Overview {
@@ -76,6 +102,10 @@ impl Overview {
             series: BTreeMap::new(),
             limited: BTreeMap::new(),
             hidden: HashSet::new(),
+            speed: false,
+            step_min: STEPS[0],
+            scope: None,
+            has_loaded: false,
         }
     }
 
@@ -88,12 +118,35 @@ impl Overview {
         self.series = series;
         self.limited = limited;
         self.inner.loaded(Vec::new(), now);
+        self.has_loaded = true;
+    }
+
+    /// On in the legend and inside the picked profile.
+    fn shown(&self, id: &str) -> bool {
+        !self.hidden.contains(id) && self.in_scope(id)
+    }
+
+    fn in_scope(&self, id: &str) -> bool {
+        self.scope.as_ref().is_none_or(|s| s.contains(id))
+    }
+
+    /// A new scope shows all of its accounts (macOS `onChange(of: scopedIds)`).
+    pub fn set_scope(&mut self, scope: Option<HashSet<String>>) {
+        if self.scope != scope {
+            self.scope = scope;
+            self.hidden.clear();
+        }
+    }
+
+    /// The picked profile has no account the app lists.
+    pub fn scope_is_empty(&self) -> bool {
+        self.scope.is_some() && !self.accounts.iter().any(|a| self.in_scope(&a.id))
     }
 
     /// Shown accounts with data, with their palette slot (by list position).
     fn selected(&self) -> impl Iterator<Item = (i32, &Account, &Vec<Entry>)> {
         self.accounts.iter().enumerate().filter_map(move |(i, a)| {
-            if self.hidden.contains(&a.id) {
+            if !self.shown(&a.id) {
                 return None;
             }
             self.series
@@ -110,6 +163,9 @@ impl Overview {
     }
 
     pub fn view(&self, local_offset_ms: f64) -> OverviewView {
+        if self.speed {
+            return self.speed_view(local_offset_ms);
+        }
         let mut v = self.inner.view(local_offset_ms);
         let sc = self.inner.scale();
         let range = self.inner.range;
@@ -128,10 +184,7 @@ impl Overview {
                         .map(|e| (sc.x(e.ms), sc.y(e.value))),
                 );
             }
-            lines.push(ChartLine {
-                path: path.as_str().into(),
-                slot,
-            });
+            lines.push(ChartLine { path, slot });
         }
 
         // As macOS: the dashed rule follows the pointer; the card lists every
@@ -142,7 +195,7 @@ impl Overview {
                 .accounts
                 .iter()
                 .enumerate()
-                .filter(|(_, a)| !self.hidden.contains(&a.id))
+                .filter(|(_, a)| self.shown(&a.id))
                 .map(|(i, a)| {
                     let es = self.series.get(&a.id).map(Vec::as_slice).unwrap_or(&[]);
                     TipRow {
@@ -173,68 +226,117 @@ impl Overview {
             None => ("Avg: --".to_string(), false),
         };
 
-        let legend = self
-            .accounts
+        (v, lines, self.legend(), limits)
+    }
+
+    fn legend(&self) -> Vec<ChartLegendItem> {
+        self.accounts
             .iter()
             .enumerate()
+            .filter(|(_, a)| self.in_scope(&a.id))
             .map(|(i, a)| ChartLegendItem {
-                id: a.id.as_str().into(),
-                name: a.name.as_str().into(),
+                id: a.id.clone(),
+                name: a.name.clone(),
                 // macOS shows the email only when the name is not already it.
-                email: if a.email == a.name {
-                    "".into()
-                } else {
-                    a.email.as_str().into()
-                },
+                email: if a.email == a.name { String::new() } else { a.email.clone() },
                 slot: palette_slot(i),
                 on: !self.hidden.contains(&a.id),
             })
+            .collect()
+    }
+
+    /// Speed: Max-equivalent %/h per account and their Total, straight lines between bucket
+    /// ends (rules in `contract/README.md`, "Speed series").
+    fn speed_view(&self, local_offset_ms: f64) -> OverviewView {
+        let mut v = self.inner.view(local_offset_ms);
+        let sc = self.inner.scale();
+        let range = self.inner.range;
+        let step_ms = self.step_min as f64 * 60_000.0;
+        let accounts: Vec<(i32, &Account, Vec<SpeedPoint>, f64)> = self
+            .selected()
+            .map(|(slot, a, e)| {
+                let p = account_speed(e, step_ms, local_offset_ms, range.from_ms, range.to_ms, a.weight / 10.0);
+                (slot, a, p, e.last().map_or(0.0, |x| x.ms))
+            })
             .collect();
-        (v, lines, legend, limits)
+        let inputs: Vec<AccountSpeed> =
+            accounts.iter().map(|(_, _, p, last)| AccountSpeed { points: p, last_entry_ms: *last }).collect();
+        let total = total_speed(&inputs, now_ms());
+        let top = speed_top(accounts.iter().flat_map(|a| a.2.iter()).chain(&total).map(|p| p.value));
+
+        let (y0, y1) = (sc.bottom, frame_top(&sc));
+        let y = |value: f64| y0 - (value / top) * (y0 - y1);
+        let path = |points: &[SpeedPoint]| -> String {
+            points
+                .iter()
+                .enumerate()
+                .map(|(i, p)| format!("{} {:.2} {:.2}", if i == 0 { "M" } else { "L" }, sc.x(p.end_ms), y(p.value)))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let mut lines: Vec<ChartLine> =
+            accounts.iter().filter(|a| !a.2.is_empty()).map(|a| ChartLine { path: path(&a.2), slot: a.0 }).collect();
+        if !total.is_empty() {
+            lines.push(ChartLine { path: path(&total), slot: TOTAL_SLOT });
+        }
+        let step = tick_step(top);
+        v.y_ticks = (0..)
+            .map(|i| step * f64::from(i))
+            .take_while(|t| *t <= top)
+            .map(|t| (y(t), format!("{t:.1}")))
+            .collect();
+
+        // The hovered bucket is the one with end - step < hover <= end, on the local clock.
+        v.tip = v.cross.map(|(hx, _)| {
+            let ms = x_to_ms(hx, &sc);
+            let end = ((ms + local_offset_ms) / step_ms).ceil() * step_ms - local_offset_ms;
+            let at = |p: &[SpeedPoint]| p.iter().find(|p| (p.end_ms - end).abs() < 1.0).map(|p| p.value);
+            let mut rows: Vec<TipRow> = accounts
+                .iter()
+                .map(|(slot, a, p, _)| TipRow { name: a.name.clone(), slot: *slot, value: at(p), rate: None })
+                .collect();
+            rows.push(TipRow { name: "Total".into(), slot: TOTAL_SLOT, value: at(&total), rate: None });
+            Tip { time: bucket_label(end, step_ms, now_ms(), local_offset_ms), rows }
+        });
+        v.line_path.clear();
+        v.range_time.clear();
+        v.range_usage.clear();
+        // macOS `showsAverageRate: !isSpeed`.
+        v.avg_text.clear();
+        v.empty = self.series.values().all(|s| s.is_empty());
+        (v, lines, self.legend(), Vec::new())
     }
 }
 
-thread_local! {
-    static STATE: RefCell<Option<Overview>> = const { RefCell::new(None) };
-    /// The chart reports its size on init, possibly before `overview_open` builds the state.
-    static LAST_SIZE: std::cell::Cell<Option<(f64, f64)>> = const { std::cell::Cell::new(None) };
+/// The y-axis top: 10% above the largest value, rounded up to a multiple of 5, at least 10.
+fn speed_top(values: impl Iterator<Item = f64>) -> f64 {
+    let max = values.fold(0.0, f64::max);
+    ((max * 1.1 / 5.0).ceil() * 5.0).max(MIN_SPEED_TOP)
 }
 
-fn push(app: &AppWindow, f: impl FnOnce(&mut Overview)) {
-    let out = STATE.with(|s| {
-        let mut s = s.borrow_mut();
-        let o = s.as_mut()?;
-        f(o);
-        let (v, lines, legend, limits) = o.view(offset_ms());
-        Some((v, lines, legend, limits, o.window.clone()))
-    });
-    if let Some((v, lines, legend, limits, window)) = out {
-        let mut st = to_state(&v);
-        st.limit_points = slint::ModelRc::new(slint::VecModel::from(
-            limits
-                .into_iter()
-                .map(|(x, y)| ChartPoint {
-                    x: x as f32,
-                    y: y as f32,
-                })
-                .collect::<Vec<_>>(),
-        ));
-        st.lines = slint::ModelRc::new(slint::VecModel::from(lines));
-        st.legend = slint::ModelRc::new(slint::VecModel::from(legend));
-        st.window = window.as_str().into();
-        app.set_overview(st);
+/// "14:00–14:06", with the day in front unless the bucket ends today.
+fn bucket_label(end_ms: f64, step_ms: f64, now_ms: f64, local_offset_ms: f64) -> String {
+    let stamp = |ms: f64| format_stamp(ms + local_offset_ms);
+    let (from, to) = (stamp(end_ms - step_ms), stamp(end_ms));
+    let clock = |s: &str| s.rsplit(' ').next().unwrap_or(s).to_string();
+    let day = |ms: f64| ((ms + local_offset_ms) / 86_400_000.0).floor();
+    let label = format!("{}\u{2013}{}", clock(&from), clock(&to));
+    if day(end_ms) == day(now_ms) {
+        return label;
+    }
+    match to.rsplit_once(' ') {
+        Some((d, _)) => format!("{d} {label}"),
+        None => label,
     }
 }
 
-fn accounts_of(app: &AppWindow) -> Vec<Account> {
-    let rows = app.get_account_rows();
-    (0..rows.row_count())
-        .filter_map(|i| rows.row_data(i))
-        .map(|r| Account {
-            id: r.id.to_string(),
-            name: r.name.to_string(),
-            email: r.email.to_string(),
-            weight: plan_weight(r.plan.as_str()),
+fn accounts_of(cx: &App) -> Vec<Account> {
+    let d = dash().read(cx);
+    d.rows
+        .iter()
+        .map(|r| {
+            let ui = d.ui_row(r);
+            Account { id: ui.id, name: ui.name, email: ui.email, weight: plan_weight(&ui.plan) }
         })
         .collect()
 }
@@ -271,169 +373,128 @@ fn read_all(code: i64, now: f64) -> (Series, Series) {
     (series, limited)
 }
 
-/// Read `series_all` for the current window on a worker; apply on the UI
-/// thread unless superseded.
-fn load(app: &AppWindow) {
+/// Reads the current window on a worker; applies on the UI thread unless superseded.
+fn load(cx: &App) {
     let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
-    let Some(window) = STATE.with(|s| s.borrow().as_ref().map(|o| o.window.clone())) else {
-        return;
-    };
-    let code = window_code(&window);
-    let weak = app.as_weak();
+    let Some(code) = dash().read(cx).overview.as_ref().map(|o| window_code(&o.window)) else { return };
     std::thread::spawn(move || {
         let now = now_ms();
         let (series, limited) = read_all(code, now);
-        let _ = slint::invoke_from_event_loop(move || {
-            if GENERATION.load(Ordering::SeqCst) != generation {
-                return;
-            }
-            if let Some(app) = weak.upgrade() {
-                push(&app, |o| o.loaded(series, limited, now));
+        post(move |cx| {
+            if GENERATION.load(Ordering::SeqCst) == generation {
+                update(cx, |o| o.loaded(series, limited, now));
             }
         });
     });
 }
 
-pub fn install(app: &AppWindow) {
-    {
-        let w = app.as_weak();
-        app.on_overview_open(move || {
-            let Some(app) = w.upgrade() else { return };
-            let accounts = accounts_of(&app);
-            // As macOS (@State): every visit starts on 5h with all accounts shown.
-            STATE.with(|s| {
-                let mut s = s.borrow_mut();
-                let mut o = Overview::new(DEFAULT_WINDOW, DEFAULT_PRESET, accounts, now_ms());
-                if let Some((cw, ch)) = LAST_SIZE.with(|l| l.get()) {
-                    o.inner.set_size(cw, ch);
-                }
-                *s = Some(o);
-            });
-            push(&app, |_| {});
-            load(&app);
-        });
-    }
-    {
-        let w = app.as_weak();
-        app.on_overview_close(move || {
-            GENERATION.fetch_add(1, Ordering::SeqCst);
-            if let Some(app) = w.upgrade() {
-                app.set_overview(Default::default());
-            }
-        });
-    }
-    {
-        let w = app.as_weak();
-        app.on_overview_window(move |win| {
-            let Some(app) = w.upgrade() else { return };
-            let win = win.to_string();
-            push(&app, |o| {
-                o.window = win;
-                o.series.clear();
-                o.limited.clear();
-                o.inner.clear_for_reload();
-            });
-            load(&app);
-        });
-    }
-    {
-        let w = app.as_weak();
-        app.on_overview_preset(move |p| {
-            let Some(app) = w.upgrade() else { return };
-            let p = p.to_string();
-            // The whole history is loaded: a preset only moves the range.
-            push(&app, |o| o.inner.set_preset(&p, now_ms()));
-        });
-    }
-    {
-        let w = app.as_weak();
-        app.on_overview_toggle(move |id| {
-            if let Some(app) = w.upgrade() {
-                push(&app, |o| o.toggle(&id));
-            }
-        });
-    }
-    {
-        let w = app.as_weak();
-        app.on_overview_size(move |cw, ch| {
-            LAST_SIZE.with(|l| l.set(Some((cw as f64, ch as f64))));
-            if let Some(app) = w.upgrade() {
-                push(&app, |o| o.inner.set_size(cw as f64, ch as f64));
-            }
-        });
-    }
-    {
-        let w = app.as_weak();
-        app.on_overview_hover(move |x, y| {
-            if let Some(app) = w.upgrade() {
-                push(&app, |o| {
-                    if x < 0.0 || y < 0.0 {
-                        o.inner.hover_off();
-                    } else {
-                        o.inner.hover_at(x as f64, y as f64);
-                    }
-                });
-            }
-        });
-    }
-    {
-        let w = app.as_weak();
-        app.on_overview_select(move |a, b| {
-            if let Some(app) = w.upgrade() {
-                push(&app, |o| o.inner.select(a as f64, b as f64));
-            }
-        });
-    }
-    {
-        let w = app.as_weak();
-        app.on_overview_pan(move |dx| {
-            if let Some(app) = w.upgrade() {
-                push(&app, |o| o.inner.pan_by_px(dx as f64));
-            }
-        });
-    }
-    {
-        let w = app.as_weak();
-        app.on_overview_toggle_mode(move || {
-            if let Some(app) = w.upgrade() {
-                push(&app, |o| {
-                    let next = if o.inner.mode == Mode::Pan {
-                        Mode::Zoom
-                    } else {
-                        Mode::Pan
-                    };
-                    o.inner.set_mode(next);
-                });
-            }
-        });
-    }
-    {
-        let w = app.as_weak();
-        app.on_overview_reset(move || {
-            if let Some(app) = w.upgrade() {
-                push(&app, |o| o.inner.reset());
-            }
-        });
-    }
+/// Runs `f` on the open pane (if any) and redraws.
+pub fn update(cx: &mut App, f: impl FnOnce(&mut Overview)) {
+    with(cx, |d, _| {
+        if let Some(o) = d.overview.as_mut() {
+            f(o);
+        }
+    });
+}
+
+/// As macOS (@State): every visit starts on 5h with all accounts shown.
+pub fn open(cx: &mut App) {
+    let accounts = accounts_of(cx);
+    with(cx, |d, _| {
+        let mut o = Overview::new(DEFAULT_WINDOW, DEFAULT_PRESET, accounts, now_ms());
+        (o.speed, o.step_min) = (d.overview_speed, d.overview_step);
+        o.set_scope(d.overview_scope_ids());
+        d.overview = Some(o);
+    });
+    load(cx);
+}
+
+pub fn close(cx: &mut App) {
+    GENERATION.fetch_add(1, Ordering::SeqCst);
+    with(cx, |d, _| d.overview = None);
+}
+
+pub fn set_window(cx: &mut App, window: &str) {
+    update(cx, |o| {
+        if o.window != window {
+            o.window = window.to_string();
+            o.series.clear();
+            o.limited.clear();
+            o.has_loaded = false;
+            o.inner.clear_for_reload();
+        }
+    });
+    load(cx);
 }
 
 /// A refresh finished: refresh the legend accounts, slide a following range to
 /// "now" and reload so fresh points show. No-op when the pane is not open.
-pub fn on_refresh(app: &AppWindow) {
-    if app.get_selection() != crate::Pane::Overview || STATE.with(|s| s.borrow().is_none()) {
+pub fn on_refresh(cx: &mut App) {
+    if dash().read(cx).overview.is_none() {
         return;
     }
-    let accounts = accounts_of(app);
-    push(app, |o| {
+    let accounts = accounts_of(cx);
+    let scope = dash().read(cx).overview_scope_ids();
+    update(cx, |o| {
         o.accounts = accounts;
+        o.set_scope(scope);
         o.inner.live_tick(now_ms());
     });
-    load(app);
+    load(cx);
+}
+
+/// The space between the speed axis' labels: the first of 1, 2, 5, 10, ... that leaves at most
+/// four of them.
+fn tick_step(top: f64) -> f64 {
+    let ten = 10f64.powf((top / 3.0).log10().floor());
+    [1.0, 2.0, 5.0, 10.0].map(|k| k * ten).into_iter().find(|s| *s >= top / 3.0).unwrap_or(top)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chart::Mode;
+
+    #[test]
+    fn speed_shows_accounts_then_a_total_and_no_average() {
+        let mut o = ov();
+        o.speed = true;
+        let (v, lines, _, limits) = o.view(0.0);
+        // Only a covers whole buckets; the Total follows it.
+        assert_eq!(lines.iter().map(|l| l.slot).collect::<Vec<_>>(), [0, TOTAL_SLOT]);
+        assert!(v.avg_text.is_empty() && limits.is_empty());
+        assert_eq!(v.y_ticks.iter().map(|t| t.1.as_str()).collect::<Vec<_>>(), ["0.0", "5.0", "10.0"]);
+    }
+
+    #[test]
+    fn speed_ticks_are_round_numbers() {
+        assert_eq!([10.0, 15.0, 20.0, 45.0, 100.0].map(tick_step), [5.0, 5.0, 10.0, 20.0, 50.0]);
+    }
+
+    #[test]
+    fn speed_axis_top_rounds_up_to_fives() {
+        assert_eq!(speed_top([1.0].into_iter()), 10.0);
+        assert_eq!(speed_top([19.0, 3.0].into_iter()), 25.0);
+    }
+
+    #[test]
+    fn bucket_labels_name_the_day_unless_today() {
+        let end = NOW + 6.0 * 60_000.0;
+        assert_eq!(bucket_label(end, 360_000.0, NOW + H, 0.0), "00:00\u{2013}00:06");
+        assert!(bucket_label(end, 360_000.0, NOW + 30.0 * H, 0.0).ends_with(" 00:00\u{2013}00:06"));
+    }
+
+    #[test]
+    fn a_scope_limits_lines_and_legend_and_resets_the_toggles() {
+        let mut o = ov();
+        o.toggle("a");
+        o.set_scope(Some(HashSet::from(["a".to_string()])));
+        let (_, lines, legend, _) = o.view(0.0);
+        assert_eq!((lines.len(), legend.len(), legend[0].on), (1, 1, true));
+        assert!(!o.scope_is_empty());
+        o.set_scope(Some(HashSet::new()));
+        assert!(o.scope_is_empty());
+    }
 
     const H: f64 = 3_600_000.0;
     const NOW: f64 = 1_000.0 * 86_400_000.0;

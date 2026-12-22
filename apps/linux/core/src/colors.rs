@@ -66,12 +66,18 @@ pub fn countdown_color(remaining_s: f64, total_s: f64) -> Rgb {
 /// takes it modulo the 12-colour palette; a seed that parses as a UUID gets
 /// exactly that colour. Any other seed (e.g. an email) sums its UTF-8 bytes.
 pub fn avatar_color(seed: &str) -> Rgb {
+    let (r, g, b) = AVATAR_PALETTE[avatar_index(seed)];
+    Rgb { r: r as f64 / 255.0, g: g as f64 / 255.0, b: b as f64 / 255.0 }
+}
+
+/// The palette index behind `avatar_color` (macOS `AccountAvatar.paletteIndex`), for a UI with
+/// its own system colours.
+pub fn avatar_index(seed: &str) -> usize {
     let sum: usize = match parse_uuid_bytes(seed) {
         Some(bytes) => bytes.iter().map(|b| *b as usize).sum(),
         None => seed.bytes().map(|b| b as usize).sum(),
     };
-    let (r, g, b) = AVATAR_PALETTE[sum % AVATAR_PALETTE.len()];
-    Rgb { r: r as f64 / 255.0, g: g as f64 / 255.0, b: b as f64 / 255.0 }
+    sum % AVATAR_PALETTE.len()
 }
 
 fn parse_uuid_bytes(s: &str) -> Option<[u8; 16]> {

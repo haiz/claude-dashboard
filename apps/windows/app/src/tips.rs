@@ -12,6 +12,13 @@ pub struct Tip {
 
 pub const TIPS: &[Tip] = &[
     Tip {
+        id: "launch-at-login",
+        summary: "Open Claude Dashboard when you log in to your PC.",
+        detail: "Off by default. When on, Windows starts the app in the tray after you log in. You can also change it in Task Manager > Startup apps.",
+        example: "Turn it on, restart your PC: the tray shows your usage without opening the app.",
+        help_topic: "refresh-updates",
+    },
+    Tip {
         id: "auto-refresh",
         summary: "Fetch usage for every account on a timer.",
         detail: "When on, the app fetches usage for all accounts every interval. When off, usage only updates when you press Refresh (auto switch still polls the active account near a limit).",
@@ -118,21 +125,6 @@ pub const TIPS: &[Tip] = &[
     },
 ];
 
-/// The Slint model behind `TipStore.tips`.
-pub fn model() -> slint::ModelRc<crate::TipData> {
-    let items: Vec<crate::TipData> = TIPS
-        .iter()
-        .map(|t| crate::TipData {
-            id: t.id.into(),
-            summary: t.summary.into(),
-            detail: t.detail.into(),
-            example: t.example.into(),
-            help_topic: t.help_topic.into(),
-        })
-        .collect();
-    slint::ModelRc::new(slint::VecModel::from(items))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -165,7 +157,7 @@ mod tests {
             assert!(
                 crate::help::TOPICS
                     .iter()
-                    .any(|(id, _)| *id == t.help_topic),
+                    .any(|topic| topic.id == t.help_topic),
                 "tip {} links unknown help topic {}",
                 t.id,
                 t.help_topic
@@ -208,8 +200,9 @@ mod tests {
 
     #[test]
     fn tip_ids_are_unique_and_cover_the_settings() {
-        assert_eq!(TIPS.len(), 15, "the 15 macOS SettingsTips");
+        assert_eq!(TIPS.len(), 16, "the 16 macOS SettingsTips");
         for id in [
+            "launch-at-login",
             "auto-refresh", "refresh-interval", "switch-desktop", "auto-switch-desktop", "show-burn-animals", "auto-ping", "auto-switch", "five-hour-threshold", "seven-day-threshold",
             "menu-bar-toggle", "critical-pace", "high-critical-pace", "quiet-hours", "time-zone", "auto-update",
         ] {

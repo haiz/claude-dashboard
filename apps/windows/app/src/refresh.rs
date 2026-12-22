@@ -106,7 +106,7 @@ pub struct FastPoll {
 }
 
 impl FastPoll {
-    pub const PERIOD: std::time::Duration = std::time::Duration::from_secs(crate::auto_switch::FAST_POLL_S);
+    pub const PERIOD: std::time::Duration = std::time::Duration::from_secs(claude_dashboard_core::auto_switch_controller::FAST_POLL_S);
 
     /// Starts the poll (keeping a running one's schedule) or stops it.
     pub fn update(&mut self, on: bool, now: std::time::Instant) {
@@ -174,11 +174,11 @@ pub fn stop_burn_poll_if_off(
     }
 }
 
-/// The one fetch a poll timeout sends: the Claude Code poll's account (`cc`, when that poll
-/// fired) and the burn poll's accounts (`burn`, when it fired), each once; `None` when empty.
-pub fn poll_nudge(cc: Option<String>, burn: &[String]) -> Option<Nudge> {
-    let mut ids: Vec<String> = cc.into_iter().collect();
-    for id in burn {
+/// The one fetch a poll timeout sends: the Claude Code poll's accounts (`cc`, when that poll
+/// fired) and the burn poll's (`burn`, when it fired), each once; `None` when empty.
+pub fn poll_nudge(cc: &[String], burn: &[String]) -> Option<Nudge> {
+    let mut ids: Vec<String> = Vec::new();
+    for id in cc.iter().chain(burn) {
         if !ids.contains(id) {
             ids.push(id.clone());
         }
@@ -728,10 +728,10 @@ mod tests {
     #[test]
     fn poll_nudge_unions_fired_targets_once() {
         let ids = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert_eq!(poll_nudge(None, &[]), None);
-        assert_eq!(poll_nudge(Some("a".into()), &[]), Some(Nudge::Some(ids(&["a"]))));
-        assert_eq!(poll_nudge(None, &ids(&["b", "c"])), Some(Nudge::Some(ids(&["b", "c"]))));
-        assert_eq!(poll_nudge(Some("b".into()), &ids(&["a", "b"])), Some(Nudge::Some(ids(&["b", "a"]))));
+        assert_eq!(poll_nudge(&[], &[]), None);
+        assert_eq!(poll_nudge(&ids(&["a"]), &[]), Some(Nudge::Some(ids(&["a"]))));
+        assert_eq!(poll_nudge(&[], &ids(&["b", "c"])), Some(Nudge::Some(ids(&["b", "c"]))));
+        assert_eq!(poll_nudge(&ids(&["b"]), &ids(&["a", "b"])), Some(Nudge::Some(ids(&["b", "a"]))));
     }
 
     const NOW: f64 = 1_000_000.0;

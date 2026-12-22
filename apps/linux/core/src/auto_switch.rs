@@ -287,8 +287,15 @@ fn most_wasteful<'a>(list: impl Iterator<Item = &'a Account>) -> Option<&'a Acco
     })
 }
 
-/// `pick_index(n)` returns an index in `0..n`; production passes a random pick.
-pub fn decide(s: &Snapshot, mut pick_index: impl FnMut(usize) -> usize) -> Decision {
+/// `decide_shared` with no other profile to avoid.
+pub fn decide(s: &Snapshot, pick_index: impl FnMut(usize) -> usize) -> Decision {
+    decide_shared(s, &HashSet::new(), pick_index)
+}
+
+/// `pick_index(n)` returns an index in `0..n`; production passes a random pick. `busy` (macOS
+/// `busyElsewhere`): the accounts active in the other profiles in use. Only the threshold tiers
+/// look at it; high critical, home and critical ignore it (`contract/profiles.md`).
+pub fn decide_shared(s: &Snapshot, busy: &HashSet<String>, pick_index: impl FnMut(usize) -> usize) -> Decision {
     let Some(active) = s.accounts.iter().find(|a| a.is_active) else {
         return Decision::Stay(StayReason::NoActiveAccount);
     };
@@ -335,30 +342,150 @@ pub fn decide(s: &Snapshot, mut pick_index: impl FnMut(usize) -> usize) -> Decis
         return Decision::Stay(StayReason::NearReset);
     }
 
-    let tier1: Vec<&&Account> =
-        candidates.iter().filter(|a| a.five_hour() < TIER_FIVE_HOUR_LIMIT && a.seven_day() < TIER_SEVEN_DAY_LIMIT).collect();
-    if !tier1.is_empty() {
-        let scored: Vec<(&&&Account, f64)> = tier1.iter().map(|a| (a, a.usage.map_or(0.0, |u| score(&u, s.now)))).collect();
-        let top = scored.iter().map(|(_, sc)| *sc).fold(0.0, f64::max);
-        let group: Vec<&&&Account> = scored.iter().filter(|(_, sc)| *sc >= GROUP_RATIO * top).map(|(a, _)| *a).collect();
-        let index = pick_index(group.len()).min(group.len() - 1);
-        return Decision::SwitchTo(group[index].id.clone(), Reason::Threshold(1));
+    match threshold_target(&candidates, busy, s.now, pick_index) {
+        Some((id, tier)) => Decision::SwitchTo(id, Reason::Threshold(tier)),
+        None => Decision::Stay(StayReason::NoCandidate),
     }
-    // Tier 1 is empty, so every candidate under 99 on 7d has 5h >= 91.
-    if let Some(pick) = candidates
+}
+
+/// Who takes over Claude Code when a profile's active account is removed (macOS `ReplacementTarget`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReplacementTarget {
+    pub id: String,
+    /// At 100% in a window, or its usage is stale or unknown.
+    pub is_used_up: bool,
+    /// When a used-up account can take over again; `None` when unknown.
+    pub resets_at: Option<f64>,
+}
+
+/// The replacement for `removed_id`: the threshold tiers' pick (tier 1's random pick is the first
+/// of the top group, so a dialog can name the account that is then used), else the ready, usable,
+/// not excluded member whose blocking window resets soonest (an unknown reset is soonest; ties by
+/// lower 7d, then list order), else `None`.
+pub fn replacement_target(
+    removed_id: &str,
+    accounts: &[Account],
+    excluded: &HashSet<String>,
+    busy: &HashSet<String>,
+    now: f64,
+) -> Option<ReplacementTarget> {
+    let candidates: Vec<&Account> = accounts.iter().filter(|a| a.id != removed_id && is_candidate(a, excluded)).collect();
+    if let Some((id, _)) = threshold_target(&candidates, busy, now, |_| 0) {
+        return Some(ReplacementTarget { id, is_used_up: false, resets_at: None });
+    }
+    let soonest = |r: Option<f64>| r.unwrap_or(f64::NEG_INFINITY);
+    accounts
         .iter()
-        .filter(|a| a.seven_day() < TIER_SEVEN_DAY_LIMIT)
-        .min_by(|a, b| a.five_hour().total_cmp(&b.five_hour()))
-    {
-        return Decision::SwitchTo(pick.id.clone(), Reason::Threshold(2));
-    }
-    if let Some(pick) = candidates
+        .filter(|a| {
+            a.id != removed_id
+                && !a.is_active
+                && a.availability == Some(Availability::Ready)
+                && a.is_usable
+                && !excluded.contains(&a.id)
+        })
+        .map(|a| (a, blocking_reset(a)))
+        .min_by(|(a, ra), (b, rb)| {
+            soonest(*ra).total_cmp(&soonest(*rb)).then(a.seven_day().total_cmp(&b.seven_day()))
+        })
+        .map(|(a, resets_at)| ReplacementTarget { id: a.id.clone(), is_used_up: true, resets_at })
+}
+
+/// The latest `resets_at` among the windows at 100%; `None` when there is none.
+fn blocking_reset(a: &Account) -> Option<f64> {
+    let u = a.usage?;
+    [u.five_hour, u.seven_day]
         .iter()
-        .min_by(|a, b| a.seven_day().total_cmp(&b.seven_day()).then(a.five_hour().total_cmp(&b.five_hour())))
-    {
-        return Decision::SwitchTo(pick.id.clone(), Reason::Threshold(3));
+        .filter(|w| w.utilization >= 100.0)
+        .filter_map(|w| w.resets_at)
+        .max_by(f64::total_cmp)
+}
+
+/// The threshold tiers, healthiest first. Within a tier the candidates not in `busy` are tried
+/// before the busy ones, so a healthier tier always wins and, at equal tier, an idle account wins.
+fn threshold_target(
+    candidates: &[&Account],
+    busy: &HashSet<String>,
+    now: f64,
+    mut pick_index: impl FnMut(usize) -> usize,
+) -> Option<(String, u8)> {
+    let idle: Vec<&Account> = candidates.iter().copied().filter(|a| !busy.contains(&a.id)).collect();
+    (1..=3).find_map(|tier| {
+        tier_target(tier, &idle, now, &mut pick_index)
+            .or_else(|| tier_target(tier, candidates, now, &mut pick_index))
+            .map(|a| (a.id.clone(), tier))
+    })
+}
+
+/// One tier's pick: 1 = 5h < 91 and 7d < 99 (random within `GROUP_RATIO` of the top score),
+/// 2 = 7d < 99 with the lowest 5h, 3 = the lowest 7d. Tiers 2 and 3 are only reached when no
+/// candidate is in a healthier tier, so they need no upper-tier exclusion.
+fn tier_target<'a>(
+    tier: u8,
+    pool: &[&'a Account],
+    now: f64,
+    pick_index: &mut impl FnMut(usize) -> usize,
+) -> Option<&'a Account> {
+    let under_week = |a: &&'a Account| a.seven_day() < TIER_SEVEN_DAY_LIMIT;
+    match tier {
+        1 => {
+            let scored: Vec<(&Account, f64)> = pool
+                .iter()
+                .copied()
+                .filter(|a| a.five_hour() < TIER_FIVE_HOUR_LIMIT && under_week(a))
+                .map(|a| (a, a.usage.map_or(0.0, |u| score(&u, now))))
+                .collect();
+            let top = scored.iter().map(|(_, sc)| *sc).fold(0.0, f64::max);
+            let group: Vec<&Account> = scored.iter().filter(|(_, sc)| *sc >= GROUP_RATIO * top).map(|(a, _)| *a).collect();
+            if group.is_empty() {
+                return None;
+            }
+            let index = pick_index(group.len()).min(group.len() - 1);
+            Some(group[index])
+        }
+        2 => pool.iter().copied().filter(under_week).min_by(|a, b| a.five_hour().total_cmp(&b.five_hour())),
+        _ => pool
+            .iter()
+            .copied()
+            .min_by(|a, b| a.seven_day().total_cmp(&b.seven_day()).then(a.five_hour().total_cmp(&b.five_hour()))),
     }
-    Decision::Stay(StayReason::NoCandidate)
+}
+
+/// Why auto switch had nowhere to go: every other account `is_candidate` rejects, with its first
+/// reason; `None` when nothing was skipped (macOS `CandidateDiagnosis`).
+///
+/// ```text
+/// skipped_candidates(&accounts, &excluded)
+/// // "Skipped: b@x.com (no saved login), c@x.com (7d at 100%)"
+/// ```
+pub fn skipped_candidates(accounts: &[Account], excluded: &HashSet<String>) -> Option<String> {
+    let items: Vec<String> =
+        accounts.iter().filter_map(|a| skip_reason(a, excluded).map(|r| format!("{} ({r})", a.display_name))).collect();
+    (!items.is_empty()).then(|| format!("Skipped: {}", items.join(", ")))
+}
+
+fn skip_reason(a: &Account, excluded: &HashSet<String>) -> Option<&'static str> {
+    if a.is_active {
+        return None;
+    }
+    match a.availability {
+        Some(Availability::NotCaptured) => return Some("no saved login"),
+        Some(Availability::LoginExpired) => return Some("login expired"),
+        Some(Availability::NeedsLogin) => return Some("needs /login"),
+        _ => {}
+    }
+    if excluded.contains(&a.id) {
+        Some("excluded or cooling down")
+    } else if !a.is_usable {
+        Some("account expired")
+    } else if !a.is_fresh || a.usage.is_none() {
+        Some("usage not fresh")
+    } else if a.five_hour() >= 100.0 {
+        Some("5h at 100%")
+    } else if a.seven_day() >= 100.0 {
+        Some("7d at 100%")
+    } else {
+        None
+    }
 }
 
 #[cfg(test)]
@@ -782,5 +909,118 @@ mod tests {
         let b = || acct("b", 0.0, 10.0);
         assert_eq!(d(&snap(vec![near(95.0, 10.0, 5.0 * MIN, &[(6.0 * MIN, 95.0), (0.0, 95.0)]), b()])), to("b", T1));
         assert_eq!(d(&home_of(snap(vec![near(95.0, 99.0, 5.0 * MIN, &[(6.0 * MIN, 95.0), (0.0, 95.0)]), b()]))), to("b", T1));
+    }
+
+    // Replacement (macOS `testReplacement...` / `testFallback...`)
+
+    fn repl(accounts: &[Account], excluded: &[&str], busy: &[&str]) -> Option<ReplacementTarget> {
+        let set = |ids: &[&str]| ids.iter().map(|s| s.to_string()).collect::<HashSet<_>>();
+        replacement_target("a", accounts, &set(excluded), &set(busy), NOW)
+    }
+
+    fn picked(id: &str) -> Option<ReplacementTarget> {
+        Some(ReplacementTarget { id: id.into(), is_used_up: false, resets_at: None })
+    }
+
+    fn used_up(id: &str, resets_at: Option<f64>) -> Option<ReplacementTarget> {
+        Some(ReplacementTarget { id: id.into(), is_used_up: true, resets_at })
+    }
+
+    fn full(name: &str, seven: f64, five_resets: Option<f64>) -> Account {
+        mk(name, A { five: 100.0, seven, five_resets, ..A::default() })
+    }
+
+    #[test]
+    fn replacement_is_the_best_tier_and_never_the_removed_or_excluded_account() {
+        let list = [active("a", 10.0, 10.0), acct("b", 95.0, 10.0), acct("c", 10.0, 10.0)];
+        assert_eq!(repl(&list, &[], &[]), picked("c"));
+        assert_eq!(repl(&list, &["c"], &[]), picked("b"));
+        assert_eq!(repl(&list, &["b", "c"], &[]), None);
+        assert_eq!(repl(&[acct("a", 0.0, 0.0)], &[], &[]), None, "the removed account, even when not active");
+    }
+
+    #[test]
+    fn replacement_prefers_idle_in_a_tier_but_a_healthier_tier_first() {
+        let list = [active("a", 10.0, 10.0), acct("b", 10.0, 10.0), acct("c", 10.0, 10.0)];
+        assert_eq!(repl(&list, &[], &["b"]), picked("c"));
+        let list = [active("a", 10.0, 10.0), acct("b", 10.0, 10.0), acct("c", 95.0, 10.0)];
+        assert_eq!(repl(&list, &[], &["b"]), picked("b"));
+    }
+
+    #[test]
+    fn replacement_needs_a_ready_usable_member() {
+        let not_ready = mk("b", A { availability: Some(Availability::NotCaptured), ..A::default() });
+        let unusable = mk("c", A { usable: false, ..A::default() });
+        assert_eq!(repl(&[active("a", 0.0, 0.0), not_ready, unusable], &[], &[]), None);
+    }
+
+    #[test]
+    fn used_up_fallback_takes_the_soonest_blocking_reset() {
+        let a = active("a", 0.0, 0.0);
+        let list = [a.clone(), full("b", 10.0, Some(NOW + 500.0)), full("c", 10.0, Some(NOW + 100.0))];
+        assert_eq!(repl(&list, &[], &[]), used_up("c", Some(NOW + 100.0)));
+        // Both windows full: the later reset blocks. c's 7d reset is below 100%, so it does not count.
+        let both = mk("b", A { five: 100.0, seven: 100.0, five_resets: Some(NOW + 10.0), seven_resets: Some(NOW + DAY), ..A::default() });
+        let list = [a.clone(), both, full("c", 10.0, Some(NOW + 500.0))];
+        assert_eq!(repl(&list, &[], &[]), used_up("c", Some(NOW + 500.0)));
+        // Unknown is soonest; an unknown reset beside a dated one adds nothing.
+        let list = [a.clone(), full("b", 10.0, Some(NOW + 1.0)), full("c", 10.0, None)];
+        assert_eq!(repl(&list, &[], &[]), used_up("c", None));
+        // A candidate always beats the fallback.
+        let list = [a, full("b", 10.0, None), acct("c", 99.0, 99.5)];
+        assert_eq!(repl(&list, &[], &[]), picked("c"));
+    }
+
+    #[test]
+    fn used_up_ties_go_to_the_lower_week_then_list_order() {
+        let a = active("a", 0.0, 0.0);
+        let t = Some(NOW + 60.0);
+        assert_eq!(repl(&[a.clone(), full("b", 50.0, t), full("c", 20.0, t)], &[], &[]), used_up("c", t));
+        assert_eq!(repl(&[a, full("b", 20.0, t), full("c", 20.0, t)], &[], &[]), used_up("b", t));
+    }
+
+    #[test]
+    fn used_up_covers_stale_and_missing_usage() {
+        let mut stale = acct("b", 10.0, 10.0);
+        stale.is_fresh = false;
+        assert_eq!(repl(&[active("a", 0.0, 0.0), stale], &[], &[]), used_up("b", None));
+        let unknown = mk("b", A { has_usage: false, ..A::default() });
+        assert_eq!(repl(&[active("a", 0.0, 0.0), unknown], &[], &[]), used_up("b", None));
+    }
+
+    // Diagnosis (macOS `CandidateDiagnosisTests`)
+
+    #[test]
+    fn diagnosis_names_each_skipped_account_with_its_first_reason() {
+        let with = |n: &str, av| mk(n, A { availability: Some(av), ..A::default() });
+        let mut stale = acct("e", 0.0, 0.0);
+        stale.is_fresh = false;
+        let list = [
+            active("me", 100.0, 100.0),
+            with("a", Availability::NotCaptured),
+            with("b", Availability::LoginExpired),
+            with("c", Availability::NeedsLogin),
+            mk("d", A { usable: false, ..A::default() }),
+            stale,
+            acct("f", 100.0, 100.0),
+            acct("g", 0.0, 100.0),
+            acct("ok", 0.0, 0.0),
+        ];
+        assert_eq!(
+            skipped_candidates(&list, &HashSet::new()).as_deref(),
+            Some("Skipped: a (no saved login), b (login expired), c (needs /login), d (account expired), \
+                  e (usage not fresh), f (5h at 100%), g (7d at 100%)")
+        );
+    }
+
+    #[test]
+    fn diagnosis_excluded_comes_after_a_missing_login_and_none_when_nothing_was_skipped() {
+        let ex: HashSet<String> = ["b".to_string(), "c".to_string()].into();
+        let c = mk("c", A { availability: Some(Availability::NotCaptured), ..A::default() });
+        assert_eq!(
+            skipped_candidates(&[active("a", 0.0, 0.0), acct("b", 0.0, 0.0), c], &ex).as_deref(),
+            Some("Skipped: b (excluded or cooling down), c (no saved login)")
+        );
+        assert_eq!(skipped_candidates(&[active("a", 100.0, 0.0)], &ex), None);
     }
 }

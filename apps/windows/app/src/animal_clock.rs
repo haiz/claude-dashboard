@@ -1,31 +1,24 @@
-//! The one app-wide burn-animal clock (spec "Shared phase"). A single UI-thread `slint::Timer`
-//! at 12 fps publishes core's `AnimalDisplayPhase` to the Slint `BurnAnimalClock` global of the
-//! main window and the flyout; every 5h ring reads that global, so all cards share one phase,
-//! a card that becomes eligible joins it, and a row refresh never restarts the animation.
+//! The one app-wide burn-animal clock (spec "Shared phase"): every 5h ring draws the same
+//! [`ClockFrame`], so all cards share one phase and a card that becomes eligible joins it.
 //!
-//! The timer runs only while it shows something: Show burn-rate animals on, a window visible,
-//! and some row's 5h ring eligible (`animal-asset != ""` and the clock at or before
-//! `animal-expires-at`). Each tick re-checks, so it stops after the last ring's 600 s lapse
-//! without a refresh. Stopped, the global is [`ClockFrame::IDLE`]: percentages only.
-//!
-//! A tick writes the global only when what it draws changes ([`ClockFrame::drawn`]): during
-//! the 5.5 s percent-only part of the cycle nothing is written, so nothing redraws. A minimized
-//! main window keeps the (cheap) tick but skips the writes, so restoring it resumes at once.
-//!
-//!     animal_clock::sync(&app, pop.as_ref()); // rows, the setting or a window's visibility changed
+//! A 12 fps task redraws the windows only while it shows something: Show burn-rate animals on,
+//! a window open, and some row's 5h ring eligible. Each tick re-checks, so it stops after the
+//! last ring's 600 s lapse without a refresh. A tick redraws only when what the rings draw
+//! changes ([`ClockFrame::drawn`]): nothing during the percent-only part of the cycle.
 
 use std::time::Duration;
 
 use claude_dashboard_core::animal_display::{AnimalDisplayPhase, FRAME_RATE};
-use slint::{ComponentHandle, Model};
+use gpui::App;
 
-use crate::{animal_assets, AppWindow, BurnAnimalClock, PopoverWindow};
+use crate::app::with;
+use crate::{animal_assets, model};
 
-/// What the `BurnAnimalClock` global holds at one instant. Pure.
+/// What every 5h ring draws at one instant. Pure.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ClockFrame {
     /// `animal_assets::monotonic_now()`, compared with each row's `animal-expires-at`.
-    pub clock: f32,
+    pub clock: f64,
     /// The phase samples an animal frame (5.5 s to 10 s of the 10 s cycle).
     pub sampled: bool,
     pub percent_opacity: f32,
@@ -62,7 +55,7 @@ impl ClockFrame {
             None => (false, (0, 0)),
         };
         ClockFrame {
-            clock: clock as f32,
+            clock,
             sampled,
             percent_opacity: p.percentage_opacity as f32,
             animal_opacity: p.animal_opacity as f32,
@@ -75,8 +68,8 @@ impl ClockFrame {
 /// Whether the tick must run at `clock`: the setting on, a window visible, and one 5h window
 /// `(has asset, expires at)` eligible (the contract keeps a ring eligible at exactly 600 s).
 /// Pure.
-pub fn needs_tick(show: bool, visible: bool, windows: impl IntoIterator<Item = (bool, f32)>, clock: f64) -> bool {
-    show && visible && windows.into_iter().any(|(has_asset, expires)| has_asset && clock <= f64::from(expires))
+pub fn needs_tick(show: bool, visible: bool, windows: impl IntoIterator<Item = (bool, f64)>, clock: f64) -> bool {
+    show && visible && windows.into_iter().any(|(has_asset, expires)| has_asset && clock <= expires)
 }
 
 /// The cycle origin after a window is about to show at `now`: a fresh open (nothing shown
@@ -93,92 +86,60 @@ pub fn to_publish(last: Option<ClockFrame>, next: ClockFrame) -> Option<ClockFra
 }
 
 thread_local! {
-    static TIMER: slint::Timer = slint::Timer::default();
-    /// The frame last written to the globals; `None` forces the next write.
-    static LAST: std::cell::Cell<Option<ClockFrame>> = const { std::cell::Cell::new(None) };
+    static RUNNING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// `monotonic_now()` when the 10 s cycle started (see [`before_show`]).
     static ORIGIN: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
 }
 
-/// The main window counts as shown only while visible and not minimized; the flyout while visible.
-fn shown(app: &AppWindow, pop: Option<&PopoverWindow>) -> bool {
-    (app.window().is_visible() && !app.window().is_minimized()) || pop.is_some_and(|p| p.window().is_visible())
+/// The frame the rings draw now.
+pub fn frame() -> ClockFrame {
+    ClockFrame::at(animal_assets::monotonic_now(), ORIGIN.with(|o| o.get()))
 }
 
-fn needed(app: &AppWindow, pop: Option<&PopoverWindow>, clock: f64) -> bool {
-    // A minimized window still counts here: the tick keeps running (writing nothing, see
-    // `tick`) because restoring a window triggers no `sync`.
-    let visible = app.window().is_visible() || pop.is_some_and(|p| p.window().is_visible());
-    let rows = app.get_account_rows();
-    let windows = rows.iter().map(|r| (!r.five_hour.animal_asset.is_empty(), r.five_hour.animal_expires_at));
-    needs_tick(app.get_show_burn_animals(), visible, windows, clock)
+fn needed(cx: &App, clock: f64) -> bool {
+    let d = crate::app::dash().read(cx);
+    let windows = d.rows.iter().map(|r| {
+        let mut ui = model::to_ui_row(r, 0.0, true);
+        model::set_animal_activity(&mut ui, d.last_changes.get(&r.account_id).copied());
+        (!ui.five_hour.animal_asset.is_empty(), ui.five_hour.animal_expires_at)
+    });
+    needs_tick(d.show_animals, crate::ui::shell::any_open(), windows, clock)
 }
 
-fn publish(app: &AppWindow, pop: Option<&PopoverWindow>, f: ClockFrame) {
-    let Some(f) = to_publish(LAST.with(|l| l.get()), f) else { return };
-    LAST.with(|l| l.set(Some(f)));
-    let set = |g: BurnAnimalClock<'_>| {
-        g.set_clock(f.clock);
-        g.set_sampled(f.sampled);
-        g.set_percent_opacity(f.percent_opacity);
-        g.set_animal_opacity(f.animal_opacity);
-        g.set_clip_x(f.clip_x);
-        g.set_clip_y(f.clip_y);
-    };
-    set(app.global::<BurnAnimalClock>());
-    if let Some(p) = pop {
-        set(p.global::<BurnAnimalClock>());
-    }
+/// Call just before opening the main window or the flyout: when neither is open yet, the 10 s
+/// cycle restarts, so opening one starts on the percentage (6 s) before the animal.
+pub fn before_show() {
+    let shown = crate::ui::shell::any_open();
+    ORIGIN.with(|o| o.set(origin_on_show(shown, o.get(), animal_assets::monotonic_now())));
 }
 
-/// Publishes the frame at `now`, or stops the timer and shows percentages only. Returns
-/// whether the clock keeps running.
-fn tick(app: &AppWindow, pop: Option<&PopoverWindow>) -> bool {
-    let now = animal_assets::monotonic_now();
-    if needed(app, pop, now) {
-        if shown(app, pop) {
-            publish(app, pop, ClockFrame::at(now, ORIGIN.with(|o| o.get())));
-        }
-        true
-    } else {
-        TIMER.with(|t| t.stop());
-        publish(app, pop, ClockFrame::IDLE);
-        false
-    }
-}
-
-/// Call just before showing the main window or the flyout: when neither is shown yet, the
-/// 10 s cycle restarts, so opening one starts on the percentage (6 s) before the animal.
-/// UI thread only.
-pub fn before_show(app: Option<&AppWindow>, pop: Option<&PopoverWindow>) {
-    let shown_before = match app {
-        Some(a) => shown(a, pop),
-        None => pop.is_some_and(|p| p.window().is_visible()),
-    };
-    ORIGIN.with(|o| o.set(origin_on_show(shown_before, o.get(), animal_assets::monotonic_now())));
-}
-
-/// Re-evaluates the clock after the rows, Show burn-rate animals or a window's visibility
-/// changed: starts the one timer when a 5h ring needs it (never a second one), else stops it.
-/// UI thread only.
-pub fn sync(app: &AppWindow, pop: Option<&PopoverWindow>) {
-    // Rows or windows changed (a flyout may be new): write the current frame unconditionally.
-    LAST.with(|l| l.set(None));
-    if !tick(app, pop) || TIMER.with(|t| t.running()) {
+/// Starts the one 12 fps task when a 5h ring needs it. Call after the rows, Show burn-rate
+/// animals or a window's visibility changed. UI thread only.
+pub fn sync(cx: &mut App) {
+    if RUNNING.with(|r| r.get()) || !needed(cx, animal_assets::monotonic_now()) {
         return;
     }
-    let (app_w, pop_w) = (app.as_weak(), pop.map(|p| p.as_weak()));
-    let interval = Duration::from_secs_f64(1.0 / FRAME_RATE);
-    TIMER.with(|t| {
-        t.start(slint::TimerMode::Repeated, interval, move || {
-            let Some(app) = app_w.upgrade() else {
-                TIMER.with(|t| t.stop());
+    RUNNING.with(|r| r.set(true));
+    cx.spawn(async move |cx| {
+        let mut last = None;
+        loop {
+            cx.background_executor().timer(Duration::from_secs_f64(1.0 / FRAME_RATE)).await;
+            let more = cx.update(|cx| {
+                let on = needed(cx, animal_assets::monotonic_now());
+                let next = if on { frame() } else { ClockFrame::IDLE };
+                if let Some(f) = to_publish(last, next) {
+                    last = Some(f);
+                    with(cx, |_, _| ());
+                }
+                on
+            });
+            if !more {
+                RUNNING.with(|r| r.set(false));
                 return;
-            };
-            let pop = pop_w.as_ref().and_then(|w| w.upgrade());
-            tick(&app, pop.as_ref());
-        });
-    });
+            }
+        }
+    })
+    .detach();
 }
 
 #[cfg(test)]

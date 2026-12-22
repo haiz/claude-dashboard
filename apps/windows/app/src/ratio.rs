@@ -22,7 +22,7 @@ pub fn set_current(v: RatioValue) {
 /// each measurement and calling `on_update` with the value the app uses now.
 pub fn spawn(on_update: impl Fn(RatioValue) + Send + 'static) {
     std::thread::spawn(move || loop {
-        let now = crate::unix_now();
+        let now = crate::app::unix_now();
         if let Ok(store) = RatioStore::open() {
             let v = usage_ratio::recompute(&store, |five_from, seven_from| fetch_logs(five_from, seven_from, now), now);
             set_current(v);

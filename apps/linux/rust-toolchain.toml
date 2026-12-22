@@ -8,5 +8,5 @@
 # Bump deliberately: a bump changes the lint set, so re-run `cargo clippy
 # --workspace --all-targets` on every machine that makes the claim.
 [toolchain]
-channel = "1.98.0"
+channel = "1.100.1"
 components = ["clippy"]

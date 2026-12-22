@@ -92,7 +92,7 @@ impl SwitchError {
     }
 
     /// The message shown after a failed switch (macOS `message(for:target:)`, with the
-    /// Keychain read as the credentials file and `~/.claude.json` as its Windows path).
+    /// Keychain read as the credentials file).
     pub fn message(&self, target_name: &str) -> String {
         let name = target_name;
         match self {
@@ -107,14 +107,14 @@ impl SwitchError {
             ),
             SwitchError::CredentialsFile => "Could not update Claude Code's credentials file. Nothing was changed.".into(),
             SwitchError::Config => {
-                "Could not update %USERPROFILE%\\.claude.json. The previous account was restored.".into()
+                "Could not update Claude Code's .claude.json. The previous account was restored.".into()
             }
             SwitchError::VerifyFailed => "The switch could not be confirmed. Check /status in Claude Code.".into(),
-            SwitchError::ActiveAccountUnknown => "Claude Code is signed in to an account that %USERPROFILE%\\.claude.json does not name. \
+            SwitchError::ActiveAccountUnknown => "Claude Code is signed in to an account that its .claude.json does not name. \
                  Run /login in Claude Code with that account first, or its login would be lost."
                 .into(),
             SwitchError::RollbackFailed => format!(
-                "Claude Code's credentials file may now hold {name}'s login, but %USERPROFILE%\\.claude.json still names \
+                "Claude Code's credentials file may now hold {name}'s login, but its .claude.json still names \
                  the previous account. Run /login in Claude Code to fix it."
             ),
         }
@@ -130,6 +130,20 @@ pub enum Capture {
     /// The credentials file holds another dashboard account's login while `.claude.json`
     /// names this account; nothing was saved.
     Mismatch(String),
+    /// The login is a refresh-token chain another profile already owns for this account (a
+    /// copied config folder); nothing was saved.
+    CopiedChain(String),
+}
+
+/// Whether `(account id, credential)` is a copy of a chain another profile owns.
+pub type CopiedChainCheck = Box<dyn Fn(&str, &OAuthCredential) -> bool + Send + Sync>;
+
+/// What `Switcher::switch_state` found for each account.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SwitchState {
+    pub availability: HashMap<String, Availability>,
+    /// Login deadlines (`refreshTokenExpiresAt`, Unix seconds); absent when unknown.
+    pub deadlines: HashMap<String, f64>,
 }
 
 pub struct Switcher {
@@ -138,6 +152,8 @@ pub struct Switcher {
     config: Box<dyn ConfigFile + Send + Sync>,
     now_ms: Box<dyn Fn() -> i64 + Send + Sync>,
     sleep: Box<dyn Fn(Duration) + Send + Sync>,
+    /// Two copies of one refresh-token chain kill each other, so a copied one is never saved.
+    is_copied_chain: CopiedChainCheck,
     lock: Mutex<()>,
 }
 
@@ -149,7 +165,13 @@ impl Switcher {
         now_ms: Box<dyn Fn() -> i64 + Send + Sync>,
         sleep: Box<dyn Fn(Duration) + Send + Sync>,
     ) -> Self {
-        Switcher { slot, vault, config, now_ms, sleep, lock: Mutex::new(()) }
+        Switcher { slot, vault, config, now_ms, sleep, is_copied_chain: Box::new(|_, _| false), lock: Mutex::new(()) }
+    }
+
+    /// Refuses to save a login another profile owns (macOS `isCopiedChain:`).
+    pub fn with_copied_chain(mut self, check: CopiedChainCheck) -> Self {
+        self.is_copied_chain = check;
+        self
     }
 
     /// The real switcher for this user: Claude Code's credentials file and `.claude.json`
@@ -197,6 +219,10 @@ impl Switcher {
             log_mismatch(&owner.id, &account.id);
             return Ok(Capture::Mismatch(account.id.clone()));
         }
+        if (self.is_copied_chain)(&account.id, &oauth) {
+            eprintln!("[cc-switch] capture skipped: credential of {} is a copy of another profile's chain", account.id);
+            return Ok(Capture::CopiedChain(account.id.clone()));
+        }
         let entry = VaultEntry { oauth, oauth_account: account_json };
         if self.vault.load(&account.id).as_ref() == Some(&entry) {
             return Ok(Capture::Unchanged(account.id.clone()));
@@ -214,6 +240,19 @@ impl Switcher {
         self.vault.save(id, entry)
     }
 
+    /// Renew Login's store: saves `entry` unless this folder's Claude Code uses `account` now
+    /// (read under the lock). Its login lives in the slot; the next capture would overwrite a
+    /// vault write. `Ok(false)`: active, nothing written.
+    pub fn store_if_inactive(&self, account: &SwitchAccount, entry: &VaultEntry) -> Result<bool, String> {
+        let _guard = self.locked();
+        let active = self.config.read_oauth_account().and_then(|j| email_of(&j));
+        if active.is_some_and(|e| match_email(&e, std::slice::from_ref(account)).is_some()) {
+            return Ok(false);
+        }
+        self.vault.save(&account.id, entry)?;
+        Ok(true)
+    }
+
     /// Drops a removed account's vault copy, so no refresh token outlives its account.
     pub fn forget(&self, id: &str) {
         let _guard = self.locked();
@@ -223,27 +262,38 @@ impl Switcher {
     // ---- Availability ----
 
     pub fn availability(&self, accounts: &[SwitchAccount]) -> HashMap<String, Availability> {
+        self.switch_state(accounts).availability
+    }
+
+    /// Availability plus each account's login deadline: the slot's for the active account (its
+    /// vault copy may be stale), the vault copy's for the others.
+    pub fn switch_state(&self, accounts: &[SwitchAccount]) -> SwitchState {
         let active_id = self
             .config
             .read_oauth_account()
             .and_then(|j| email_of(&j))
             .and_then(|e| match_email(&e, accounts).map(|a| a.id.clone()));
-        let active_blank = !matches!(self.slot.read_oauth(), Ok(Some(c)) if !c.is_blank());
-        accounts
-            .iter()
-            .map(|a| {
-                let state = if Some(&a.id) == active_id.as_ref() {
-                    if active_blank { Availability::NeedsLogin } else { Availability::Active }
-                } else {
-                    match self.vault.load(&a.id) {
-                        None => Availability::NotCaptured,
-                        Some(e) if self.is_expired(&e) => Availability::LoginExpired,
-                        Some(_) => Availability::Ready,
-                    }
-                };
-                (a.id.clone(), state)
-            })
-            .collect()
+        let active_oauth = self.slot.read_oauth().ok().flatten().filter(|c| !c.is_blank());
+        let mut found = SwitchState::default();
+        for a in accounts {
+            let (state, deadline) = if Some(&a.id) == active_id.as_ref() {
+                match &active_oauth {
+                    Some(c) => (Availability::Active, c.refresh_expires_at_ms),
+                    None => (Availability::NeedsLogin, None),
+                }
+            } else {
+                match self.vault.load(&a.id) {
+                    None => (Availability::NotCaptured, None),
+                    Some(e) if self.is_expired(&e) => (Availability::LoginExpired, e.oauth.refresh_expires_at_ms),
+                    Some(e) => (Availability::Ready, e.oauth.refresh_expires_at_ms),
+                }
+            };
+            found.availability.insert(a.id.clone(), state);
+            if let Some(ms) = deadline {
+                found.deadlines.insert(a.id.clone(), ms as f64 / 1000.0);
+            }
+        }
+        found
     }
 
     // ---- Switch ----
@@ -328,11 +378,15 @@ impl Switcher {
     ) -> Result<Option<OAuthCredential>, Install> {
         let previous = self.slot.read_oauth().map_err(|_| Install::Failed(SwitchError::CredentialsFile))?;
         let live = previous.as_ref().filter(|c| !c.is_blank());
-        if live.is_some() && active_account.is_none() {
-            return Err(Install::Failed(match active_email {
-                Some(e) => SwitchError::ActiveAccountNotInDashboard(e.to_string()),
-                None => SwitchError::ActiveAccountUnknown,
-            }));
+        if let (Some(live), None) = (live, active_account) {
+            if let Some(e) = active_email {
+                return Err(Install::Failed(SwitchError::ActiveAccountNotInDashboard(e.to_string())));
+            }
+            // An unnamed login is safe to overwrite only when a vault copy already holds it, as
+            // after a switch that wrote the slot but not the config.
+            if !accounts.iter().any(|a| self.vault.load(&a.id).is_some_and(|e| &e.oauth == live)) {
+                return Err(Install::Failed(SwitchError::ActiveAccountUnknown));
+            }
         }
         if let (Some(live), Some(active), Some(json)) = (live, active_account, active_json) {
             if let Some((owner, owner_entry)) = self.other_owner(live, &active.id, accounts) {
@@ -342,6 +396,10 @@ impl Switcher {
                 if &owner_entry.oauth != live {
                     return Err(Install::Failed(SwitchError::ActiveAccountUnknown));
                 }
+            } else if (self.is_copied_chain)(&active.id, live) {
+                // Another profile's vault holds this chain: filing it here too would make the app
+                // the one keeping two copies. Overwriting the slot below is the cleanup.
+                eprintln!("[cc-switch] switch: credential of {} is a copy of another profile's chain, not saved", active.id);
             } else {
                 let current = VaultEntry { oauth: live.clone(), oauth_account: json.to_string() };
                 if self.vault.load(&active.id).as_ref() != Some(&current) {
@@ -661,6 +719,88 @@ mod tests {
         assert_eq!(state(&f).slot.as_ref().unwrap().refresh_token, "ra");
     }
 
+    /// After a switch that wrote the slot but not the config: the unnamed login is B's vault copy.
+    #[test]
+    fn switch_proceeds_when_an_unnamed_login_is_a_vault_copy() {
+        let f = two_accounts();
+        {
+            let mut s = state(&f);
+            s.config = None;
+            s.slot = Some(entry("rb", "b@x.com", NOW + 25 * DAY).oauth);
+        }
+        assert_eq!(switcher(&f).switch_to(&accts()[1], &accts()), Ok(true));
+        assert_eq!(state(&f).config.as_deref(), Some(account_json("b@x.com").as_str()));
+        assert!(!state(&f).vault.contains_key("A"), "nothing filed under a guess");
+    }
+
+    #[test]
+    fn a_named_stranger_is_refused_even_when_a_vault_copy_matches() {
+        let f = two_accounts();
+        {
+            let mut s = state(&f);
+            s.config = Some(account_json("stranger@x.com"));
+            s.slot = Some(entry("rb", "b@x.com", NOW + 25 * DAY).oauth);
+        }
+        assert!(matches!(switcher(&f).switch_to(&accts()[1], &accts()), Err(SwitchError::ActiveAccountNotInDashboard(_))));
+    }
+
+    #[test]
+    fn an_empty_folder_is_switched_into() {
+        let f = two_accounts();
+        {
+            let mut s = state(&f);
+            s.config = None;
+            s.slot = None;
+        }
+        assert_eq!(switcher(&f).switch_to(&accts()[1], &accts()), Ok(true));
+        assert_eq!(state(&f).slot.as_ref().unwrap().refresh_token, "rb");
+    }
+
+    #[test]
+    fn a_copied_chain_is_never_saved_but_is_overwritten_by_a_switch() {
+        let f = two_accounts();
+        let s = switcher(&f).with_copied_chain(Box::new(|id, c| id == "A" && c.refresh_token == "ra"));
+        assert_eq!(s.capture(&accts()), Ok(Capture::CopiedChain("A".into())));
+        assert!(!state(&f).vault.contains_key("A"));
+        assert_eq!(s.switch_to(&accts()[1], &accts()), Ok(true));
+        assert!(!state(&f).vault.contains_key("A"), "the copy is dropped, not filed");
+        assert_eq!(state(&f).slot.as_ref().unwrap().refresh_token, "rb");
+    }
+
+    #[test]
+    fn store_if_inactive_leaves_the_active_account_alone() {
+        let f = two_accounts();
+        let s = switcher(&f);
+        let active = SwitchAccount { id: "A".into(), email: Some("A@X.com".into()) };
+        assert_eq!(s.store_if_inactive(&active, &entry("new", "a@x.com", NOW + DAY)), Ok(false));
+        assert!(!state(&f).vault.contains_key("A"));
+        assert_eq!(s.store_if_inactive(&accts()[1], &entry("new", "b@x.com", NOW + DAY)), Ok(true));
+        assert_eq!(state(&f).vault["B"].oauth.refresh_token, "new");
+    }
+
+    #[test]
+    fn deadlines_come_from_the_slot_for_the_active_account_and_the_vault_for_the_others() {
+        let f = two_accounts();
+        let mut all = accts();
+        all.push(SwitchAccount { id: "C".into(), email: Some("c@x.com".into()) });
+        all.push(SwitchAccount { id: "D".into(), email: Some("d@x.com".into()) });
+        {
+            let mut s = state(&f);
+            s.vault.insert("A".into(), entry("old", "a@x.com", NOW + DAY));
+            s.vault.insert("D".into(), entry("rd", "d@x.com", NOW - 1000));
+        }
+        let found = switcher(&f).switch_state(&all);
+        let secs = |ms: i64| ms as f64 / 1000.0;
+        assert_eq!(found.deadlines["A"], secs(NOW + 20 * DAY), "the slot's, not the stale copy's");
+        assert_eq!(found.deadlines["B"], secs(NOW + 25 * DAY));
+        assert_eq!(found.deadlines["D"], secs(NOW - 1000), "an expired copy keeps its deadline");
+        assert!(!found.deadlines.contains_key("C"));
+        state(&f).slot = Some(cred("", 0, NOW + DAY));
+        let found = switcher(&f).switch_state(&all);
+        assert_eq!(found.availability["A"], Availability::NeedsLogin);
+        assert!(!found.deadlines.contains_key("A"), "a blanked login has no deadline");
+    }
+
     #[test]
     fn switch_saves_active_then_installs_target() {
         let f = two_accounts();
@@ -758,9 +898,9 @@ mod tests {
             "Claude Code is signed in as s@x.com, which is not in the dashboard. Add it first, or its login would be lost."
         );
         assert_eq!(SwitchError::CredentialsFile.message(n), "Could not update Claude Code's credentials file. Nothing was changed.");
-        assert_eq!(SwitchError::Config.message(n), "Could not update %USERPROFILE%\\.claude.json. The previous account was restored.");
+        assert_eq!(SwitchError::Config.message(n), "Could not update Claude Code's .claude.json. The previous account was restored.");
         assert_eq!(SwitchError::VerifyFailed.message(n), "The switch could not be confirmed. Check /status in Claude Code.");
-        assert!(SwitchError::ActiveAccountUnknown.message(n).starts_with("Claude Code is signed in to an account that %USERPROFILE%\\.claude.json does not name."));
+        assert!(SwitchError::ActiveAccountUnknown.message(n).starts_with("Claude Code is signed in to an account that its .claude.json does not name."));
         assert!(SwitchError::RollbackFailed.message(n).starts_with("Claude Code's credentials file may now hold b@x.com's login"));
         assert_eq!(SwitchError::RollbackFailed.log_name(), "rollbackFailed");
     }

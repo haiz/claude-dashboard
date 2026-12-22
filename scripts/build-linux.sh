@@ -29,7 +29,7 @@ TARGET="${ARCH}-unknown-linux-musl"
 STAGING="$REPO_ROOT/.build/linux-staging/${ARCH}"
 TARBALL="$REPO_ROOT/.build/claude-dashboard-cli-linux-${ARCH}.tar.gz"
 
-# rust-toolchain.toml lives in apps/linux and pins channel 1.98.0. Running cargo
+# rust-toolchain.toml lives in apps/linux and pins channel 1.100.1. Running cargo
 # from the repo root would silently use the default toolchain instead.
 ( cd apps/linux && cargo build --release --locked --target "$TARGET" -p claude-dashboard-helper )
 

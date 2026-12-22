@@ -1,4 +1,4 @@
-//! Pure chart model for the Slint UI: Path strings (monotone series, dashed
+//! Pure chart model for the UI: Path strings (monotone series, dashed
 //! rules, day bands), axis ticks and hover hit-testing. All geometry comes
 //! from `claude_dashboard_core::chart`.
 
@@ -171,8 +171,8 @@ pub fn format_duration(ms: f64) -> String {
     }
 }
 
-/// Slint Path commands for dashed vertical rules at the given x positions:
-/// a run of short "M x y L x y" strokes (Slint paths have no dash style).
+/// Path commands for dashed vertical rules at the given x positions:
+/// a run of short "M x y L x y" strokes (drawn as one path).
 pub fn dashed_vlines(xs: &[f64], top: f64, bottom: f64, dash: f64, gap: f64) -> String {
     let mut out = String::new();
     for &x in xs {
@@ -191,7 +191,7 @@ pub fn dashed_vlines(xs: &[f64], top: f64, bottom: f64, dash: f64, gap: f64) -> 
     out
 }
 
-/// Slint Path commands for dashed horizontal rules at the given y positions
+/// Path commands for dashed horizontal rules at the given y positions
 /// (the 100% limit rule, the ruler crosshair).
 pub fn dashed_hlines(ys: &[f64], left: f64, right: f64, dash: f64, gap: f64) -> String {
     let mut out = String::new();
@@ -211,7 +211,7 @@ pub fn dashed_hlines(ys: &[f64], left: f64, right: f64, dash: f64, gap: f64) -> 
     out
 }
 
-/// Slint Path commands for full-height rectangles over the x spans (px).
+/// Path commands for full-height rectangles over the x spans (px).
 pub fn rects_path(spans: &[(f64, f64)], top: f64, bottom: f64) -> String {
     spans
         .iter()
@@ -245,7 +245,7 @@ pub fn day_bands(first_ms: f64, last_ms: f64, local_offset_ms: f64) -> Vec<(f64,
 pub const PALETTE_LEN: usize = 10;
 
 /// The Overview palette slot of the account at `index` in the account list
-/// (macOS `lineColors[index % count]`); the colours live in `chart.slint`.
+/// (macOS `lineColors[index % count]`); the colours live in `ui::chart`.
 pub fn palette_slot(index: usize) -> i32 {
     (index % PALETTE_LEN) as i32
 }
@@ -327,7 +327,7 @@ fn push_monotone(out: &mut String, pts: &[(f64, f64)]) {
     }
 }
 
-/// Slint Path commands for one series: one monotone-cubic subpath per
+/// Path commands for one series: one monotone-cubic subpath per
 /// `core::chart::segments` segment (it breaks at resets). Empty -> "".
 pub fn series_path(entries: &[Entry], scale: &Scale) -> String {
     let mut out = String::new();

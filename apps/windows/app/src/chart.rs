@@ -1,8 +1,7 @@
-//! The reusable chart container: preset / range / pan / zoom / ruler / hover
-//! state and the view it produces (`Interaction`, plain data, testable without
-//! Slint). The per-account History chart (`history.rs`) and the Overview
-//! (`overview.rs`) both wrap it. All geometry comes from `core::chart` via
-//! `chart_model`; the `.slint` only draws what this module computes.
+//! The reusable chart container: preset / range / pan / zoom / ruler / hover state and the
+//! view it produces (`Interaction`, plain data). The per-account History chart
+//! (`history.rs`) and the Overview (`overview.rs`) both wrap it. All geometry comes from
+//! `core::chart` via `chart_model`; `ui::chart` only draws what this module computes.
 
 use claude_dashboard_core::chart::{
     average_rate, make_scale, noon_markers, rate_at, window_summary, Entry, Range, Scale, Y_MAX,
@@ -13,7 +12,6 @@ use crate::chart_model::{
     axis_ticks, dashed_hlines, dashed_vlines, format_duration, format_stamp, interpolate,
     preset_span_ms, range_label, series_path, tip_on_left, window_span_ms, x_to_ms,
 };
-use crate::{ChartState, ChartTick, ChartTipRow};
 
 /// Space (px) around the plot frame. As macOS: no frame border, the plot runs
 /// to the left edge and the y labels sit on the right; x labels go below.
@@ -51,7 +49,7 @@ pub struct Tip {
     pub rows: Vec<TipRow>,
 }
 
-/// What the UI should show; plain data so it is testable without Slint.
+/// What the UI should show; plain data so it is testable without a window.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct View {
     pub line_path: String,
@@ -74,7 +72,7 @@ pub struct View {
     pub custom: bool,
     pub pan_mode: bool,
     pub ruler: bool,
-    /// Dashed local-noon rules as one Slint path.
+    /// Dashed local-noon rules as one path.
     pub noon_path: String,
     /// "Avg: 1.2%/h" or "Avg: --" and whether it is shown hot (> 0.1).
     pub avg_text: String,
@@ -285,6 +283,10 @@ impl Interaction {
         &self.entries
     }
 
+    pub fn size(&self) -> (f64, f64) {
+        self.size
+    }
+
     pub fn set_size(&mut self, w: f64, h: f64) {
         if w > 0.0 && h > 0.0 {
             self.size = (w, h);
@@ -439,7 +441,7 @@ impl Interaction {
 
 /// Entries inside the range plus one neighbour on each side, so the line
 /// enters and leaves the plot edge instead of starting mid-air when zoomed
-/// (the .slint clips the path to the plot frame).
+/// (the view clips the path to the plot frame).
 pub(crate) fn vis_with_context(entries: &[Entry], r: Range) -> Vec<Entry> {
     let first = entries.iter().position(|e| e.ms >= r.from_ms);
     let last = entries.iter().rposition(|e| e.ms <= r.to_ms);
@@ -489,76 +491,6 @@ pub(crate) fn now_ms() -> f64 {
 
 pub(crate) fn offset_ms() -> f64 {
     crate::model::local_offset_s() * 1000.0
-}
-
-pub(crate) fn to_state(v: &View) -> ChartState {
-    let ticks = |t: &[(f64, String)]| -> slint::ModelRc<ChartTick> {
-        let items: Vec<ChartTick> = t
-            .iter()
-            .map(|(p, l)| ChartTick {
-                pos: *p as f32,
-                label: l.as_str().into(),
-            })
-            .collect();
-        slint::ModelRc::new(slint::VecModel::from(items))
-    };
-    let tip = v.tip.clone().unwrap_or_default();
-    let tip_rows: Vec<ChartTipRow> = tip
-        .rows
-        .iter()
-        .map(|r| ChartTipRow {
-            name: r.name.as_str().into(),
-            slot: r.slot,
-            value: r
-                .value
-                .map(|u| format!("{u:.0}%"))
-                .unwrap_or_default()
-                .into(),
-            rate: r
-                .rate
-                .map(|x| format!("{x:+.1}%/h"))
-                .unwrap_or_else(|| "--".to_string())
-                .into(),
-            has_rate: r.rate.is_some(),
-            rate_up: r.rate.is_some_and(|x| x > 0.0),
-        })
-        .collect();
-    ChartState {
-        line_path: v.line_path.as_str().into(),
-        x_ticks: ticks(&v.x_ticks),
-        y_ticks: ticks(&v.y_ticks),
-        grid_path: v.grid_path.as_str().into(),
-        cross_visible: v.cross.is_some(),
-        cross_path: v.cross_path.as_str().into(),
-        tip_visible: v.tip.is_some(),
-        tip_left: v.tip_left,
-        tip_time: tip.time.as_str().into(),
-        tip_rows: slint::ModelRc::new(slint::VecModel::from(tip_rows)),
-        empty: v.empty,
-        loading: v.loading,
-        preset: v.preset.as_str().into(),
-        plot_left: v.plot.0 as f32,
-        plot_top: v.plot.1 as f32,
-        plot_width: v.plot.2 as f32,
-        plot_height: v.plot.3 as f32,
-        custom: v.custom,
-        pan_mode: v.pan_mode,
-        ruler: v.ruler,
-        noon_path: v.noon_path.as_str().into(),
-        avg_text: v.avg_text.as_str().into(),
-        avg_hot: v.avg_hot,
-        range_time: v.range_time.as_str().into(),
-        range_usage: v.range_usage.as_str().into(),
-        measure_a_visible: v.measure_a_x.is_some(),
-        measure_a_x: v.measure_a_x.unwrap_or(0.0) as f32,
-        measure_b_visible: v.measure_b_x.is_some(),
-        measure_b_x: v.measure_b_x.unwrap_or(0.0) as f32,
-        measure_range: v.measure_range.as_str().into(),
-        measure_delta: v.measure_delta.as_str().into(),
-        measure_duration: v.measure_duration.as_str().into(),
-        measure_up: v.measure_up,
-        ..Default::default()
-    }
 }
 
 #[cfg(test)]

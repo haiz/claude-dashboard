@@ -7,10 +7,12 @@ pub struct SingleInstance {
 }
 
 const MUTEX_NAME: &str = "Local\\ClaudeDashboardSingleInstance";
+/// Dev runs get their own, so they start beside an installed copy instead of waking it.
+const DEV_MUTEX_NAME: &str = "Local\\ClaudeDashboardSingleInstanceDev";
 
 /// `Some` if this process is the first instance, `None` if one is running.
 pub fn acquire_single_instance() -> Option<SingleInstance> {
-    acquire_named(MUTEX_NAME)
+    acquire_named(if crate::app::dev_run() { DEV_MUTEX_NAME } else { MUTEX_NAME })
 }
 
 #[cfg(windows)]

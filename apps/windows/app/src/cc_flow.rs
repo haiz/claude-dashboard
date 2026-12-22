@@ -31,20 +31,8 @@ pub fn confirm_message(active_name: &str, five: f64, seven: f64, target_name: &s
     )
 }
 
-pub fn success_message(name: &str) -> String {
-    format!("Claude Code now uses {name}. Running sessions pick it up within about 30 seconds.")
-}
-
-pub fn needs_login_message(name: &str) -> String {
-    format!("Claude Code lost the login for {name}. Run /login once with it.")
-}
-
 pub fn resync_first_message(name: &str) -> String {
     format!("Re-sync {name} first so the dashboard knows its browser profile.")
-}
-
-pub fn store_failed_message(name: &str) -> String {
-    format!("Could not save the new Claude Code login for {name}.")
 }
 
 /// What the first login needs for `a`: its email and browser, with the profile directory of a
@@ -89,14 +77,8 @@ mod tests {
     }
 
     #[test]
-    fn success_message_matches_macos() {
-        assert_eq!(
-            success_message("b@x.com"),
-            "Claude Code now uses b@x.com. Running sessions pick it up within about 30 seconds."
-        );
-        assert_eq!(needs_login_message("a@x.com"), "Claude Code lost the login for a@x.com. Run /login once with it.");
+    fn resync_first_message_matches_macos() {
         assert_eq!(resync_first_message("a@x.com"), "Re-sync a@x.com first so the dashboard knows its browser profile.");
-        assert_eq!(store_failed_message("a@x.com"), "Could not save the new Claude Code login for a@x.com.");
     }
 
     fn account(json: &str) -> Account {

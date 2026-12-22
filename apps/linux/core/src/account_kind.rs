@@ -7,8 +7,8 @@ use crate::model::{Account, AccountSource, Browser};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum AccountKind {
-    /// Read from a browser profile's cookie database.
-    Scanned { browser: Browser, profile: String },
+    /// Read from a browser profile's cookie database: its display name and its folder.
+    Scanned { browser: Browser, profile: String, dir: String },
     /// Fed by the browser extension (a `manual` account with a binding).
     Extension { browser: Browser },
     /// A session key the user pasted by hand.
@@ -23,6 +23,7 @@ pub fn kind_of(a: &Account, sources: &ExtensionSources) -> AccountKind {
                 .chrome_profile_name
                 .clone()
                 .unwrap_or_else(|| a.chrome_profile_path.clone()),
+            dir: a.chrome_profile_path.clone(),
         };
     }
     match sources.bindings.values().find(|b| b.account_id == a.id) {
@@ -37,7 +38,7 @@ impl AccountKind {
     /// The Settings > Accounts row label.
     pub fn settings_label(&self) -> String {
         match self {
-            AccountKind::Scanned { profile, .. } => profile.clone(),
+            AccountKind::Scanned { browser, dir, .. } => format!("{} profile \"{dir}\"", browser.display_name()),
             AccountKind::Extension { browser } => {
                 format!("Browser extension ({})", browser.display_name())
             }
@@ -48,8 +49,8 @@ impl AccountKind {
     /// The hint under "Session expired." on the card.
     pub fn expired_hint(&self) -> String {
         match self {
-            AccountKind::Scanned { browser, profile } => format!(
-                "Open {} profile \"{}\" and login to claude.ai, then re-sync.",
+            AccountKind::Scanned { browser, profile, .. } => format!(
+                "Open {} Browser profile \"{}\" and login to claude.ai, then re-sync.",
                 browser.display_name(),
                 profile
             ),
@@ -93,12 +94,12 @@ mod tests {
         let mut s = acct("s", AccountSource::Browser);
         assert_eq!(
             kind_of(&s, &src),
-            AccountKind::Scanned { browser: Browser::Edge, profile: "Profile 1".into() }
+            AccountKind::Scanned { browser: Browser::Edge, profile: "Profile 1".into(), dir: "Profile 1".into() }
         );
         s.chrome_profile_name = Some("Work".into());
         assert_eq!(
             kind_of(&s, &src),
-            AccountKind::Scanned { browser: Browser::Edge, profile: "Work".into() }
+            AccountKind::Scanned { browser: Browser::Edge, profile: "Work".into(), dir: "Profile 1".into() }
         );
         assert_eq!(
             kind_of(&acct("ext", AccountSource::Manual), &src),
@@ -121,11 +122,11 @@ mod tests {
             ext.expired_hint(),
             "Open Microsoft Edge and sign in to claude.ai; the extension sends the new key."
         );
-        let sc = AccountKind::Scanned { browser: Browser::Brave, profile: "Work".into() };
-        assert_eq!(sc.settings_label(), "Work");
+        let sc = AccountKind::Scanned { browser: Browser::Brave, profile: "Work".into(), dir: "Profile 2".into() };
+        assert_eq!(sc.settings_label(), "Brave profile \"Profile 2\"");
         assert_eq!(
             sc.expired_hint(),
-            "Open Brave profile \"Work\" and login to claude.ai, then re-sync."
+            "Open Brave Browser profile \"Work\" and login to claude.ai, then re-sync."
         );
         assert_eq!(AccountKind::PastedKey.settings_label(), "Pasted key");
         assert!(AccountKind::PastedKey.expired_hint().starts_with("This key was pasted by hand."));

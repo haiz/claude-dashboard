@@ -5,7 +5,17 @@ use std::collections::HashMap;
 use claude_dashboard_core::ping::PingOutcome;
 use claude_dashboard_core::ping_log::PingLogEntry;
 
-use crate::UiPingRow;
+#[derive(Debug, Clone, PartialEq)]
+pub struct UiPingRow {
+    pub account_id: String,
+    pub time: String,
+    pub trigger: String,
+    pub account: String,
+    pub outcome: String,
+    pub ok: bool,
+    pub duration: String,
+    pub detail: String,
+}
 
 /// The rows for `entries` (newest first). `names` maps account ids to names; an id not in
 /// it reads "Removed account". Times are local, shifted by `local_offset_s`.
@@ -13,15 +23,36 @@ pub fn rows(entries: &[PingLogEntry], names: &HashMap<String, String>, local_off
     entries
         .iter()
         .map(|e| UiPingRow {
-            time: medium_date_time(e.started_unix + local_offset_s).into(),
+            account_id: e.account_id.clone(),
+            time: medium_date_time(e.started_unix + local_offset_s),
             trigger: e.trigger.label().into(),
             account: names.get(&e.account_id).map_or("Removed account", String::as_str).into(),
             outcome: e.outcome.label().into(),
             ok: e.outcome == PingOutcome::Ok,
-            duration: format!("{:.1}s", (e.finished_unix - e.started_unix).max(0.0)).into(),
-            detail: e.detail.clone().unwrap_or_default().into(),
+            duration: format!("{:.1}s", (e.finished_unix - e.started_unix).max(0.0)),
+            detail: e.detail.clone().unwrap_or_default(),
         })
         .collect()
+}
+
+/// Dev runs: a few pings of the sample accounts, newest first.
+pub fn fake_entries(now: f64) -> Vec<PingLogEntry> {
+    use claude_dashboard_core::ping_log::PingTrigger::{self, Auto, Manual};
+    let e = |id: i64, account: &str, trigger: PingTrigger, ago: f64, took: f64, outcome, detail: Option<&str>| PingLogEntry {
+        id,
+        account_id: account.into(),
+        trigger,
+        started_unix: now - ago,
+        finished_unix: now - ago + took,
+        outcome,
+        detail: detail.map(Into::into),
+    };
+    vec![
+        e(4, "f2", Manual, 600., 2.3, PingOutcome::Ok, None),
+        e(3, "f1", Auto, 7_800., 1.8, PingOutcome::Ok, None),
+        e(2, "f2", Auto, 18_600., 0.6, PingOutcome::Failed, Some("HTTP 429")),
+        e(1, "f3", Auto, 19_000., 2.1, PingOutcome::Ok, None),
+    ]
 }
 
 const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

@@ -98,8 +98,9 @@ fn new_account_id() -> String {
 }
 
 /// Validates a pasted key over the network, then adds or repairs the account
-/// under the store lock. An unaccepted key writes nothing.
-pub fn add_from_session_key(session_key: &str) -> AddOutcome {
+/// under the store lock. An unaccepted key writes nothing. A new account joins
+/// `profile_ids` (Default when empty); a repaired one stays in the profiles it is in.
+pub fn add_from_session_key(session_key: &str, profile_ids: &[String]) -> AddOutcome {
     let Some(key) = trimmed_key(session_key) else {
         return AddOutcome::EmptyKey;
     };
@@ -111,22 +112,25 @@ pub fn add_from_session_key(session_key: &str) -> AddOutcome {
         .map(|b| parse_orgs(&b))
         .unwrap_or_default();
 
-    let _lock = match store::lock_store() {
-        Ok(l) => l,
-        Err(e) => return AddOutcome::StoreError(e.to_string()),
-    };
-    let mut accounts = match store::load_accounts_for_write() {
-        Ok((a, _)) => a,
-        Err(e) => return AddOutcome::StoreError(e.to_string()),
-    };
-    let outcome = apply_session_key(&mut accounts, key, &identity, &orgs, new_account_id, now_reference());
-    if outcome == IntakeOutcome::RejectNoChatOrg {
-        return AddOutcome::NoChatOrg;
+    let mut outcome = AddOutcome::NotAccepted;
+    let saved = crate::profiles::get().add_accounts(profile_ids, || {
+        let _lock = store::lock_store().map_err(|e| e.to_string())?;
+        let (mut accounts, _) = store::load_accounts_for_write().map_err(|e| e.to_string())?;
+        let applied = apply_session_key(&mut accounts, key, &identity, &orgs, new_account_id, now_reference());
+        if applied != IntakeOutcome::RejectNoChatOrg {
+            store::save_accounts(&accounts).map_err(|e| e.to_string())?;
+        }
+        let new = match &applied {
+            IntakeOutcome::Added { account_id, .. } => vec![account_id.clone()],
+            _ => Vec::new(),
+        };
+        outcome = map_outcome(applied);
+        Ok::<_, String>(new)
+    });
+    match saved {
+        Ok(_) => outcome,
+        Err(e) => AddOutcome::StoreError(e),
     }
-    if let Err(e) = store::save_accounts(&accounts) {
-        return AddOutcome::StoreError(e.to_string());
-    }
-    map_outcome(outcome)
 }
 
 // ---- scan ----
@@ -418,16 +422,22 @@ pub fn apply_detected(
     true
 }
 
-/// Adds the picked accounts in one store write. `Err` is the line to show.
-pub fn add_detected(selected: &[DetectedAccount]) -> Result<(), String> {
-    let fail = |e: String| format!("Could not save the accounts: {e}");
-    let _lock = store::lock_store().map_err(|e| fail(e.to_string()))?;
-    let (mut accounts, _) = store::load_accounts_for_write().map_err(|e| fail(e.to_string()))?;
-    let now = now_reference();
-    for d in selected {
-        apply_detected(&mut accounts, d, new_account_id, now);
-    }
-    store::save_accounts(&accounts).map_err(|e| fail(e.to_string()))
+/// Adds the picked accounts in one store write; the new ones join `profile_ids` (Default when
+/// empty). `Err` is the line to show.
+pub fn add_detected(selected: &[DetectedAccount], profile_ids: &[String]) -> Result<(), String> {
+    let save = || {
+        let _lock = store::lock_store().map_err(|e| e.to_string())?;
+        let (mut accounts, _) = store::load_accounts_for_write().map_err(|e| e.to_string())?;
+        let known: std::collections::HashSet<String> = accounts.iter().map(|a| a.id.clone()).collect();
+        let now = now_reference();
+        for d in selected {
+            apply_detected(&mut accounts, d, new_account_id, now);
+        }
+        store::save_accounts(&accounts).map_err(|e| e.to_string())?;
+        Ok(accounts.into_iter().map(|a| a.id).filter(|id| !known.contains(id)).collect())
+    };
+    let saved: Result<Vec<String>, String> = crate::profiles::get().add_accounts(profile_ids, save);
+    saved.map(|_| ()).map_err(|e| format!("Could not save the accounts: {e}"))
 }
 
 #[cfg(test)]
@@ -486,7 +496,7 @@ mod tests {
 
     #[test]
     fn empty_key_is_rejected() {
-        assert_eq!(add_from_session_key("   "), AddOutcome::EmptyKey);
+        assert_eq!(add_from_session_key("   ", &[]), AddOutcome::EmptyKey);
     }
 
     #[test]
@@ -499,7 +509,7 @@ mod tests {
         std::env::set_var("APPDATA", dir.path());
         std::env::set_var("LOCALAPPDATA", dir.path());
 
-        let out = add_from_session_key("sk-bad");
+        let out = add_from_session_key("sk-bad", &[]);
 
         assert_eq!(out, AddOutcome::NotAccepted);
         assert!(

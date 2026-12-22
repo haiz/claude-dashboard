@@ -27,6 +27,9 @@ pub const DEFAULT_CRITICAL_HIGH_PACE: i64 = 80;
 pub const DEFAULT_CRITICAL_QUIET_START: i64 = 0;
 pub const DEFAULT_CRITICAL_QUIET_END: i64 = 7;
 pub const DEFAULT_CRITICAL_TIME_ZONE: &str = "Asia/Ho_Chi_Minh";
+pub const OVERVIEW_MODE_USAGE: &str = "usage";
+pub const OVERVIEW_MODE_SPEED: &str = "speed";
+pub const OVERVIEW_SPEED_STEPS: [i64; 4] = [6, 10, 20, 30];
 
 fn default_true() -> bool {
     true
@@ -67,6 +70,15 @@ pub struct Settings {
     /// legend. Display only: the burn-rate tracker and the sort order run either way.
     #[serde(rename = "showBurnAnimals")]
     pub show_burn_animals: bool,
+    /// macOS `overviewChartMode`: "usage" or "speed".
+    #[serde(rename = "overviewChartMode")]
+    pub overview_chart_mode: String,
+    /// macOS `overviewSpeedStepMinutes`: 6, 10, 20 or 30.
+    #[serde(rename = "overviewSpeedStepMinutes")]
+    pub overview_speed_step_minutes: i64,
+    /// macOS `overviewScope`: "" for every account, else a profile's id.
+    #[serde(rename = "overviewScope")]
+    pub overview_scope: String,
     #[serde(rename = "autoSwitchEnabled")]
     pub auto_switch_enabled: bool,
     #[serde(rename = "autoSwitchFiveHourThreshold")]
@@ -127,6 +139,12 @@ struct RawSettings {
     auto_switch_desktop_enabled: bool,
     #[serde(rename = "showBurnAnimals", default)]
     show_burn_animals: bool,
+    #[serde(rename = "overviewChartMode", default)]
+    overview_chart_mode: Option<String>,
+    #[serde(rename = "overviewSpeedStepMinutes", default, deserialize_with = "lenient_i64")]
+    overview_speed_step_minutes: Option<i64>,
+    #[serde(rename = "overviewScope", default)]
+    overview_scope: Option<String>,
     #[serde(rename = "autoSwitchEnabled", default = "default_true")]
     auto_switch_enabled: bool,
     #[serde(rename = "autoSwitchFiveHourThreshold", default, deserialize_with = "lenient_i64")]
@@ -199,6 +217,15 @@ impl From<RawSettings> for Settings {
             switch_desktop_enabled: r.switch_desktop_enabled,
             auto_switch_desktop_enabled: r.auto_switch_desktop_enabled,
             show_burn_animals: r.show_burn_animals,
+            overview_chart_mode: r
+                .overview_chart_mode
+                .filter(|m| m == OVERVIEW_MODE_SPEED)
+                .unwrap_or_else(|| OVERVIEW_MODE_USAGE.into()),
+            overview_speed_step_minutes: r
+                .overview_speed_step_minutes
+                .filter(|m| OVERVIEW_SPEED_STEPS.contains(m))
+                .unwrap_or(OVERVIEW_SPEED_STEPS[0]),
+            overview_scope: r.overview_scope.unwrap_or_default(),
             auto_switch_enabled: r.auto_switch_enabled,
             auto_switch_five_hour: in_range(r.auto_switch_five_hour, AUTO_SWITCH_FIVE_HOUR_RANGE, DEFAULT_AUTO_SWITCH_FIVE_HOUR),
             auto_switch_seven_day: in_range(r.auto_switch_seven_day, AUTO_SWITCH_SEVEN_DAY_RANGE, DEFAULT_AUTO_SWITCH_SEVEN_DAY),
@@ -232,6 +259,9 @@ impl Default for Settings {
             switch_desktop_enabled: false,
             auto_switch_desktop_enabled: false,
             show_burn_animals: false,
+            overview_chart_mode: OVERVIEW_MODE_USAGE.into(),
+            overview_speed_step_minutes: OVERVIEW_SPEED_STEPS[0],
+            overview_scope: String::new(),
             auto_switch_enabled: true,
             auto_switch_five_hour: DEFAULT_AUTO_SWITCH_FIVE_HOUR,
             auto_switch_seven_day: DEFAULT_AUTO_SWITCH_SEVEN_DAY,
@@ -328,7 +358,7 @@ pub fn load() -> Settings {
     load_from(&settings_path())
 }
 
-fn load_from(path: &Path) -> Settings {
+pub(crate) fn load_from(path: &Path) -> Settings {
     fs::read_to_string(path)
         .ok()
         .and_then(|c| serde_json::from_str(&c).ok())
@@ -354,7 +384,7 @@ pub fn update(f: impl FnOnce(&mut Settings)) -> Result<(), String> {
     update_at(&settings_path(), f)
 }
 
-fn update_at(path: &Path, f: impl FnOnce(&mut Settings)) -> Result<(), String> {
+pub(crate) fn update_at(path: &Path, f: impl FnOnce(&mut Settings)) -> Result<(), String> {
     let _guard = RMW.lock().unwrap_or_else(|e| e.into_inner());
     let mut s = load_from(path);
     f(&mut s);

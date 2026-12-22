@@ -36,7 +36,8 @@ pub trait CredentialSlot {
 pub trait ConfigFile {
     /// Canonical JSON of `oauthAccount`; `None` when the file or key is missing.
     fn read_oauth_account(&self) -> Option<String>;
-    /// Replaces `oauthAccount`, keeping every other key. A missing or non-object file is an error.
+    /// Replaces `oauthAccount`, keeping every other key. A missing file (a config folder Claude
+    /// Code never ran in) is created holding just `oauthAccount`; a non-object file is an error.
     fn write_oauth_account(&self, json: &str) -> Result<(), String>;
 }
 
@@ -79,6 +80,31 @@ pub fn write_atomic_json(path: &Path, v: &Value) -> Result<(), String> {
 }
 
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    publish(path, bytes, false)
+}
+
+/// Like `write_atomic`, but fails instead of replacing a file created meanwhile (macOS
+/// `RENAME_EXCL`): the finished temp file is hard-linked to `path`, which never overwrites.
+/// Owner-only (0600) on Unix.
+fn create_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    publish(path, bytes, true)
+}
+
+fn write_temp(tmp: &Path, bytes: &[u8], owner_only: bool) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    if owner_only {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    #[cfg(not(unix))]
+    let _ = owner_only;
+    options.open(tmp)?.write_all(bytes)
+}
+
+fn publish(path: &Path, bytes: &[u8], exclusive: bool) -> Result<(), String> {
     let dir = path.parent().ok_or("no parent directory")?;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -87,7 +113,24 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
         .map(|d| d.subsec_nanos())
         .unwrap_or(0);
     let tmp = dir.join(format!(".{name}.{}.{nanos}.tmp", std::process::id()));
-    let result = std::fs::write(&tmp, bytes).and_then(|()| std::fs::rename(&tmp, path));
+    let result = write_temp(&tmp, bytes, exclusive).and_then(|()| {
+        if !exclusive {
+            return std::fs::rename(&tmp, path);
+        }
+        match std::fs::hard_link(&tmp, path) {
+            Ok(()) => {
+                let _ = std::fs::remove_file(&tmp);
+                Ok(())
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(e),
+            // A volume without hard links (exFAT): create the file in place, still exclusively.
+            Err(_) => {
+                write_temp(path, bytes, true)?;
+                let _ = std::fs::remove_file(&tmp);
+                Ok(())
+            }
+        }
+    });
     result.map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
         e.to_string()
@@ -130,12 +173,17 @@ impl ConfigFile for FileConfig {
         if !account.is_object() {
             return Err("oauthAccount is not an object".into());
         }
-        let mut root = match read_object(&self.path) {
-            Ok(Some(m)) => m,
-            _ => return Err(format!("{} is missing or not a JSON object", self.path.display())),
-        };
+        let existing = read_object(&self.path)
+            .map_err(|_| format!("{} is not a readable JSON object", self.path.display()))?;
+        let exists = existing.is_some();
+        // Claude Code accepts a file holding only `oauthAccount` and adds its own keys on first run.
+        let mut root = existing.unwrap_or_default();
         root.insert("oauthAccount".into(), account);
-        write_atomic_json(&self.path, &Value::Object(root))
+        let root = Value::Object(root);
+        if exists {
+            return write_atomic_json(&self.path, &root);
+        }
+        create_atomic(&self.path, serde_json::to_string_pretty(&root).map_err(|e| e.to_string())?.as_bytes())
     }
 }
 
@@ -257,12 +305,42 @@ mod tests {
     }
 
     #[test]
-    fn config_missing_file_is_error() {
+    fn config_missing_file_is_created_with_only_the_account() {
         let d = tempfile::tempdir().unwrap();
-        let c = FileConfig { path: d.path().join(".claude.json") };
+        let p = d.path().join(".claude.json");
+        let c = FileConfig { path: p.clone() };
         assert_eq!(c.read_oauth_account(), None);
-        assert!(c.write_oauth_account("{}").is_err());
-        assert!(!d.path().join(".claude.json").exists());
+        assert!(c.write_oauth_account("[1]").is_err());
+        assert!(!p.exists(), "a bad value creates nothing");
+        c.write_oauth_account(r#"{"emailAddress":"b@x.com"}"#).unwrap();
+        assert_eq!(read(&p), json!({"oauthAccount": {"emailAddress": "b@x.com"}}));
+        assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 1, "no temp litter");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+    }
+
+    #[test]
+    fn config_never_replaces_a_non_object_file() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join(".claude.json");
+        for text in ["[1]", "{ torn", ""] {
+            std::fs::write(&p, text).unwrap();
+            assert!(FileConfig { path: p.clone() }.write_oauth_account("{}").is_err(), "{text:?}");
+            assert_eq!(std::fs::read_to_string(&p).unwrap(), text);
+        }
+    }
+
+    #[test]
+    fn exclusive_create_never_replaces_a_file_made_meanwhile() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join(".claude.json");
+        std::fs::write(&p, "claude's own").unwrap();
+        assert!(create_atomic(&p, b"ours").is_err());
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "claude's own");
+        assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 1, "no temp litter");
     }
 
     #[test]

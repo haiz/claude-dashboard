@@ -2,8 +2,9 @@
 
 Platform-neutral rules for Claude Code **profiles**: one Claude Code config directory
 (`CLAUDE_CONFIG_DIR`) plus the accounts the dashboard may put in it. Implemented on macOS
-(`apps/macos/ClaudeDashboard/Services/Profiles/`); written here so a later Windows port reads
-the same rules. Fixture: `cases/profile-keychain-service.json`
+(`apps/macos/ClaudeDashboard/Services/Profiles/`) and, for the Windows app, in the shared Rust crate
+(`apps/linux/core/src/profiles/`, `config_dir.rs`, `auto_switch_controller.rs`; see "Profiles on
+Windows" below). Fixture: `cases/profile-keychain-service.json`
 (`service`, `canonical`, `slug` arrays, with a shared `home`).
 
 ## Model
@@ -268,6 +269,32 @@ reconcile (it is new, so not placed). A pasted key that repairs a stored account
   (header button "Set as Selected", a "Selected" star label once it is) and from Settings >
   Profiles (a star button per row; the selected row shows a filled star).
 - **Account page:** lists the profiles the account belongs to ("Profiles: Default, Pipeline").
+
+## Profiles on Windows
+
+The rules above hold, with these differences. Paths and storage: `windows.md`, "Profiles".
+
+- **Locations.** There is no Keychain: a profile's login is `<configDir>\.credentials.json`, its
+  identity `<configDir>\.claude.json`, its transcripts `<configDir>\projects\`. Default is
+  `%USERPROFILE%\.claude\.credentials.json` and `%USERPROFILE%\.claude.json`; with `CLAUDE_CONFIG_DIR`
+  set for the user, Default is that folder, and both it and `%USERPROFILE%\.claude` are reserved.
+- **Canonical path.** `/` becomes `\` and repeated separators collapse; a drive root keeps its `\`;
+  `C:x` and `\x` are invalid. Two paths are the same folder when they match case-insensitively.
+  Nothing hashes the string, so the trailing-slash warning does not exist.
+- **Launch line** (PowerShell): `$env:CLAUDE_CONFIG_DIR = '<path>'; claude`, always quoted, an embedded
+  `'` doubled; plain `claude` for Default.
+- **Vault files** (DPAPI, one per profile and account): `cc-vault\<account id>.bin` for Default, where they
+  were before profiles; `cc-vault\<profile id>\<account id>.bin` for any other profile. The recorded keys
+  are the macOS ones (`<accountId>`, `<profileId>:<accountId>`). At launch Default's keys are recorded
+  for every account, since older builds saved copies without recording them.
+- **Storage.** One file, `profiles.json`. Migration runs when the file or its `profiles` key is absent.
+  An unreadable one is kept as `profiles.json.unreadable.<Unix seconds>`; one that cannot be read at all
+  is never written over.
+- **Untrusted account list.** The browser bridge can quarantine `accounts.json` too, so the quarantine is
+  detected by its file: an `accounts.json.unreadable.*` no earlier launch has seen makes the list
+  untrusted until the next launch. A failed read of the store changes nothing at all.
+- Auto switch does not prune settings itself; only reconcile drops a gone account's home tick and
+  exclusion, so `isTrusted` gates that one place.
 
 ## Controller rulings
 

@@ -1,27 +1,18 @@
 //! The per-account History chart (macOS `AccountDetailView`): the reusable
-//! `chart::Interaction` container plus what only this chart has - the whole
-//! window's history loaded off the UI thread, limit points, the 5h reset
-//! markers on the 7d window and the Reset Cycles list. The `.slint` side is
-//! `HistoryBox` in `chart.slint`; its input arrives through the
-//! `ChartActions` global and the result is published to `HistoryData`.
+//! `chart::Interaction` container plus what only this chart has - the whole window's history
+//! loaded off the UI thread, limit points, the 5h reset markers on the 7d window and the
+//! Reset Cycles list. The state lives in `Dash::history`; `ui::chart` draws it.
 
-use std::cell::RefCell;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use claude_dashboard_core::chart::{limit_points, with_reset_transitions, Entry};
-use claude_dashboard_core::colors::usage_color;
 use claude_dashboard_core::store::{ResetCycle, UsageLogStore};
-use slint::{ComponentHandle, ModelRc, VecModel};
+use gpui::App;
 
-use crate::chart::{
-    frame_top, now_ms, offset_ms, to_state, Interaction, Mode, View, DEFAULT_PRESET,
-};
-use crate::chart_model::{
-    dashed_hlines, dashed_vlines, day_bands, format_stamp, points_to_entries, rects_path,
-};
-use crate::model::to_color;
-use crate::overview::window_code;
-use crate::{AppWindow, ChartActions, ChartCycle, ChartPoint, ChartState, ChartTick, HistoryData};
+use crate::app::{dash, with};
+use crate::chart::{frame_top, now_ms, Interaction, Mode, View, DEFAULT_PRESET};
+use crate::chart_model::{dashed_hlines, dashed_vlines, day_bands, format_stamp, points_to_entries, rects_path};
+use crate::ui::post::post;
 
 /// How far back the loaded history reaches (covers the 30d preset and pans).
 const HISTORY_DAYS: f64 = 400.0;
@@ -56,7 +47,7 @@ pub struct Extras {
 }
 
 pub struct History {
-    id: String,
+    pub id: String,
     pub inner: Interaction,
     limited: Vec<Entry>,
     cycles: Vec<ResetCycle>,
@@ -173,75 +164,6 @@ impl History {
     }
 }
 
-thread_local! {
-    static STATE: RefCell<Option<History>> = const { RefCell::new(None) };
-    /// The chart's last reported size: it can arrive before the first `open`.
-    static LAST_SIZE: std::cell::Cell<Option<(f64, f64)>> = const { std::cell::Cell::new(None) };
-}
-
-fn window_name(code: i64) -> &'static str {
-    match code {
-        1 => "7d",
-        3 => "fable",
-        _ => "5h",
-    }
-}
-
-fn to_chart_state(v: &View, x: &Extras, window: i64) -> ChartState {
-    let mut st = to_state(v);
-    st.window = window_name(window).into();
-    st.hint = "Data will appear after the next refresh.".into();
-    st.band_path = x.band_path.as_str().into();
-    st.limit_path = x.limit_path.as_str().into();
-    st.reset_path = x.reset_path.as_str().into();
-    st.reset_marks = ModelRc::new(VecModel::from(
-        x.reset_xs
-            .iter()
-            .map(|&p| ChartTick {
-                pos: p as f32,
-                label: "\u{21ba}".into(),
-            })
-            .collect::<Vec<_>>(),
-    ));
-    st.limit_points = ModelRc::new(VecModel::from(
-        x.limit_points
-            .iter()
-            .map(|&(px, py)| ChartPoint {
-                x: px as f32,
-                y: py as f32,
-            })
-            .collect::<Vec<_>>(),
-    ));
-    st.cycles = ModelRc::new(VecModel::from(
-        x.cycles
-            .iter()
-            .map(|(label, peak, pts, selected)| ChartCycle {
-                label: label.as_str().into(),
-                peak: format!("peak: {}%", *peak as i64).into(),
-                points: format!("{pts} pts").into(),
-                color: to_color(usage_color(*peak)),
-                selected: *selected,
-            })
-            .collect::<Vec<_>>(),
-    ));
-    st.has_cycle = x.has_cycle;
-    st
-}
-
-/// Run `f` on the current history (if any) and publish the new state.
-fn update(app: &AppWindow, f: impl FnOnce(&mut History)) {
-    let out = STATE.with(|s| {
-        let mut s = s.borrow_mut();
-        let h = s.as_mut()?;
-        f(h);
-        let (v, x) = h.view(offset_ms());
-        Some(to_chart_state(&v, &x, h.inner.window))
-    });
-    if let Some(st) = out {
-        app.global::<HistoryData>().set_state(st);
-    }
-}
-
 fn read_loaded(account_id: &str, window: i64, now: f64) -> Loaded {
     let store = match UsageLogStore::open() {
         Ok(s) => s,
@@ -283,179 +205,61 @@ fn read_loaded(account_id: &str, window: i64, now: f64) -> Loaded {
 
 /// Read the current account + window on a worker; apply on the UI thread
 /// unless a newer request superseded it.
-fn load(app: &AppWindow) {
+fn load(cx: &App) {
     let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
-    let Some((id, window)) =
-        STATE.with(|s| s.borrow().as_ref().map(|h| (h.id.clone(), h.inner.window)))
-    else {
+    let Some((id, window)) = dash().read(cx).history.as_ref().map(|h| (h.id.clone(), h.inner.window)) else {
         return;
     };
-    let weak = app.as_weak();
     std::thread::spawn(move || {
         let now = now_ms();
         let loaded = read_loaded(&id, window, now);
-        let _ = slint::invoke_from_event_loop(move || {
-            if GENERATION.load(Ordering::SeqCst) != generation {
-                return;
-            }
-            if let Some(app) = weak.upgrade() {
-                update(&app, |h| h.loaded(loaded, now));
+        post(move |cx| {
+            if GENERATION.load(Ordering::SeqCst) == generation {
+                update(cx, |h| h.loaded(loaded, now));
             }
         });
     });
 }
 
-/// A refresh finished: slide the live window to "now" and reload so fresh
-/// points show (macOS `handleLiveTick`). No-op when no chart is open.
-pub fn on_refresh(app: &AppWindow) {
-    // Nothing open, or the ruler is armed: macOS `handleLiveTick` returns early
-    // (the measure anchors on absolute dates), so neither re-anchor nor reload.
-    if STATE.with(|s| s.borrow().as_ref().is_none_or(|h| h.inner.ruler)) {
+/// Runs `f` on the open chart (if any) and redraws.
+pub fn update(cx: &mut App, f: impl FnOnce(&mut History)) {
+    with(cx, |d, _| {
+        if let Some(h) = d.history.as_mut() {
+            f(h);
+        }
+    });
+}
+
+/// Shows account `id` on `window` (5h = 0, 7d = 1, Fable = 3). The account already open
+/// keeps its range, as on macOS.
+pub fn open(cx: &mut App, id: &str, window: i64) {
+    with(cx, |d, _| match d.history.as_mut() {
+        Some(h) if h.id == id => {
+            if h.inner.window != window {
+                h.switch_window(window);
+            }
+        }
+        _ => d.history = Some(History::new(id, window, now_ms())),
+    });
+    load(cx);
+}
+
+pub fn close(cx: &mut App) {
+    GENERATION.fetch_add(1, Ordering::SeqCst);
+    with(cx, |d, _| d.history = None);
+}
+
+/// A refresh finished: slide the live window to "now" and reload so fresh points show (macOS
+/// `handleLiveTick`). No-op when no chart is open or the ruler is armed (the measure anchors
+/// on absolute dates).
+pub fn on_refresh(cx: &mut App) {
+    if dash().read(cx).history.as_ref().is_none_or(|h| h.inner.ruler) {
         return;
     }
-    update(app, |h| {
+    update(cx, |h| {
         h.inner.live_tick(now_ms());
     });
-    load(app);
-}
-
-/// Wire the chart actions of the History box.
-pub fn install(app: &AppWindow) {
-    let a = app.global::<ChartActions>();
-    {
-        let w = app.as_weak();
-        a.on_open(move |id, window| {
-            let Some(app) = w.upgrade() else { return };
-            if id.is_empty() {
-                GENERATION.fetch_add(1, Ordering::SeqCst);
-                STATE.with(|s| *s.borrow_mut() = None);
-                app.global::<HistoryData>().set_state(ChartState::default());
-                return;
-            }
-            let code = window_code(window.as_str());
-            let same = STATE.with(|s| s.borrow().as_ref().is_some_and(|h| h.id == id.as_str()));
-            if same {
-                update(&app, |h| h.switch_window(code));
-            } else {
-                let mut h = History::new(id.as_str(), code, now_ms());
-                if let Some((cw, ch)) = LAST_SIZE.with(|l| l.get()) {
-                    h.inner.set_size(cw, ch);
-                }
-                STATE.with(|s| *s.borrow_mut() = Some(h));
-                update(&app, |_| {});
-            }
-            load(&app);
-        });
-    }
-    {
-        let w = app.as_weak();
-        a.on_preset(move |p| {
-            if let Some(app) = w.upgrade() {
-                update(&app, |h| h.inner.set_preset(p.as_str(), now_ms()));
-            }
-        });
-    }
-    {
-        let w = app.as_weak();
-        a.on_toggle_mode(move || {
-            if let Some(app) = w.upgrade() {
-                update(&app, |h| {
-                    let next = if h.inner.mode == Mode::Pan {
-                        Mode::Zoom
-                    } else {
-                        Mode::Pan
-                    };
-                    h.inner.set_mode(next);
-                });
-            }
-        });
-    }
-    {
-        let w = app.as_weak();
-        a.on_toggle_ruler(move || {
-            if let Some(app) = w.upgrade() {
-                update(&app, |h| {
-                    let on = !h.inner.ruler;
-                    h.inner.set_ruler(on);
-                });
-            }
-        });
-    }
-    {
-        let w = app.as_weak();
-        a.on_size(move |cw, ch| {
-            LAST_SIZE.with(|l| l.set(Some((cw as f64, ch as f64))));
-            if let Some(app) = w.upgrade() {
-                update(&app, |h| h.inner.set_size(cw as f64, ch as f64));
-            }
-        });
-    }
-    {
-        let w = app.as_weak();
-        a.on_hover(move |x, y| {
-            if let Some(app) = w.upgrade() {
-                update(&app, |h| {
-                    if x < 0.0 || y < 0.0 {
-                        h.inner.hover_off();
-                    } else {
-                        h.inner.hover_at(x as f64, y as f64);
-                    }
-                });
-            }
-        });
-    }
-    {
-        let w = app.as_weak();
-        a.on_select(move |x0, x1| {
-            if let Some(app) = w.upgrade() {
-                update(&app, |h| h.inner.zoom_select(x0 as f64, x1 as f64));
-            }
-        });
-    }
-    {
-        let w = app.as_weak();
-        a.on_pan(move |dx| {
-            if let Some(app) = w.upgrade() {
-                update(&app, |h| h.inner.pan_by_px(dx as f64));
-            }
-        });
-    }
-    {
-        let w = app.as_weak();
-        a.on_click(move |x, y| {
-            if let Some(app) = w.upgrade() {
-                update(&app, |h| {
-                    if h.inner.ruler {
-                        h.inner.measure_click(x as f64, y as f64);
-                    }
-                });
-            }
-        });
-    }
-    {
-        let w = app.as_weak();
-        a.on_reset(move || {
-            if let Some(app) = w.upgrade() {
-                update(&app, |h| h.inner.reset());
-            }
-        });
-    }
-    {
-        let w = app.as_weak();
-        a.on_select_cycle(move |i| {
-            if let Some(app) = w.upgrade() {
-                update(&app, |h| h.select_cycle_at(i.max(0) as usize));
-            }
-        });
-    }
-    {
-        let w = app.as_weak();
-        a.on_show_all(move || {
-            if let Some(app) = w.upgrade() {
-                update(&app, |h| h.inner.select_cycle(None));
-            }
-        });
-    }
+    load(cx);
 }
 
 /// Dev seed (only under `CLAUDE_DASHBOARD_FAKE_ROWS`, never in production):
@@ -468,66 +272,74 @@ pub fn seed_fake_history() {
         let Ok(mut store) = UsageLogStore::open() else {
             return;
         };
-        let now = now_ms() / 1000.0;
-        // 5h window, one point every 40 min for ~26h: climbs to a limit, resets, climbs again.
-        let five_h: [(&str, [f64; 40]); 2] = [
-            (
-                "f2",
-                seed_5h(&[
-                    (0, 8.0),
-                    (5, 35.0),
-                    (11, 78.0),
-                    (13, 100.0),
-                    (14, 0.0),
-                    (24, 30.0),
-                    (39, 64.0),
-                ]),
-            ),
-            (
-                "f3",
-                seed_5h(&[
-                    (0, 12.0),
-                    (7, 60.0),
-                    (14, 100.0),
-                    (16, 100.0),
-                    (17, 0.0),
-                    (28, 55.0),
-                    (39, 96.0),
-                ]),
-            ),
-        ];
-        for (id, vals) in five_h {
-            if store.reset_cycles(id, 0).len() >= 2 {
-                continue;
-            }
-            let n = vals.len() as f64;
-            let reset_k = vals.iter().position(|&x| x == 0.0).unwrap_or(0);
-            let reset_t = now - (n - 1.0 - reset_k as f64) * 2400.0;
-            for (k, v) in vals.iter().enumerate() {
-                let t = now - (n - 1.0 - k as f64) * 2400.0;
-                let rat = if k < reset_k { reset_t } else { now + 7200.0 };
-                store.record_at(id, 0, rat, *v, *v >= 100.0, t);
-            }
-        }
-        // 7d window, one point every 6h for 5 days: three small steps and a reset.
-        for (id, scale) in [("f2", 1.0_f64), ("f3", 1.4)] {
-            if store.reset_cycles(id, 1).len() >= 2 {
-                continue;
-            }
-            let vals: [f64; 20] = [
-                5.0, 12.0, 20.0, 31.0, 44.0, 52.0, 60.0, 71.0, 83.0, 91.0, 0.0, 9.0, 18.0, 24.0,
-                30.0, 38.0, 45.0, 52.0, 58.0, 66.0,
-            ];
-            let n = vals.len() as f64;
-            let reset_k = vals.iter().position(|&x| x == 0.0).unwrap_or(0);
-            let reset_t = now - (n - 1.0 - reset_k as f64) * 21_600.0;
-            for (k, v) in vals.iter().enumerate() {
-                let t = now - (n - 1.0 - k as f64) * 21_600.0;
-                let rat = if k < reset_k { reset_t } else { now + 86_400.0 };
-                store.record_at(id, 1, rat, (v * scale).min(100.0), false, t);
-            }
-        }
+        store.batch(seed);
+        crate::ui::post::post(|cx| {
+            on_refresh(cx);
+            crate::overview::on_refresh(cx);
+        });
     });
+}
+
+fn seed(store: &mut UsageLogStore) {
+    let now = now_ms() / 1000.0;
+    // 5h window, one point every 40 min for ~26h: climbs to a limit, resets, climbs again.
+    let five_h: [(&str, [f64; 40]); 2] = [
+        (
+            "f2",
+            seed_5h(&[
+                (0, 8.0),
+                (5, 35.0),
+                (11, 78.0),
+                (13, 100.0),
+                (14, 0.0),
+                (24, 30.0),
+                (39, 64.0),
+            ]),
+        ),
+        (
+            "f3",
+            seed_5h(&[
+                (0, 12.0),
+                (7, 60.0),
+                (14, 100.0),
+                (16, 100.0),
+                (17, 0.0),
+                (28, 55.0),
+                (39, 96.0),
+            ]),
+        ),
+    ];
+    for (id, vals) in five_h {
+        if store.reset_cycles(id, 0).len() >= 2 {
+            continue;
+        }
+        let n = vals.len() as f64;
+        let reset_k = vals.iter().position(|&x| x == 0.0).unwrap_or(0);
+        let reset_t = now - (n - 1.0 - reset_k as f64) * 2400.0;
+        for (k, v) in vals.iter().enumerate() {
+            let t = now - (n - 1.0 - k as f64) * 2400.0;
+            let rat = if k < reset_k { reset_t } else { now + 7200.0 };
+            store.record_at(id, 0, rat, *v, *v >= 100.0, t);
+        }
+    }
+    // 7d window, one point every 6h for 5 days: three small steps and a reset.
+    for (id, scale) in [("f2", 1.0_f64), ("f3", 1.4)] {
+        if store.reset_cycles(id, 1).len() >= 2 {
+            continue;
+        }
+        let vals: [f64; 20] = [
+            5.0, 12.0, 20.0, 31.0, 44.0, 52.0, 60.0, 71.0, 83.0, 91.0, 0.0, 9.0, 18.0, 24.0,
+            30.0, 38.0, 45.0, 52.0, 58.0, 66.0,
+        ];
+        let n = vals.len() as f64;
+        let reset_k = vals.iter().position(|&x| x == 0.0).unwrap_or(0);
+        let reset_t = now - (n - 1.0 - reset_k as f64) * 21_600.0;
+        for (k, v) in vals.iter().enumerate() {
+            let t = now - (n - 1.0 - k as f64) * 21_600.0;
+            let rat = if k < reset_k { reset_t } else { now + 86_400.0 };
+            store.record_at(id, 1, rat, (v * scale).min(100.0), false, t);
+        }
+    }
 }
 
 /// Piecewise-linear fill of 40 samples from `(index, value)` knots; a drop to

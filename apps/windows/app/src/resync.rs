@@ -159,7 +159,7 @@ pub fn resync(account_id: &str, env: &dyn ResyncEnv) -> ResyncOutcome {
                 "This account's session key was pasted by hand. Paste a new one to re-sync it.",
             )
         }
-        AccountKind::Scanned { browser, profile } => (browser, profile),
+        AccountKind::Scanned { browser, profile, .. } => (browser, profile),
     };
 
     let (key, cookie_org) =
