@@ -412,7 +412,7 @@ private extension HelpTopic {
         .faq(question: "\"No Browser profiles found\" when adding",
              answer: "Make sure you are signed in to claude.ai in that browser, pick the right browser at the top, then click **Retry Scan**."),
         .faq(question: "A card says \"Session expired\"",
-             answer: "Click **Re-sync**. If the Browser profile named on the card is signed out, Re-sync opens it on claude.ai: sign in there, then click **Re-sync** again. A pasted key can't be re-synced: add it again with **Paste a session key instead**."),
+             answer: "Click **Re-sync**. If the Browser profile named on the card is signed out, Re-sync opens it on claude.ai: sign in there, then click **Re-sync** again. For a pasted key, Re-sync opens **Paste a session key**: paste a new one there."),
         .faq(question: "Re-sync says macOS blocked the app",
              answer: "macOS 27 blocks apps from reading a browser's data until you allow it, and shows a \"Data Access Blocked\" notice. Re-sync opens System Settings › Privacy & Security › **Files & Folders**: under ClaudeDashboard, turn on the browser (for example Google Chrome), then click **Re-sync** again. Adding accounts by scanning needs the same switch. **Full Disk Access** works too, but allows far more."),
         .faq(question: "Switch asks me to run /login",

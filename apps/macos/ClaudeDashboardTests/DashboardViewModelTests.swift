@@ -971,6 +971,23 @@ final class DashboardViewModelTests: XCTestCase {
                       "the message must name what actually fixes it; got: \(error)")
         XCTAssertFalse(error.contains("\"\""),
                        "the old message named an empty profile; got: \(error)")
+        XCTAssertTrue(vm.pasteKeyRequested, "one click on Re-sync must open the paste sheet")
+    }
+
+    func testResyncAllNeverAsksForAPastedKey() async throws {
+        let (vm, store) = try makeViewModelWithStore(
+            cookies: ChromeCookieResult(sessionKey: nil, orgId: nil))
+        var account = makeAccount(orgId: "org-good", email: "person@example.com",
+                                  accountUuid: "acct-1")
+        account.source = .manual
+        account.browserProfilePath = ""
+        store.addAccount(account)
+        await Task.yield()
+
+        await vm.resyncAll()
+
+        XCTAssertFalse(vm.pasteKeyRequested)
+        XCTAssertTrue(vm.accountStates.first?.error?.contains("Paste a new one") ?? false)
     }
 
     // MARK: - Re-sync All

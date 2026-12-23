@@ -175,6 +175,8 @@ final class DashboardViewModel: ObservableObject {
     /// Chart window an account pane opens on. Kept apart from `selection` so the
     /// sidebar row keeps one identity whichever gauge opened it.
     @Published var preselectedWindow: UsageWindow = .fiveHour
+    /// Set by Re-sync on a pasted-key account; `MainWindow` opens the paste sheet and clears it.
+    @Published var pasteKeyRequested = false
     /// Non-nil while a "Re-sync All" pass runs: (accounts re-synced so far, total).
     @Published private(set) var resyncAllProgress: (done: Int, total: Int)?
     @Published var lastLogsUpdatedAt: Date = .distantPast
@@ -606,6 +608,8 @@ final class DashboardViewModel: ObservableObject {
         /// macOS refused to let the app read the browser's data: only the user's
         /// Files & Folders switch fixes it, and signing in again would not.
         case needsDataAccess
+        /// A pasted key: there is no browser profile to read, the user pastes a new one.
+        case needsKey
     }
 
     /// Re-reads one account's browser cookies and writes the new session key, the
@@ -621,7 +625,7 @@ final class DashboardViewModel: ObservableObject {
         guard account.source == .browser else {
             setError("This account's session key was pasted by hand. Paste a new one to re-sync it.",
                      for: accountId)
-            return .failed
+            return .needsKey
         }
 
         let cookies = cookieProvider(account.browserProfilePath, account.browser)
@@ -718,6 +722,9 @@ final class DashboardViewModel: ObservableObject {
             return
         case .needsLogin:
             openLoginPage(accountId)
+        case .needsKey:
+            // Re-sync All opens no sheet; one click here does.
+            pasteKeyRequested = true
         case .needsDataAccess:
             // Re-sync All opens nothing; one click here opens the switch to turn on.
             if let account = accountStore.accounts.first(where: { $0.id == accountId }),

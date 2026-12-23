@@ -673,7 +673,9 @@ pane's two Re-sync buttons
 `resyncAll`, used by the "Re-sync All" button
 (`apps/macos/ClaudeDashboard/Views/Settings/AccountsSettingsPane.swift:28`).
 A record whose `source` is `manual` never reaches that rule: `resyncCore` stops
-before the cookie lookup and reports that the key has to be pasted again.
+before the cookie lookup and reports that the key has to be pasted again. A
+single account's Re-sync (`resyncAccount`) then opens the "Paste a session key"
+sheet in the main window, from the popover too; `resyncAll` opens nothing.
 Falling through would ask the cookie provider for the profile named `""` and
 tell the user to sign in to a profile that never existed, about the one account
 type a cookie re-read cannot fix.

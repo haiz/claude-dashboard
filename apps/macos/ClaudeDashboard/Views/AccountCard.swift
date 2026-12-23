@@ -292,11 +292,9 @@ struct AccountCard: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
-            // A manual record has no profile to open, so the browser line above
-            // never renders for it and Re-sync cannot fix it either. Say where
-            // the key comes from instead of leaving a dead button.
+            // A manual record has no profile to open: Re-sync opens the paste sheet instead.
             if state.account.source == .manual {
-                Text("This key was pasted by hand. Add it again from Settings \u{203A} Accounts, Add Account, \"Paste a session key instead\".")
+                Text("This key was pasted by hand, so it can't be read again. Press Re-sync to paste a new one.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else if let profileName = state.account.browserProfileName {

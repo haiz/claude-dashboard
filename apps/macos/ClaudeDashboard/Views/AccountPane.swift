@@ -163,7 +163,7 @@ struct AccountPane: View {
                 .foregroundStyle(.orange)
                 .font(.callout)
             if state.account.source == .manual {
-                Text("This key was pasted by hand. Add it again from Settings \u{203A} Accounts, Add Account, \"Paste a session key instead\".")
+                Text("This key was pasted by hand, so it can't be read again. Press Re-sync to paste a new one.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else if let profileName = state.account.browserProfileName {

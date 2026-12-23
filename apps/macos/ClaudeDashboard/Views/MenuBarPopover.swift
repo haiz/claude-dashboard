@@ -121,7 +121,16 @@ struct MenuBarPopover: View {
                             ForEach(members) { state in
                                 AccountCard(
                                     state: state,
-                                    onResync: { Task { await viewModel.resyncAccount(state.id) } },
+                                    onResync: {
+                                        let popover = NSApp.keyWindow
+                                        Task {
+                                            await viewModel.resyncAccount(state.id)
+                                            // A pasted key: the paste sheet is in the main window.
+                                            guard state.account.source == .manual else { return }
+                                            onOpenWindow()
+                                            popover?.close()
+                                        }
+                                    },
                                     onTogglePin: { viewModel.togglePin(for: state.id) },
                                     onRefresh: { Task { await viewModel.refreshAll() } },
                                     onOpenChart: { window in

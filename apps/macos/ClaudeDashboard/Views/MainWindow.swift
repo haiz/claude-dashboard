@@ -12,6 +12,9 @@ struct MainWindow: View {
     @StateObject private var pingLogViewModel: PingLogViewModel
     @StateObject private var switchLogViewModel: AutoSwitchLogViewModel
     @State private var showingSetup = false
+    @State private var showingPasteKey = false
+    /// Ticked in the paste sheet's "Add to profiles".
+    @State private var pasteProfileIds: Set<UUID> = []
     @State private var addingProfile = false
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
 
@@ -51,17 +54,33 @@ struct MainWindow: View {
         .onAppear {
             if showSetupOnAppear { showingSetup = true }
             offerExistingFolders()
+            openRequestedPasteKey()
         }
+        .onChange(of: viewModel.pasteKeyRequested) { _ in openRequestedPasteKey() }
         .sheet(isPresented: $showingSetup) {
             SetupView(viewModel: viewModel, preselectedProfileId: wizardProfileId) {
                 showingSetup = false
             }
             .buttonStyle(HoverBorderedButtonStyle())
         }
+        .sheet(isPresented: $showingPasteKey) {
+            PasteKeyView(viewModel: viewModel, profileIds: $pasteProfileIds) { showingPasteKey = false }
+                .buttonStyle(HoverBorderedButtonStyle())
+        }
         .sheet(isPresented: $addingProfile) {
             AddProfileSheet(store: viewModel.profileStore, onClose: { addingProfile = false })
                 .buttonStyle(HoverBorderedButtonStyle())
         }
+    }
+
+    /// Re-sync of a pasted-key account asks for a new key. Checked on appear too: from the popover
+    /// the request is made before this window exists. Cleared at once, so a window closed with the
+    /// sheet up does not reopen it.
+    private func openRequestedPasteKey() {
+        guard viewModel.pasteKeyRequested else { return }
+        viewModel.pasteKeyRequested = false
+        pasteProfileIds = [wizardProfileId]
+        showingPasteKey = true
     }
 
     /// The profile the Add Account wizard starts with ticked: the open profile pane's, else the selected one.
