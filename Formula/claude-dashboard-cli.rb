@@ -1,9 +1,9 @@
 class ClaudeDashboardCli < Formula
   desc "Terminal dashboard for Claude.ai token usage"
   homepage "https://github.com/haiz/claude-dashboard"
-  url "https://github.com/haiz/claude-dashboard/releases/download/v1.51.1/claude-dashboard-cli.tar.gz"
-  sha256 "6d41459672edc6697bd519e0fe00edf6d260878d443df33e3436805f3bacbb83"
-  version "1.51.1"
+  url "https://github.com/haiz/claude-dashboard/releases/download/v1.51.2/claude-dashboard-cli.tar.gz"
+  sha256 "411cd9d140cbb42a22b75f946f85e9f3cb404af42e0e47bf04361f61303b4217"
+  version "1.51.2"
 
   depends_on "jq"
   depends_on :macos => :ventura
