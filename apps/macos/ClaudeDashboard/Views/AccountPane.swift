@@ -75,7 +75,10 @@ struct AccountPane: View {
                 VStack(alignment: .leading, spacing: 20) {
                     PaneSection { summary }
                     if let usage = state.usage, !usage.resetGrants.isEmpty {
-                        LimitResetsSection(grants: usage.resetGrants) { UsagePage.open(state.account) }
+                        LimitResetsSection(grants: usage.resetGrants,
+                                           advice: { dashboardViewModel.resetPlan(for: state, now: $0).advice }) {
+                            UsagePage.open(state.account)
+                        }
                     }
                     PaneSection("Profiles") {
                         AccountProfilesList(viewModel: dashboardViewModel, accountId: state.id)
@@ -200,7 +203,8 @@ struct AccountPane: View {
 
     @ViewBuilder private var gauges: some View {
         if let usage = state.usage {
-            UsageGaugeRow(usage: usage, burnAnimal: dashboardViewModel.burnAnimalSource(for: state), isCompact: false,
+            UsageGaugeRow(usage: usage, burnAnimal: dashboardViewModel.burnAnimalSource(for: state),
+                          resetAdvice: { dashboardViewModel.resetPlan(for: state, now: $0).advice }, isCompact: false,
                           onOpenChart: { window in dashboardViewModel.openAccount(state.id, window: window) })
                 .fixedSize()
         } else {

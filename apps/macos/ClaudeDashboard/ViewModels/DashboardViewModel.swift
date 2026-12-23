@@ -221,6 +221,8 @@ final class DashboardViewModel: ObservableObject {
     let profileStore: ProfileStore
     /// One runtime per profile (switcher, auto switch, switch state); Default's controller is `autoSwitch`.
     let profileCoordinator: ProfileCoordinator
+    /// Announces a free reset that should be pressed now (posts nothing under XCTest).
+    let resetReminder: ResetReminder
     /// Settings > General "Open at login" (`SMAppService.mainApp`; in memory under XCTest).
     let launchAtLogin: LaunchAtLoginController
 
@@ -247,6 +249,7 @@ final class DashboardViewModel: ObservableObject {
         criticalSettings: CriticalSettings? = nil,
         animalClock: AnimalDisplayClock? = nil,
         launchAtLogin: LaunchAtLoginController? = nil,
+        resetReminder: ResetReminder? = nil,
         home homeURL: URL? = nil,
         now: @escaping () -> Date = Date.init
     ) {
@@ -262,6 +265,9 @@ final class DashboardViewModel: ObservableObject {
             return val > 0 ? val : Self.defaultAutoRefreshMinutes
         }()
         self.accountStore = accountStore
+        self.resetReminder = resetReminder ?? .live(isRunningTests: AppDefaults.isRunningTests()) { id in
+            if let account = accountStore.accounts.first(where: { $0.id == id }) { UsagePage.open(account) }
+        }
         self.apiService = apiService
         self.ccDetector = ccDetector
         self.cookieProvider = cookieProvider
@@ -426,7 +432,10 @@ final class DashboardViewModel: ObservableObject {
     /// 10s grace avoids reacting to the sub-second jitter `resets_at` shows right at
     /// the boundary. Firing and de-duplication live in `refreshAll`, not here, so
     /// a window is never pinged twice for one reset.
-    private func checkResetTriggers() async {
+    ///
+    /// Also announces a free reset whose last call has come, which happens with no refresh.
+    func checkResetTriggers() async {
+        remindFreeResets()
         let threshold = Date().addingTimeInterval(-10)
         let circlePassed = accountStates.contains { state in
             guard state.account.status == .active, let usage = state.usage else { return false }
@@ -593,6 +602,7 @@ final class DashboardViewModel: ObservableObject {
         // Sort: pinned > (active Claude Code if no pin) > burn rate
         sortStates()
         lastLogsUpdatedAt = Date()
+        remindFreeResets()
         await runAutoSwitch()
         updateBurnPoll(afterFullRefresh: ids == nil)
     }

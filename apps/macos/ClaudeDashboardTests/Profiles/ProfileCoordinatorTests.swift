@@ -452,7 +452,7 @@ final class ProfileCoordinatorTests: XCTestCase {
         }
         coordinator.runtimes[Profile.defaultId]?.autoSwitch.settings.reload()
         let list = { (profile: Profile) -> [AutoSwitchAccount] in
-            [AutoSwitchAccount(id: self.b.id, displayName: "b", usage: nil, availability: .ready, isUsable: true,
+            [AutoSwitchAccount(id: self.b.id, displayName: "b", usage: nil, resetPlan: .week(nil), availability: .ready, isUsable: true,
                                isActive: false)]
         }
 

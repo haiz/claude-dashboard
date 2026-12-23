@@ -15,7 +15,7 @@ final class AutoSwitchPlannerTests: XCTestCase {
             id: UUID(), displayName: name,
             usage: hasUsage ? UsageData(fiveHour: UsageLimit(utilization: five, resetsAt: fiveResets),
                                         sevenDay: UsageLimit(utilization: seven, resetsAt: sevenResets)) : nil,
-            availability: active ? .active : availability, isUsable: usable, isActive: active)
+            resetPlan: .week(sevenResets), availability: active ? .active : availability, isUsable: usable, isActive: active)
     }
 
     private func snapshot(_ accounts: [AutoSwitchAccount], lock: AutoSwitchLock? = nil,
@@ -120,13 +120,16 @@ final class AutoSwitchPlannerTests: XCTestCase {
             UsageData(fiveHour: UsageLimit(utilization: 0, resetsAt: nil),
                       sevenDay: UsageLimit(utilization: seven, resetsAt: resets))
         }
-        XCTAssertEqual(AutoSwitchPlanner.score(usage(58, resets: now + day), now: now), 40, accuracy: 0.001)
-        XCTAssertEqual(AutoSwitchPlanner.score(usage(8, resets: now + 6 * day), now: now), 15, accuracy: 0.001)
-        XCTAssertEqual(AutoSwitchPlanner.score(usage(10, resets: nil), now: now), 0)
-        XCTAssertEqual(AutoSwitchPlanner.score(usage(10, resets: now + 9 * day), now: now), 88.0 / 7, accuracy: 0.001)
-        XCTAssertEqual(AutoSwitchPlanner.score(usage(10, resets: now - day), now: now), 88 / 0.25, accuracy: 0.001)
-        XCTAssertEqual(AutoSwitchPlanner.score(usage(10, resets: now + 3600), now: now), 88 / 0.25, accuracy: 0.001)
-        XCTAssertEqual(AutoSwitchPlanner.score(usage(98.5, resets: now + day), now: now), 0)
+        func score(_ u: UsageData, now: Date) -> Double {
+            AutoSwitchPlanner.score(u, deadline: u.sevenDay.resetsAt, now: now)
+        }
+        XCTAssertEqual(score(usage(58, resets: now + day), now: now), 40, accuracy: 0.001)
+        XCTAssertEqual(score(usage(8, resets: now + 6 * day), now: now), 15, accuracy: 0.001)
+        XCTAssertEqual(score(usage(10, resets: nil), now: now), 0)
+        XCTAssertEqual(score(usage(10, resets: now + 9 * day), now: now), 88.0 / 7, accuracy: 0.001)
+        XCTAssertEqual(score(usage(10, resets: now - day), now: now), 88 / 0.25, accuracy: 0.001)
+        XCTAssertEqual(score(usage(10, resets: now + 3600), now: now), 88 / 0.25, accuracy: 0.001)
+        XCTAssertEqual(score(usage(98.5, resets: now + day), now: now), 0)
     }
 
     /// Time left weighs more than percent used: 6 days in at 50% beats 4 days in at 0%,

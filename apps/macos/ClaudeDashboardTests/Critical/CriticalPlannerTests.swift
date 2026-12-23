@@ -70,12 +70,48 @@ final class CriticalPlannerTests: XCTestCase {
         XCTAssertEqual(CriticalPlanner.activeHours(from: now, to: now.addingTimeInterval(-60), quiet: quietVN), 0)
     }
 
+    // MARK: latestStart
+
+    func testLatestStartWithoutQuietHours() {
+        let end = at(2026, 12, 25, 12, in: vn)
+        XCTAssertEqual(CriticalPlanner.latestStart(before: end, activeHours: 2, quiet: nil), at(2026, 12, 25, 10, in: vn))
+        XCTAssertEqual(CriticalPlanner.latestStart(before: end, activeHours: 0, quiet: quietVN), end)
+    }
+
+    func testLatestStartSkipsQuietHours() {
+        let end = at(2026, 12, 25, 12, in: vn)      // 5 usable hours that morning
+        XCTAssertEqual(CriticalPlanner.latestStart(before: end, activeHours: 5, quiet: quietVN), at(2026, 12, 25, 7, in: vn))
+        XCTAssertEqual(CriticalPlanner.latestStart(before: end, activeHours: 6, quiet: quietVN), at(2026, 12, 24, 23, in: vn))
+        XCTAssertEqual(CriticalPlanner.latestStart(before: end, activeHours: 23, quiet: quietVN), at(2026, 12, 23, 23, in: vn))
+    }
+
+    func testLatestStartWithTheEndInsideQuietHours() {
+        XCTAssertEqual(CriticalPlanner.latestStart(before: at(2026, 12, 25, 3, in: vn), activeHours: 2, quiet: quietVN),
+                       at(2026, 12, 24, 22, in: vn))
+        // Quiet 22:00 to 06:00: an end at 23:00 is inside the block that began that evening.
+        let q = QuietHours(startHour: 22, endHour: 6, timeZone: vn)
+        XCTAssertEqual(CriticalPlanner.latestStart(before: at(2026, 12, 25, 23, in: vn), activeHours: 1, quiet: q),
+                       at(2026, 12, 25, 21, in: vn))
+    }
+
+    func testLatestStartIsTheInverseOfActiveHours() {
+        let end = at(2026, 12, 25, 14, 59, in: vn)
+        for hours in [0.5, 7.9, 8, 20, 31.25, 60] {
+            let start = CriticalPlanner.latestStart(before: end, activeHours: hours, quiet: quietVN)
+            XCTAssertEqual(CriticalPlanner.activeHours(from: start, to: end, quiet: quietVN), hours, accuracy: 1e-6, "\(hours)")
+        }
+    }
+
     // MARK: assess
+
+    private func assess(_ u: UsageData?, params: CriticalParameters, now: Date) -> CriticalAssessment {
+        CriticalPlanner.assess(u, deadline: u?.sevenDay.resetsAt, params: params, now: now)
+    }
 
     /// Spec example: X 16, pace 50 (8% per window), 7d 55%, 25 active hours left: 55 + 40 = 95.
     func testSpecExampleIsCritical() {
         let now = at(2026, 10, 16, 8, in: vn)
-        let a = CriticalPlanner.assess(usage(seven: 55, resets: now.addingTimeInterval(25 * 3600)),
+        let a = assess(usage(seven: 55, resets: now.addingTimeInterval(25 * 3600)),
                                        params: params(quiet: nil), now: now)
         // No quiet hours: high pace 80 -> 12.8% per window, 55 + 64 = 119 (not high); pace 50 -> 95.
         XCTAssertEqual(a.level, .critical)
@@ -85,7 +121,7 @@ final class CriticalPlannerTests: XCTestCase {
     func testHighWhenEvenTheHighPaceAroundTheClockCannotFinish() {
         let now = at(2026, 10, 16, 8, in: vn)
         // 10h left (2 windows) at 80 -> 25.6; 7d 60 -> 85.6.
-        let a = CriticalPlanner.assess(usage(seven: 60, resets: now.addingTimeInterval(10 * 3600)),
+        let a = assess(usage(seven: 60, resets: now.addingTimeInterval(10 * 3600)),
                                        params: params(quiet: quietVN), now: now)
         XCTAssertEqual(a.level, .high)
         XCTAssertEqual(a.waste, 14.4, accuracy: 1e-9)
@@ -94,19 +130,19 @@ final class CriticalPlannerTests: XCTestCase {
     func testQuietHoursCanMakeAnAccountCritical() {
         let now = at(2026, 10, 16, 10, in: vn)
         let u = usage(seven: 60, resets: now.addingTimeInterval(48 * 3600))
-        XCTAssertEqual(CriticalPlanner.assess(u, params: params(quiet: nil), now: now).level, .none)  // 60 + 76.8
-        let a = CriticalPlanner.assess(u, params: params(quiet: quietVN), now: now)                   // 60 + 54.4
+        XCTAssertEqual(assess(u, params: params(quiet: nil), now: now).level, .none)  // 60 + 76.8
+        let a = assess(u, params: params(quiet: quietVN), now: now)                   // 60 + 54.4
         XCTAssertEqual(a.level, .none)
         let late = usage(seven: 50, resets: now.addingTimeInterval(48 * 3600))                       // 50 + 54.4
-        XCTAssertEqual(CriticalPlanner.assess(late, params: params(quiet: quietVN), now: now).level, .none)
+        XCTAssertEqual(assess(late, params: params(quiet: quietVN), now: now).level, .none)
         let low = usage(seven: 40, resets: now.addingTimeInterval(48 * 3600))                        // 40 + 54.4
-        XCTAssertEqual(CriticalPlanner.assess(low, params: params(quiet: quietVN), now: now).level, .critical)
+        XCTAssertEqual(assess(low, params: params(quiet: quietVN), now: now).level, .critical)
     }
 
     func testExactlyOneHundredCounts() {
         let now = at(2026, 10, 16, 8, in: vn)
         // 25h, pace 50, X 16: 40 -> 7d 60 lands on exactly 100.
-        let a = CriticalPlanner.assess(usage(seven: 60, resets: now.addingTimeInterval(25 * 3600)),
+        let a = assess(usage(seven: 60, resets: now.addingTimeInterval(25 * 3600)),
                                        params: params(quiet: nil), now: now)
         XCTAssertEqual(a.level, .critical)
         XCTAssertEqual(a.waste, 0, accuracy: 1e-9)
@@ -114,18 +150,18 @@ final class CriticalPlannerTests: XCTestCase {
 
     func testWeekNotStartedIsNotCritical() {
         let now = at(2026, 10, 16, 8, in: vn)
-        XCTAssertEqual(CriticalPlanner.assess(usage(seven: 0, resets: nil), params: params(quiet: nil), now: now), .none)
+        XCTAssertEqual(assess(usage(seven: 0, resets: nil), params: params(quiet: nil), now: now), .none)
     }
 
     func testMissingUsageIsNotCritical() {
-        XCTAssertEqual(CriticalPlanner.assess(nil, params: params(quiet: nil), now: Date()), .none)
+        XCTAssertEqual(assess(nil, params: params(quiet: nil), now: Date()), .none)
     }
 
     func testExhaustedWeekIsNotCritical() {
         let now = at(2026, 10, 16, 8, in: vn)
-        XCTAssertEqual(CriticalPlanner.assess(usage(seven: 100, resets: now.addingTimeInterval(3600)),
+        XCTAssertEqual(assess(usage(seven: 100, resets: now.addingTimeInterval(3600)),
                                               params: params(quiet: nil), now: now), .none)
-        XCTAssertEqual(CriticalPlanner.assess(usage(seven: 99.5, resets: now.addingTimeInterval(3600)),
+        XCTAssertEqual(assess(usage(seven: 99.5, resets: now.addingTimeInterval(3600)),
                                               params: params(quiet: nil), now: now), .none)
     }
 
@@ -133,10 +169,26 @@ final class CriticalPlannerTests: XCTestCase {
 
     func testBadgeText() {
         let p = params(quiet: quietVN)
-        XCTAssertNil(CriticalPlanner.badge(for: .none, params: p))
-        XCTAssertEqual(CriticalPlanner.badge(for: CriticalAssessment(level: .high, waste: 12.4), params: p),
+        XCTAssertNil(CriticalPlanner.badge(for: .none, params: p, plan: .week(nil)))
+        XCTAssertEqual(CriticalPlanner.badge(for: CriticalAssessment(level: .high, waste: 12.4), params: p, plan: .week(nil)),
                        CriticalBadge(level: .high, help: "High critical: at 80% of 5h per window around the clock, 7d reaches 88% by its reset (12% unused)"))
-        XCTAssertEqual(CriticalPlanner.badge(for: CriticalAssessment(level: .critical, waste: 5), params: p),
+        XCTAssertEqual(CriticalPlanner.badge(for: CriticalAssessment(level: .critical, waste: 5), params: p, plan: .week(nil)),
                        CriticalBadge(level: .critical, help: "Critical: at 50% of 5h per window outside quiet hours (00:00 to 07:00), 7d reaches 95% by its reset (5% unused)"))
+    }
+
+    func testBadgeTextWhenAFreeResetSetsTheDeadline() {
+        let plan = ResetPlan(deadline: Date(), advice: .burnFirst(by: Date()))
+        XCTAssertEqual(CriticalPlanner.badge(for: CriticalAssessment(level: .high, waste: 12.4), params: params(quiet: quietVN), plan: plan)?.help,
+                       "High critical: at 80% of 5h per window around the clock, 7d reaches 88% before its free reset should be used (12% unused)")
+    }
+
+    func testAnEarlierDeadlineMakesAnAccountCritical() {
+        let now = at(2026, 12, 23, 11, in: vn)
+        let u = usage(seven: 60, resets: at(2026, 12, 29, 6, in: vn))
+        XCTAssertEqual(assess(u, params: params(quiet: quietVN), now: now).level, .none)
+        // 10h to the deadline: 60 + 25.6.
+        let a = CriticalPlanner.assess(u, deadline: now.addingTimeInterval(10 * 3600), params: params(quiet: quietVN), now: now)
+        XCTAssertEqual(a.level, .high)
+        XCTAssertEqual(a.waste, 14.4, accuracy: 1e-9)
     }
 }

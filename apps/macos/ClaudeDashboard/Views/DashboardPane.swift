@@ -146,6 +146,7 @@ struct AccountCardGrid: View {
             isInNoProfile: isGeneral && viewModel.isInNoProfile(state.id),
             critical: viewModel.criticalBadge(for: state),
             burnAnimal: viewModel.burnAnimalSource(for: state),
+            resetAdvice: { viewModel.resetPlan(for: state, now: $0).advice },
             isCompact: false
         )
     }

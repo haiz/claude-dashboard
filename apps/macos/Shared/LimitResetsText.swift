@@ -39,16 +39,8 @@ enum LimitResetsText {
         return "in \(max(1, Int(seconds / 3_600))) h"
     }
 
-    // MARK: - Private
-
-    private static func name(_ kind: ResetKind) -> String {
-        switch kind {
-        case .full: return "Full"
-        case .fable: return "Fable"
-        }
-    }
-
-    private static func expiryDate(_ date: Date, now: Date, calendar: Calendar, locale: Locale) -> String {
+    /// "Dec 10, 22:00", with the year when it is not `now`'s.
+    static func expiryDate(_ date: Date, now: Date, calendar: Calendar, locale: Locale) -> String {
         let formatter = DateFormatter()
         formatter.calendar = calendar
         formatter.timeZone = calendar.timeZone
@@ -56,5 +48,14 @@ enum LimitResetsText {
         let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: now)
         formatter.dateFormat = sameYear ? "MMM d, HH:mm" : "MMM d, yyyy, HH:mm"
         return formatter.string(from: date)
+    }
+
+    // MARK: - Private
+
+    private static func name(_ kind: ResetKind) -> String {
+        switch kind {
+        case .full: return "Full"
+        case .fable: return "Fable"
+        }
     }
 }

@@ -330,6 +330,30 @@ placeholder `"$RESETS"`; each harness replaces it with the decoded name before d
 optional `expect.reset_grants` is the number of grants kept on the usage model (default 0
 when absent).
 
+## Reset plan
+
+Which date an account's current 7d quota should be burnt by when it holds a free **Full** reset, and
+when to press that reset. Pressing sets 5h and 7d to 0 but **keeps the weekly `resets_at`** (observed
+2026-12-23), so the points burnt before the press come back and must be burnt again before the week ends.
+
+Inputs: `u` = 7d %, `D` = weekly reset (may be absent), `E` = `expiresAt` of the `full` summary above, `X` = the
+7d % one full 5h window costs, the quiet hours, *now*. `hours(a, b)` = the hours in `[a, b)` outside the quiet
+hours; `cap(a, b) = hours(a, b) / 5 * X`; `back(t, n)` = the latest time with `n` such hours left before `t`.
+
+1. **No plan** when there is no `full` summary, it is not `urgent`, `X <= 0`, or `D` is not after *now*:
+   deadline = `D`, no advice.
+2. `D < E` and `min(100, cap(D, E)) >= max(0, cap(now, D) - (100 - u))`: **keep**. Deadline = `D`, advice date `D`.
+3. `D < E` otherwise: deadline = `back(D, 100 / X * 5)`. **Use now** (before `D`) when `u >= 99`, else **burn first**
+   with no date: press at 100% only, since close to `D` rule 2 turns it into keep.
+4. `D` absent or `D >= E`: last call = `back(E, 2)`; deadline = the earlier of the last call and
+   `back(D, 100 / X * 5)` (the last call alone without `D`). **Use now** (before `E`) when `u >= 99`, or when
+   *now* is at or past the last call and `u > 0`. Else **burn first**, by the last call, or by `E` once the last
+   call has passed.
+5. In rules 3 and 4 a deadline before *now* + 60 s becomes *now* + 60 s.
+
+Cases: `cases/reset-plan.json`. Implemented on macOS (`ResetPlanner`), where the deadline replaces the weekly
+reset in the critical assessment and in Auto Switch's score; Windows and Linux do not plan resets yet.
+
 ## Burn-rate levels
 
 Source: `apps/macos/ClaudeDashboard/Models/UsageLogModels.swift:53-88`

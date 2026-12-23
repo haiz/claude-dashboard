@@ -70,7 +70,7 @@ final class AutoSwitchSharedContractTests: XCTestCase {
                     id: id, displayName: key,
                     usage: UsageData(fiveHour: UsageLimit(utilization: number(a["five"]), resetsAt: nil),
                                      sevenDay: UsageLimit(utilization: number(a["seven"]), resetsAt: sevenResets)),
-                    availability: active ? .active : .ready, isUsable: true, isActive: active,
+                    resetPlan: .week(sevenResets), availability: active ? .active : .ready, isUsable: true, isActive: active,
                     critical: critical(a)))
             }
             let snapshot = AutoSwitchSnapshot(accounts: accounts, thresholds: thresholds, priority: priority,

@@ -46,6 +46,8 @@ struct AccountCard: View {
     /// The 5h ring's animal (`DashboardViewModel.burnAnimalSource(for:)`); no default, so a
     /// caller cannot show animals by accident.
     let burnAnimal: BurnAnimalSource?
+    /// The free Full reset's advice at a given time (`UsageGaugeRow.resetAdvice`); no default either.
+    let resetAdvice: (Date) -> ResetAdvice?
     var isCompact: Bool = true
 
     /// The header's icon buttons (priority tick, Switch): hover background, tight padding.
@@ -283,7 +285,7 @@ struct AccountCard: View {
     }
 
     private func usageContent(_ usage: UsageData) -> some View {
-        UsageGaugeRow(usage: usage, burnAnimal: burnAnimal, isCompact: isCompact, onOpenChart: onOpenChart)
+        UsageGaugeRow(usage: usage, burnAnimal: burnAnimal, resetAdvice: resetAdvice, isCompact: isCompact, onOpenChart: onOpenChart)
     }
 
     private var expiredContent: some View {

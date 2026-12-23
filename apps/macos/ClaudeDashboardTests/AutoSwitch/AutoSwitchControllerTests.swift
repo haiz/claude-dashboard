@@ -34,7 +34,7 @@ final class AutoSwitchControllerTests: XCTestCase {
         AutoSwitchAccount(id: UUID(), displayName: name,
                           usage: UsageData(fiveHour: UsageLimit(utilization: five, resetsAt: fiveResets),
                                            sevenDay: UsageLimit(utilization: seven, resetsAt: clock + 86_400)),
-                          availability: active ? .active : availability, isUsable: true, isActive: active)
+                          resetPlan: .week(clock + 86_400), availability: active ? .active : availability, isUsable: true, isActive: active)
     }
 
     func testDisabledDoesNothing() async {
@@ -180,14 +180,14 @@ final class AutoSwitchControllerTests: XCTestCase {
             AutoSwitchAccount(id: homeId, displayName: "h",
                               usage: UsageData(fiveHour: UsageLimit(utilization: five, resetsAt: resets),
                                                sevenDay: UsageLimit(utilization: 20, resetsAt: clock + 86_400)),
-                              availability: active ? .active : .ready, isUsable: true, isActive: active)
+                              resetPlan: .week(clock + 86_400), availability: active ? .active : .ready, isUsable: true, isActive: active)
         }
         let otherId = UUID()
         func other(active: Bool) -> AutoSwitchAccount {
             AutoSwitchAccount(id: otherId, displayName: "o",
                               usage: UsageData(fiveHour: UsageLimit(utilization: 10, resetsAt: clock + 3600),
                                                sevenDay: UsageLimit(utilization: 20, resetsAt: clock + 86_400)),
-                              availability: active ? .active : .ready, isUsable: true, isActive: active)
+                              resetPlan: .week(clock + 86_400), availability: active ? .active : .ready, isUsable: true, isActive: active)
         }
         let resets = clock + 1800
         settings.setPriority(AutoSwitchPriority(accountId: homeId, baseline: nil))
@@ -362,6 +362,18 @@ final class AutoSwitchControllerTests: XCTestCase {
         XCTAssertEqual(row?.reason, "High critical account's 5h window is free, 12% of 7d would go unused")
     }
 
+    func testCriticalSwitchLogNamesTheFreeReset() async {
+        let active = account("a@x.com", five: 10, seven: 10, active: true)
+        var target = account("b@x.com", five: 0, seven: 30)
+        target.critical = CriticalAssessment(level: .critical, waste: 5)
+        target.resetPlan = ResetPlan(deadline: clock + 3600, advice: .burnFirst(by: clock + 3600))
+
+        _ = await controller.evaluate([active, target], pruneStale: true) { _ in }
+
+        let row = await AutoSwitchLogStore(dbPath: logPath).fetch(limit: 1).first
+        XCTAssertEqual(row?.reason, "Critical account's 5h window is free, 5% of 7d would be left before its free reset should be used")
+    }
+
     // MARK: Hold
 
     private func with(_ a: AutoSwitchAccount, five: Double, seven: Double, fiveResets: Date? = nil,
@@ -369,7 +381,7 @@ final class AutoSwitchControllerTests: XCTestCase {
         var copy = AutoSwitchAccount(id: a.id, displayName: a.displayName,
                                      usage: UsageData(fiveHour: UsageLimit(utilization: five, resetsAt: fiveResets),
                                                       sevenDay: UsageLimit(utilization: seven, resetsAt: clock + 86_400)),
-                                     availability: active ? .active : .ready, isUsable: true, isActive: active)
+                                     resetPlan: .week(clock + 86_400), availability: active ? .active : .ready, isUsable: true, isActive: active)
         copy.critical = CriticalAssessment(level: level, waste: 10)
         return copy
     }

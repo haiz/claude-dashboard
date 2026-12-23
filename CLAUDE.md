@@ -160,7 +160,16 @@ No external dependencies — pure native Swift (SwiftUI, AppKit, Combine, Securi
   skip a held account; home and thresholds still apply). The 5h threshold waits out the last 5
   minutes of the home (no high critical waiting) or most critical account's window when the 5h used
   in the last N+1 minutes (`usage_logs`) fits in what is left less 1%.
+  The deadline is the weekly reset unless a free Full reset must be used first (**Reset plan**).
   Spec: `docs/superpowers/specs/2026-10-16-critical-accounts-design.md`.
+- **Reset plan** (`Services/Critical/ResetPlanner.swift`, macOS only) — a Full reset empties 5h and 7d but
+  keeps the weekly `resets_at`, so an account holding one that expires in under 7 days gets its own
+  deadline and an advice: keep (the week resets first), burn first, or use now. The deadline replaces the
+  weekly reset in `CriticalPlanner.assess` and `AutoSwitchPlanner.score` (`AutoSwitchAccount.resetPlan`,
+  no default). Use now turns the 7d badge to "↻ now" and posts one macOS notification while it stays
+  due, taken back once it is not (`Services/ResetReminder/`; nothing under XCTest); a click opens the usage page. The app
+  still never presses a reset. Rules and fixture: `contract/README.md`, "Reset plan",
+  `contract/cases/reset-plan.json`. Spec: `docs/superpowers/specs/2026-12-23-reset-aware-deadline-design.md`.
 - **Ping** (`Shared/PingService.swift`, `Services/Ping/`) — starts an account's 5h/7d window by
   sending one short claude.ai message with its session key (create conversation, completion,
   delete; see `contract/README.md`, "Ping"). The account page's **Ping** button pings by hand;

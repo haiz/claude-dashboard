@@ -29,6 +29,7 @@ extension DashboardViewModel {
         AutoSwitchAccount(id: state.id,
                           displayName: state.account.email ?? state.account.name,
                           usage: state.usage,
+                          resetPlan: resetPlan(for: state),
                           availability: availability,
                           isUsable: state.account.status == .active,
                           isActive: isActive,

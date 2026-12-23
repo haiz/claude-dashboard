@@ -153,6 +153,7 @@ struct MenuBarPopover: View {
                                         ? "Excluded from Auto Switch in this profile" : nil,
                                     critical: viewModel.criticalBadge(for: state),
                                     burnAnimal: viewModel.burnAnimalSource(for: state),
+                                    resetAdvice: { viewModel.resetPlan(for: state, now: $0).advice },
                                     isCompact: true
                                 )
                             }

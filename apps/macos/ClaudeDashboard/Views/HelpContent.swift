@@ -255,6 +255,7 @@ private extension HelpTopic {
     /// Mirrors the badge drawn by `UsageGaugeRow` and the account page's "Limit resets" box.
     static let limitResetsBlocks: [HelpBlock] = [
         .row("**Limit resets**: claude.ai sometimes gives an account free resets of its limits. A badge beside **7d** counts Full resets (they clear the 5h and 7d windows); a badge beside **F** counts Fable resets. The account page lists each kind with its expiry. A badge turns red when its resets expire in under 7 days. Resets are used on claude.ai: **Open Usage Page** in that section opens its usage page in the browser the account signs in with. This app only shows resets and never resets a limit.", .fullResetBadge),
+        .row("**When to use a Full reset**: it empties 5h and 7d but keeps the weekly reset time, so burn 7d first, then use it while enough of the week is left. In its last 7 days the badge's tooltip and the account page say what to do: **Keep it for now** (the week resets by itself first), **Burn 7d first**, or **Use it now**. When it is time, the badge reads **now** and a macOS notification opens the account's usage page. Auto Switch and the flame count down to the time the reset should be used, which can be earlier than the date shown so the refilled 7d still has time to burn.", .symbol("hourglass", .red)),
     ]
 
     static let findingYourWayBlocks: [HelpBlock] = [
@@ -350,7 +351,7 @@ private extension HelpTopic {
     static let autoSwitchBlocks: [HelpBlock] = [
         .text("Auto Switch is **on by default**. When the account Claude Code uses reaches a limit, Claude Code moves to another account without a click."),
         .row("**When**: 5h usage reaches **95%** or 7d usage reaches **99%**. Change both, and turn Auto Switch on or off, on the **profile's page** (sidebar › Profiles).", .symbol("gauge.with.dots.needle.67percent", .orange)),
-        .row("**Where to**: the account whose weekly quota is closest to going unused, so nothing is wasted. Near-equal choices are picked at random.", .symbol("target", .teal)),
+        .row("**Where to**: the account whose weekly quota is closest to going unused, so nothing is wasted. A free Full reset in its last 7 days can bring that date forward (see **Limit Resets**). Near-equal choices are picked at random.", .symbol("target", .teal)),
         .row("**First, critical accounts**: a high critical account takes Claude Code from any account that is not high critical, the home account (bolt) included; the home account comes back after its 5h reset; and a critical account takes Claude Code from an ordinary account that is not the home account. See **Critical Accounts**.", .symbol("flame", .red)),
         .row("**Near a 5h reset**: on the home account or the most critical account, 5h at 95% with 5 minutes or less to its reset waits for the reset when your pace of the last few minutes would not reach 100%, so Claude Code does not leave and come straight back.", .symbol("timer", .blue)),
         .row("**Which accounts**: only the profile's own accounts that are already signed in to Claude Code (through Switch or `/login`), so the switch is instant. It never opens a browser.", .symbol("checkmark.seal", .green)),
@@ -371,6 +372,7 @@ private extension HelpTopic {
         .row("**Critical** (orange flame): using **Critical pace** (default 50%) of every 5h window from now to the weekly reset, skipping **Quiet hours** (default 00:00 to 07:00, Asia/Ho_Chi_Minh), the account still ends at or under 100% of 7d.", .symbol("flame", .orange)),
         .row("**High critical** (red flame): even **High critical pace** (default 80%) around the clock, quiet hours included, ends at or under 100%.", .symbol("flame.fill", .red)),
         .callout(.note, "Formula: 7d now + (usable hours left / 5) x pace x X. Usable hours leave out quiet hours for Critical only."),
+        .callout(.note, "When a free Full reset expires within 7 days, hours count to the time it should be used by, if that comes before the weekly reset. See **Limit Resets**."),
         .subheading("Who wins"),
         .steps([
             "**High critical**: takes Claude Code from any account that is not high critical, the home account (bolt) included.",

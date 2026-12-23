@@ -146,7 +146,9 @@ final class AutoSwitchController: ObservableObject {
             case .critical(let level):
                 let kind = level == .high ? "High critical" : "Critical"
                 let waste = Self.percent(target?.critical.waste ?? 0)
-                reasonText = "\(kind) account's 5h window is free, \(waste) of 7d would go unused"
+                let loss = target?.resetPlan.isDueByReset == true
+                    ? "would be left before its free reset should be used" : "would go unused"
+                reasonText = "\(kind) account's 5h window is free, \(waste) of 7d \(loss)"
             case .threshold(let tier): reasonText = "\(triggerText(active)), tier \(tier)"
             }
             do {

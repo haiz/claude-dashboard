@@ -97,7 +97,7 @@ final class ProfileAutoSwitchTests: XCTestCase {
                 id: account.id, displayName: account.email!,
                 usage: UsageData(fiveHour: UsageLimit(utilization: five, resetsAt: Date().addingTimeInterval(3600)),
                                  sevenDay: UsageLimit(utilization: seven, resetsAt: Date().addingTimeInterval(3 * 86_400))),
-                availability: isActive ? .active : .ready, isUsable: true, isActive: isActive)
+                resetPlan: .week(Date().addingTimeInterval(3 * 86_400)), availability: isActive ? .active : .ready, isUsable: true, isActive: isActive)
         }
     }
 

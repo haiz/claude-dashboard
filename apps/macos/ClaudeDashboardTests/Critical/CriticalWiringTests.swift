@@ -27,12 +27,16 @@ final class CriticalWiringTests: XCTestCase {
                            criticalSettings: CriticalSettings(defaults: defaults))
     }
 
-    private func state(seven: Double, hoursLeft: Double, error: String? = nil) -> AccountUsageState {
+    private func state(seven: Double, hoursLeft: Double, error: String? = nil,
+                       resetHoursLeft: Double? = nil) -> AccountUsageState {
         let account = Account(id: UUID(), name: "a", email: "a@x.com", browserProfilePath: "Profile 1",
                               browserProfileName: nil, orgId: nil, accountUuid: nil, plan: .max5x,
                               lastSynced: nil, status: .active, isPinned: false, source: .browser)
-        let usage = UsageData(fiveHour: UsageLimit(utilization: 0, resetsAt: nil),
+        var usage = UsageData(fiveHour: UsageLimit(utilization: 0, resetsAt: nil),
                               sevenDay: UsageLimit(utilization: seven, resetsAt: Date().addingTimeInterval(hoursLeft * 3600)))
+        if let resetHoursLeft {
+            usage.resetGrants = [ResetGrant(kind: .full, resetsLeft: 1, endsAt: Date().addingTimeInterval(resetHoursLeft * 3600))]
+        }
         return AccountUsageState(id: account.id, account: account, usage: usage, error: error)
     }
 
@@ -59,5 +63,25 @@ final class CriticalWiringTests: XCTestCase {
         let s = state(seven: 60, hoursLeft: 10)
         vm.accountStates = [s]
         XCTAssertEqual(vm.autoSwitchAccounts.first?.critical.level, .high)
+    }
+
+    // MARK: Free reset
+
+    func testAFreeResetMovesTheDeadlineForwardAndMakesTheAccountCritical() throws {
+        let vm = makeViewModel()
+        let s = state(seven: 60, hoursLeft: 150, resetHoursLeft: 12)
+        vm.accountStates = [s]
+        let account = try XCTUnwrap(vm.autoSwitchAccounts.first)
+        let deadline = try XCTUnwrap(account.resetPlan.deadline)
+        XCTAssertLessThan(deadline, Date().addingTimeInterval(12 * 3600))
+        XCTAssertTrue(account.resetPlan.isDueByReset)
+        XCTAssertEqual(account.critical.level, .high)
+        XCTAssertEqual(vm.criticalBadge(for: s)?.help.contains("before its free reset should be used"), true)
+    }
+
+    func testStaleUsageGetsItsWeeklyResetAndNoAdvice() {
+        let vm = makeViewModel()
+        let s = state(seven: 60, hoursLeft: 150, error: "HTTP 500", resetHoursLeft: 12)
+        XCTAssertEqual(vm.resetPlan(for: s), .week(s.usage?.sevenDay.resetsAt))
     }
 }

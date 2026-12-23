@@ -10,11 +10,12 @@ struct UsageBar: View {
     let showCountdown: Bool
     let isCompact: Bool         // true = widget/popover, false = dashboard
     /// A limit reset badge beside the label (7d: Full reset, F: Fable resets); nil draws the label alone.
-    let resetBadge: (summary: ResetSummary, tooltip: String)?
+    /// `isUseNow`: it is time to press the reset.
+    let resetBadge: (summary: ResetSummary, tooltip: String, isUseNow: Bool)?
 
     var onTap: (() -> Void)? = nil
 
-    init(label: String, utilization: Double, resetsAt: Date?, totalSeconds: TimeInterval = 18000, burnAnimal: BurnAnimalSource? = nil, showCountdown: Bool = true, isCompact: Bool = true, resetBadge: (summary: ResetSummary, tooltip: String)? = nil, onTap: (() -> Void)? = nil) {
+    init(label: String, utilization: Double, resetsAt: Date?, totalSeconds: TimeInterval = 18000, burnAnimal: BurnAnimalSource? = nil, showCountdown: Bool = true, isCompact: Bool = true, resetBadge: (summary: ResetSummary, tooltip: String, isUseNow: Bool)? = nil, onTap: (() -> Void)? = nil) {
         self.label = label
         self.utilization = utilization
         self.resetsAt = resetsAt
@@ -50,7 +51,7 @@ struct UsageBar: View {
                     .font(.system(size: labelFontSize, design: .monospaced))
                     .foregroundStyle(.secondary)
                 if let resetBadge {
-                    LimitResetBadge(summary: resetBadge.summary, tooltip: resetBadge.tooltip, isCompact: isCompact)
+                    LimitResetBadge(summary: resetBadge.summary, tooltip: resetBadge.tooltip, isUseNow: resetBadge.isUseNow, isCompact: isCompact)
                 }
             }
 

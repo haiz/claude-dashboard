@@ -12,7 +12,7 @@ final class CandidateDiagnosisTests: XCTestCase {
             id: UUID(), displayName: name,
             usage: UsageData(fiveHour: UsageLimit(utilization: five, resetsAt: nil),
                              sevenDay: UsageLimit(utilization: seven, resetsAt: now + 86_400)),
-            availability: active ? .active : availability, isUsable: usable, isActive: active)
+            resetPlan: .week(now + 86_400), availability: active ? .active : availability, isUsable: usable, isActive: active)
         a.isFresh = fresh
         return a
     }

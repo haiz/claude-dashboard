@@ -65,7 +65,7 @@ final class LogStoreDirectoryTests: XCTestCase {
             ccDetector: ClaudeCodeAccountDetector(fileURL: ConfigDirectory.claudeJSONURL(for: nil, home: home)),
             home: home)
         let marker = "guard-\(UUID().uuidString)"
-        let target = AutoSwitchAccount(id: UUID(), displayName: marker, usage: nil, availability: nil,
+        let target = AutoSwitchAccount(id: UUID(), displayName: marker, usage: nil, resetPlan: .week(nil), availability: nil,
                                        isUsable: true, isActive: false)
         await vm.autoSwitch.logManualSwitch(from: nil, to: target, error: nil)
 

@@ -2,12 +2,15 @@ import SwiftUI
 
 /// The account page's "Limit resets" box: one read-only line per kind present,
 /// e.g. "Full reset · 1 — Expires Dec 10, 22:00 (in 28 days)", with the expiry
-/// in red when it is under 7 days away. Hidden when no reset is live. The app
-/// only shows resets; they are used on claude.ai, which "Open Usage Page" opens.
+/// in red when it is under 7 days away, and under the Full reset what to do with it
+/// (`ResetAdvice`). Hidden when no reset is live. The app only shows resets; they are
+/// used on claude.ai, which "Open Usage Page" opens.
 ///
-///     LimitResetsSection(grants: usage.resetGrants) { UsagePage.open(account) }
+///     LimitResetsSection(grants: usage.resetGrants,
+///                        advice: { viewModel.resetPlan(for: state, now: $0).advice }) { UsagePage.open(account) }
 struct LimitResetsSection: View {
     let grants: [ResetGrant]
+    let advice: (Date) -> ResetAdvice?
     let openUsagePage: () -> Void
 
     var body: some View {
@@ -18,7 +21,10 @@ struct LimitResetsSection: View {
                 PaneSection("Limit resets") {
                     HStack(alignment: .center, spacing: 12) {
                         VStack(alignment: .leading, spacing: 6) {
-                            if let full = resets.full { line(.full, full, now: context.date) }
+                            if let full = resets.full {
+                                line(.full, full, now: context.date)
+                                if let advice = advice(context.date) { adviceLine(advice, now: context.date) }
+                            }
                             if let fable = resets.fable { line(.fable, fable, now: context.date) }
                         }
                         Spacer(minLength: 0)
@@ -30,6 +36,14 @@ struct LimitResetsSection: View {
                 }
             }
         }
+    }
+
+    private func adviceLine(_ advice: ResetAdvice, now: Date) -> some View {
+        Text(ResetAdviceText.text(advice, now: now, calendar: .current, locale: .current))
+            .font(.callout)
+            .fontWeight(advice.isUseNow ? .semibold : .regular)
+            .foregroundStyle(advice.isUseNow ? Color.red : Color.secondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private func line(_ kind: ResetKind, _ summary: ResetSummary, now: Date) -> some View {

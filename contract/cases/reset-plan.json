@@ -1,0 +1,478 @@
+[
+  {
+    "name": "no reset: the week is the deadline",
+    "now": "2026-12-23T11:00:00+07:00",
+    "seven_day": 0,
+    "week_resets_at": "2026-12-26T07:00:00+07:00",
+    "reset": null,
+    "x": 16,
+    "quiet": {
+      "start": 0,
+      "end": 7,
+      "zone": "Asia/Ho_Chi_Minh"
+    },
+    "expect": {
+      "deadline": "2026-12-26T07:00:00+07:00",
+      "advice": null,
+      "advice_date": null
+    }
+  },
+  {
+    "name": "fable reset only: no plan",
+    "now": "2026-12-23T11:00:00+07:00",
+    "seven_day": 0,
+    "week_resets_at": "2026-12-26T07:00:00+07:00",
+    "reset": {
+      "kind": "fable",
+      "expires_at": "2026-12-25T12:00:00+07:00"
+    },
+    "x": 16,
+    "quiet": {
+      "start": 0,
+      "end": 7,
+      "zone": "Asia/Ho_Chi_Minh"
+    },
+    "expect": {
+      "deadline": "2026-12-26T07:00:00+07:00",
+      "advice": null,
+      "advice_date": null
+    }
+  },
+  {
+    "name": "expiry exactly 7 days away: no plan",
+    "now": "2026-12-23T11:00:00+07:00",
+    "seven_day": 0,
+    "week_resets_at": "2026-12-29T06:00:00+07:00",
+    "reset": {
+      "kind": "full",
+      "expires_at": "2026-12-30T11:00:00+07:00"
+    },
+    "x": 16,
+    "quiet": {
+      "start": 0,
+      "end": 7,
+      "zone": "Asia/Ho_Chi_Minh"
+    },
+    "expect": {
+      "deadline": "2026-12-29T06:00:00+07:00",
+      "advice": null,
+      "advice_date": null
+    }
+  },
+  {
+    "name": "x not positive: no plan",
+    "now": "2026-12-23T11:00:00+07:00",
+    "seven_day": 0,
+    "week_resets_at": "2026-12-29T06:00:00+07:00",
+    "reset": {
+      "kind": "full",
+      "expires_at": "2026-12-25T12:00:00+07:00"
+    },
+    "x": 0,
+    "quiet": {
+      "start": 0,
+      "end": 7,
+      "zone": "Asia/Ho_Chi_Minh"
+    },
+    "expect": {
+      "deadline": "2026-12-29T06:00:00+07:00",
+      "advice": null,
+      "advice_date": null
+    }
+  },
+  {
+    "name": "expired reset: no plan",
+    "now": "2026-12-23T11:00:00+07:00",
+    "seven_day": 0,
+    "week_resets_at": "2026-12-29T06:00:00+07:00",
+    "reset": {
+      "kind": "full",
+      "expires_at": "2026-12-23T11:00:00+07:00"
+    },
+    "x": 16,
+    "quiet": {
+      "start": 0,
+      "end": 7,
+      "zone": "Asia/Ho_Chi_Minh"
+    },
+    "expect": {
+      "deadline": "2026-12-29T06:00:00+07:00",
+      "advice": null,
+      "advice_date": null
+    }
+  },
+  {
+    "name": "week reset already past: no plan",
+    "now": "2026-12-23T11:00:00+07:00",
+    "seven_day": 40,
+    "week_resets_at": "2026-12-23T10:00:00+07:00",
+    "reset": {
+      "kind": "full",
+      "expires_at": "2026-12-25T12:00:00+07:00"
+    },
+    "x": 16,
+    "quiet": {
+      "start": 0,
+      "end": 7,
+      "zone": "Asia/Ho_Chi_Minh"
+    },
+    "expect": {
+      "deadline": "2026-12-23T10:00:00+07:00",
+      "advice": null,
+      "advice_date": null
+    }
+  },
+  {
+    "name": "week resets first: keep the reset",
+    "now": "2026-12-23T11:00:00+07:00",
+    "seven_day": 45,
+    "week_resets_at": "2026-12-24T07:00:00+07:00",
+    "reset": {
+      "kind": "full",
+      "expires_at": "2026-12-25T14:59:00+07:00"
+    },
+    "x": 16,
+    "quiet": {
+      "start": 0,
+      "end": 7,
+      "zone": "Asia/Ho_Chi_Minh"
+    },
+    "expect": {
+      "deadline": "2026-12-24T07:00:00+07:00",
+      "advice": "keep",
+      "advice_date": "2026-12-24T07:00:00+07:00"
+    }
+  },
+  {
+    "name": "used up, but the week resets in 3 h: keep",
+    "now": "2026-12-23T11:00:00+07:00",
+    "seven_day": 100,
+    "week_resets_at": "2026-12-23T14:00:00+07:00",
+    "reset": {
+      "kind": "full",
+      "expires_at": "2026-12-25T14:59:00+07:00"
+    },
+    "x": 16,
+    "quiet": {
+      "start": 0,
+      "end": 7,
+      "zone": "Asia/Ho_Chi_Minh"
+    },
+    "expect": {
+      "deadline": "2026-12-23T14:00:00+07:00",
+      "advice": "keep",
+      "advice_date": "2026-12-23T14:00:00+07:00"
+    }
+  },
+  {
+    "name": "week resets shortly before the expiry: press before it",
+    "now": "2026-12-21T11:00:00+07:00",
+    "seven_day": 45,
+    "week_resets_at": "2026-12-25T07:00:00+07:00",
+    "reset": {
+      "kind": "full",
+      "expires_at": "2026-12-25T14:59:00+07:00"
+    },
+    "x": 16,
+    "quiet": {
+      "start": 0,
+      "end": 7,
+      "zone": "Asia/Ho_Chi_Minh"
+    },
+    "expect": {
+      "deadline": "2026-12-23T09:45:00+07:00",
+      "advice": "burn-first",
+      "advice_date": null
+    }
+  },
+  {
+    "name": "same, already late: deadline is now + 60 s",
+    "now": "2026-12-23T11:00:00+07:00",
+    "seven_day": 45,
+    "week_resets_at": "2026-12-25T07:00:00+07:00",
+    "reset": {
+      "kind": "full",
+      "expires_at": "2026-12-25T14:59:00+07:00"
+    },
+    "x": 16,
+    "quiet": {
+      "start": 0,
+      "end": 7,
+      "zone": "Asia/Ho_Chi_Minh"
+    },
+    "expect": {
+      "deadline": "2026-12-23T11:01:00+07:00",
+      "advice": "burn-first",
+      "advice_date": null
+    }
+  },
+  {
+    "name": "same, used up: use now, before the week resets",
+    "now": "2026-12-23T11:00:00+07:00",
+    "seven_day": 99,
+    "week_resets_at": "2026-12-25T07:00:00+07:00",
+    "reset": {
+      "kind": "full",
+      "expires_at": "2026-12-25T14:59:00+07:00"
+    },
+    "x": 16,
+    "quiet": {
+      "start": 0,
+      "end": 7,
+      "zone": "Asia/Ho_Chi_Minh"
+    },
+    "expect": {
+      "deadline": "2026-12-23T11:01:00+07:00",
+      "advice": "use-now",
+      "advice_date": "2026-12-25T07:00:00+07:00"
+    }
+  },
+  {
+    "name": "week ends soon after the expiry: the new quota needs time",
+    "now": "2026-12-23T11:00:00+07:00",
+    "seven_day": 39,
+    "week_resets_at": "2026-12-26T00:00:00+07:00",
+    "reset": {
+      "kind": "full",
+      "expires_at": "2026-12-25T14:59:00+07:00"
+    },
+    "x": 16,
+    "quiet": {
+      "start": 0,
+      "end": 7,
+      "zone": "Asia/Ho_Chi_Minh"
+    },
+    "expect": {
+      "deadline": "2026-12-24T09:45:00+07:00",
+      "advice": "burn-first",
+      "advice_date": "2026-12-25T12:59:00+07:00"
+    }
+  },
+  {
+    "name": "same, without quiet hours",
+    "now": "2026-12-23T11:00:00+07:00",
+    "seven_day": 39,
+    "week_resets_at": "2026-12-26T00:00:00+07:00",
+    "reset": {
+      "kind": "full",
+      "expires_at": "2026-12-25T14:59:00+07:00"
+    },
+    "x": 16,
+    "quiet": null,
+    "expect": {
+      "deadline": "2026-12-24T16:45:00+07:00",
+      "advice": "burn-first",
+      "advice_date": "2026-12-25T12:59:00+07:00"
+    }
+  },
+  {
+    "name": "week ends exactly at the expiry",
+    "now": "2026-12-23T11:00:00+07:00",
+    "seven_day": 50,
+    "week_resets_at": "2026-12-25T14:59:00+07:00",
+    "reset": {
+      "kind": "full",
+      "expires_at": "2026-12-25T14:59:00+07:00"
+    },
+    "x": 16,
+    "quiet": {
+      "start": 0,
+      "end": 7,
+      "zone": "Asia/Ho_Chi_Minh"
+    },
+    "expect": {
+      "deadline": "2026-12-23T17:44:00+07:00",
+      "advice": "burn-first",
+      "advice_date": "2026-12-25T12:59:00+07:00"
+    }
+  },
+  {
+    "name": "week ends long after the expiry: two usable hours before it",
+    "now": "2026-12-23T11:00:00+07:00",
+    "seven_day": 0,
+    "week_resets_at": "2026-12-29T06:00:00+07:00",
+    "reset": {
+      "kind": "full",
+      "expires_at": "2026-12-25T12:00:00+07:00"
+    },
+    "x": 16,
+    "quiet": {
+      "start": 0,
+      "end": 7,
+      "zone": "Asia/Ho_Chi_Minh"
+    },
+    "expect": {
+      "deadline": "2026-12-25T10:00:00+07:00",
+      "advice": "burn-first",
+      "advice_date": "2026-12-25T10:00:00+07:00"
+    }
+  },
+  {
+    "name": "week not started",
+    "now": "2026-12-23T11:00:00+07:00",
+    "seven_day": 0,
+    "week_resets_at": null,
+    "reset": {
+      "kind": "full",
+      "expires_at": "2026-12-25T12:00:00+07:00"
+    },
+    "x": 16,
+    "quiet": {
+      "start": 0,
+      "end": 7,
+      "zone": "Asia/Ho_Chi_Minh"
+    },
+    "expect": {
+      "deadline": "2026-12-25T10:00:00+07:00",
+      "advice": "burn-first",
+      "advice_date": "2026-12-25T10:00:00+07:00"
+    }
+  },
+  {
+    "name": "just under 99%",
+    "now": "2026-12-23T11:00:00+07:00",
+    "seven_day": 98.9,
+    "week_resets_at": "2026-12-29T06:00:00+07:00",
+    "reset": {
+      "kind": "full",
+      "expires_at": "2026-12-25T12:00:00+07:00"
+    },
+    "x": 16,
+    "quiet": {
+      "start": 0,
+      "end": 7,
+      "zone": "Asia/Ho_Chi_Minh"
+    },
+    "expect": {
+      "deadline": "2026-12-25T10:00:00+07:00",
+      "advice": "burn-first",
+      "advice_date": "2026-12-25T10:00:00+07:00"
+    }
+  },
+  {
+    "name": "99%: use now",
+    "now": "2026-12-23T11:00:00+07:00",
+    "seven_day": 99,
+    "week_resets_at": "2026-12-29T06:00:00+07:00",
+    "reset": {
+      "kind": "full",
+      "expires_at": "2026-12-25T12:00:00+07:00"
+    },
+    "x": 16,
+    "quiet": {
+      "start": 0,
+      "end": 7,
+      "zone": "Asia/Ho_Chi_Minh"
+    },
+    "expect": {
+      "deadline": "2026-12-25T10:00:00+07:00",
+      "advice": "use-now",
+      "advice_date": "2026-12-25T12:00:00+07:00"
+    }
+  },
+  {
+    "name": "two minutes before the last call",
+    "now": "2026-12-25T09:58:00+07:00",
+    "seven_day": 50,
+    "week_resets_at": "2026-12-29T06:00:00+07:00",
+    "reset": {
+      "kind": "full",
+      "expires_at": "2026-12-25T12:00:00+07:00"
+    },
+    "x": 16,
+    "quiet": {
+      "start": 0,
+      "end": 7,
+      "zone": "Asia/Ho_Chi_Minh"
+    },
+    "expect": {
+      "deadline": "2026-12-25T10:00:00+07:00",
+      "advice": "burn-first",
+      "advice_date": "2026-12-25T10:00:00+07:00"
+    }
+  },
+  {
+    "name": "exactly at the last call: use now",
+    "now": "2026-12-25T10:00:00+07:00",
+    "seven_day": 50,
+    "week_resets_at": "2026-12-29T06:00:00+07:00",
+    "reset": {
+      "kind": "full",
+      "expires_at": "2026-12-25T12:00:00+07:00"
+    },
+    "x": 16,
+    "quiet": {
+      "start": 0,
+      "end": 7,
+      "zone": "Asia/Ho_Chi_Minh"
+    },
+    "expect": {
+      "deadline": "2026-12-25T10:01:00+07:00",
+      "advice": "use-now",
+      "advice_date": "2026-12-25T12:00:00+07:00"
+    }
+  },
+  {
+    "name": "last call with nothing used: no past date",
+    "now": "2026-12-25T10:30:00+07:00",
+    "seven_day": 0,
+    "week_resets_at": "2026-12-29T06:00:00+07:00",
+    "reset": {
+      "kind": "full",
+      "expires_at": "2026-12-25T12:00:00+07:00"
+    },
+    "x": 16,
+    "quiet": {
+      "start": 0,
+      "end": 7,
+      "zone": "Asia/Ho_Chi_Minh"
+    },
+    "expect": {
+      "deadline": "2026-12-25T10:31:00+07:00",
+      "advice": "burn-first",
+      "advice_date": "2026-12-25T12:00:00+07:00"
+    }
+  },
+  {
+    "name": "expiry just after quiet hours: last call the evening before",
+    "now": "2026-12-24T11:00:00+07:00",
+    "seven_day": 50,
+    "week_resets_at": "2026-12-29T06:00:00+07:00",
+    "reset": {
+      "kind": "full",
+      "expires_at": "2026-12-25T08:00:00+07:00"
+    },
+    "x": 16,
+    "quiet": {
+      "start": 0,
+      "end": 7,
+      "zone": "Asia/Ho_Chi_Minh"
+    },
+    "expect": {
+      "deadline": "2026-12-24T23:00:00+07:00",
+      "advice": "burn-first",
+      "advice_date": "2026-12-24T23:00:00+07:00"
+    }
+  },
+  {
+    "name": "expiry inside quiet hours: last call the evening before",
+    "now": "2026-12-24T11:00:00+07:00",
+    "seven_day": 50,
+    "week_resets_at": "2026-12-29T06:00:00+07:00",
+    "reset": {
+      "kind": "full",
+      "expires_at": "2026-12-25T03:00:00+07:00"
+    },
+    "x": 16,
+    "quiet": {
+      "start": 0,
+      "end": 7,
+      "zone": "Asia/Ho_Chi_Minh"
+    },
+    "expect": {
+      "deadline": "2026-12-24T22:00:00+07:00",
+      "advice": "burn-first",
+      "advice_date": "2026-12-24T22:00:00+07:00"
+    }
+  }
+]

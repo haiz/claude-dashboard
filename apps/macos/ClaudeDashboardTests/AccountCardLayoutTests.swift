@@ -45,7 +45,7 @@ final class AccountCardLayoutTests: XCTestCase {
         let card = AccountCard(
             state: AccountUsageState(id: account.id, account: account, usage: usage),
             onResync: {}, onTogglePin: {},
-            burnAnimal: BurnAnimalSource(clock: clock, assetID: { "rabbit" }), isCompact: true
+            burnAnimal: BurnAnimalSource(clock: clock, assetID: { "rabbit" }), resetAdvice: { _ in nil }, isCompact: true
         )
 
         let host = NSHostingController(rootView: card)

@@ -163,7 +163,7 @@ private struct HelpVisualView: View {
         case .fullResetBadge:
             // Mirrors the badge drawn by `UsageGaugeRow`.
             LimitResetBadge(summary: ResetSummary(count: 1, expiresAt: .distantFuture, urgent: false),
-                            tooltip: "Full reset", isCompact: false)
+                            tooltip: "Full reset", isUseNow: false, isCompact: false)
         case .burnRateScale:
             burnRateScale
         }

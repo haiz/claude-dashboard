@@ -6,6 +6,9 @@ struct AutoSwitchAccount: Equatable {
     /// Email when known, else the account name. Shown in the footer.
     let displayName: String
     let usage: UsageData?
+    /// When its 7d quota should be burnt by (`ResetPlanner`): the weekly reset, or earlier when a
+    /// free reset has to be used first. No default: forgetting it would silently rank by the week.
+    var resetPlan: ResetPlan
     let availability: SwitchAvailability?
     /// `Account.status == .active`.
     let isUsable: Bool
@@ -143,12 +146,12 @@ enum AutoSwitchPlanner {
             || usage.sevenDay.utilization >= thresholds.sevenDay - 3
     }
 
-    /// The 7d percent left below 98 per day left in the week: what the account must burn
-    /// to use its quota before the reset. Days left are floored at `scoreMinDaysLeft`. A week
-    /// that has not started (`resetsAt == nil`) scores 0, keeping the account in reserve.
-    static func score(_ usage: UsageData, now: Date) -> Double {
-        guard let resetsAt = usage.sevenDay.resetsAt else { return 0 }
-        let daysLeft = min(max(resetsAt.timeIntervalSince(now) / 86_400, 0), 7)
+    /// The 7d percent left below 98 per day left to `deadline` (`ResetPlan.deadline`): what the
+    /// account must burn to use its quota in time. Days left are floored at `scoreMinDaysLeft`. No
+    /// deadline (a week that has not started) scores 0, keeping the account in reserve.
+    static func score(_ usage: UsageData, deadline: Date?, now: Date) -> Double {
+        guard let deadline else { return 0 }
+        let daysLeft = min(max(deadline.timeIntervalSince(now) / 86_400, 0), 7)
         return max(0, scoreSevenDayCap - usage.sevenDay.utilization) / max(daysLeft, scoreMinDaysLeft)
     }
 
@@ -346,7 +349,7 @@ enum AutoSwitchPlanner {
         case 1:
             let tier1 = pool.filter { $0.fiveHour < tierFiveHourLimit && $0.sevenDay < tierSevenDayLimit }
             if tier1.isEmpty { return nil }
-            let scored = tier1.map { ($0, $0.usage.map { score($0, now: now) } ?? 0) }
+            let scored = tier1.map { a in (a, a.usage.map { score($0, deadline: a.resetPlan.deadline, now: now) } ?? 0) }
             let top = scored.map(\.1).max() ?? 0
             let group = scored.filter { $0.1 >= groupRatio * top }.map(\.0)
             return group[min(max(pickIndex(group.count), 0), group.count - 1)].id

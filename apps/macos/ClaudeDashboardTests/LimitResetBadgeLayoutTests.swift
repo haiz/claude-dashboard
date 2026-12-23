@@ -10,9 +10,11 @@ final class LimitResetBadgeLayoutTests: XCTestCase {
         let summary = ResetSummary(count: 12, expiresAt: .distantFuture, urgent: false)
         for compact in [true, false] {
             let plain = try height(UsageBar(label: "7d", utilization: 40, resetsAt: nil, isCompact: compact))
-            let badged = try height(UsageBar(label: "7d", utilization: 40, resetsAt: nil, isCompact: compact,
-                                             resetBadge: (summary, "Full resets")))
-            XCTAssertEqual(badged, plain, "compact=\(compact)")
+            for isUseNow in [false, true] {
+                let badged = try height(UsageBar(label: "7d", utilization: 40, resetsAt: nil, isCompact: compact,
+                                                 resetBadge: (summary, "Full resets", isUseNow)))
+                XCTAssertEqual(badged, plain, "compact=\(compact) now=\(isUseNow)")
+            }
         }
     }
 
