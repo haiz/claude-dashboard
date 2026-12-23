@@ -13,6 +13,10 @@
                   DowngradeErrorMessage="A newer version of Claude Dashboard is already installed." />
     <MediaTemplate EmbedCab="yes" />
 
+    <!-- Icon in Settings > Apps. The Start Menu shortcut uses the exe's own icon. -->
+    <Icon Id="AppIcon.ico" SourceFile="$(sys.SOURCEFILEDIR)..\ui\assets\app-icon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
+
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="LocalAppDataFolder">
         <Directory Id="ProgramsDir" Name="Programs">

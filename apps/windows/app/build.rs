@@ -6,6 +6,15 @@ fn main() {
     let date = std::env::var("CLAUDE_DASHBOARD_RELEASE_DATE").unwrap_or_default();
     println!("cargo:rustc-env=CLAUDE_DASHBOARD_RELEASE_DATE={}", date.trim());
     embed_assets();
+    embed_icon();
+}
+
+/// Links `app-icon.rc` into the exe: the window, taskbar, Explorer and shortcut icon.
+/// Does nothing when the target is not Windows.
+fn embed_icon() {
+    println!("cargo:rerun-if-changed=app-icon.rc");
+    println!("cargo:rerun-if-changed=ui/assets/app-icon.ico");
+    embed_resource::compile("app-icon.rc", embed_resource::NONE).manifest_required().unwrap();
 }
 
 /// Writes `$OUT_DIR/assets.rs`: every icon, font and sprite sheet under `ui/assets` as

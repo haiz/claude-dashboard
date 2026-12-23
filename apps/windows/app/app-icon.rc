@@ -1,0 +1,2 @@
+// gpui loads the window icon by resource id 1; Explorer and shortcuts use the lowest id.
+1 ICON "ui/assets/app-icon.ico"

@@ -780,6 +780,7 @@ version = "1.52.0"
 dependencies = [
  "anyhow",
  "claude-dashboard-core",
+ "embed-resource",
  "futures",
  "gpui",
  "gpui_platform",

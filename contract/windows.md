@@ -417,6 +417,10 @@ Cargo workspace version, which `scripts/sync-version.sh` keeps equal to `/VERSIO
 - **Registry:** the two native-messaging keys from "Registration", plus the
   marker values `HKCU\Software\ClaudeDashboard` `Installed` and `StartMenuShortcut`.
 - **Start Menu:** a per-user shortcut "Claude Dashboard" targeting the installed exe.
+- **Icon:** `app/ui/assets/app-icon.ico` is linked into `claude-dashboard.exe` as
+  resource id 1 (gpui loads the window icon by that id; Explorer and the shortcut use it
+  too) and set as `ARPPRODUCTICON` for Settings > Apps. `scripts/make-icon.ps1` rebuilds
+  it from the macOS AppIcon PNGs.
 - **UpgradeCode** `173B2BBC-0CBB-472C-B3BF-E88EE21C4D58`, fixed forever. The two
   component GUIDs (`AppFiles`, `NativeMessagingHost`) are fixed too and must
   never change, or upgrades orphan files and keys.
