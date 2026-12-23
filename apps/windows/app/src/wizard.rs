@@ -190,6 +190,12 @@ pub fn open(cx: &mut App) {
     poll(generation);
 }
 
+/// Opens the sheet on "Paste a key": Re-sync of an account whose key was pasted.
+pub fn open_paste(cx: &mut App) {
+    open(cx);
+    select_tab(cx, Tab::Paste);
+}
+
 pub fn tick_profile(cx: &mut App, id: &str) {
     let g = generation(cx);
     update(cx, g, |w| {

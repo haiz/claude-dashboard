@@ -224,7 +224,7 @@ and hints come from `core::account_kind`:
 |---|---|---|---|---|
 | Scanned | `source` is a browser and `chromeProfilePath` is set | `<browser> profile "<profile folder>"` | `Open <browser> Browser profile "<profile name, else folder>" and login to claude.ai, then re-sync.` | re-reads the key from that `v10` profile with the macOS `resyncCore` rules: stop if the profile now holds a different account (by `account_uuid`), else save the key, set `active` and re-resolve the org (the `lastActiveOrg` cookie, ignored when empty, else the stored org, as the org-selection preference) |
 | Extension | `source: manual` with a binding in `extension-sources.json` | `Browser extension (<browser>)` | `Open <browser> and sign in to claude.ai; the extension sends the new key.` | reads nothing; refreshes usage |
-| Pasted key | `source: manual`, no binding | `Pasted key` | `This key was pasted by hand. Add it again from Settings › Accounts, Add Account, "Paste a session key instead".` | fails with "This account's session key was pasted by hand. Paste a new one to re-sync it." |
+| Pasted key | `source: manual`, no binding | `Pasted key` | `This key was pasted by hand, so it can't be read again. Press Re-sync to paste a new one.` | reads nothing; a single Re-sync opens the Add Account sheet on "Paste a key" in the main window (from the flyout too); Re-sync All shows "This account's session key was pasted by hand. Paste a new one to re-sync it." |
 
 **Re-sync All** re-syncs every account by its kind, then refreshes the accounts
 that re-synced in a single pass (macOS `refreshAll(only:)`); a single card's

@@ -327,7 +327,7 @@ pub const TOPICS: &[Topic] = &[
         tint: Tint::Brown,
         blocks: &[
             Block::Faq("\"No Browser profiles found\" when adding", "Make sure you are signed in to claude.ai in that browser, pick the right browser at the top, then click **Retry Scan**. A profile that uses app-bound (`v20`) cookies cannot be read: use the **Extension** tab for it."),
-            Block::Faq("A card says \"Session expired\"", "Click **Re-sync**. If the Browser profile named on the card is signed out, Re-sync opens it on claude.ai: sign in there, then click **Re-sync** again. For an extension account, the extension sends the new key once you are signed in. A pasted key can't be re-synced: add it again with **Paste a key**."),
+            Block::Faq("A card says \"Session expired\"", "Click **Re-sync**. If the Browser profile named on the card is signed out, Re-sync opens it on claude.ai: sign in there, then click **Re-sync** again. For an extension account, the extension sends the new key once you are signed in. For a pasted key, Re-sync opens **Paste a key**: paste a new one there."),
             Block::Faq("Switch asks me to run /login", "Claude Code lost that login. Run `/login` in Claude Code and sign in with that account."),
             Block::Faq("Switch is refused", "Claude Code is signed in to an account that is not on the dashboard. Add that account first so its login is kept safe."),
             Block::Faq("Claude Code asks about the account after a switch", "A running session saw its account change. Add `\"CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG\": \"1\"` under `\"env\"` in the profile's `settings.json`; see **Switch Claude Code**."),

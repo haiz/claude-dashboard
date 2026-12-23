@@ -58,7 +58,7 @@ impl AccountKind {
                 "Open {} and sign in to claude.ai; the extension sends the new key.",
                 browser.display_name()
             ),
-            AccountKind::PastedKey => "This key was pasted by hand. Add it again from Settings \u{203A} Accounts, Add Account, \"Paste a session key instead\".".to_string(),
+            AccountKind::PastedKey => "This key was pasted by hand, so it can't be read again. Press Re-sync to paste a new one.".to_string(),
         }
     }
 }
@@ -129,6 +129,6 @@ mod tests {
             "Open Brave Browser profile \"Work\" and login to claude.ai, then re-sync."
         );
         assert_eq!(AccountKind::PastedKey.settings_label(), "Pasted key");
-        assert!(AccountKind::PastedKey.expired_hint().starts_with("This key was pasted by hand."));
+        assert!(AccountKind::PastedKey.expired_hint().starts_with("This key was pasted by hand,"));
     }
 }

@@ -158,7 +158,7 @@ fn footer(d: &Dash, viewed: &Profile) -> Div {
         }))
 }
 
-/// One coloured strip under the header.
+/// One coloured strip under the header; a long text wraps.
 fn banner(color: gpui::Hsla, lead: AnyElement, text: impl IntoElement) -> Div {
     div()
         .px(px(12.))
@@ -172,7 +172,7 @@ fn banner(color: gpui::Hsla, lead: AnyElement, text: impl IntoElement) -> Div {
         .line_height(px(14.))
         .text_color(th().secondary)
         .child(lead)
-        .child(text)
+        .child(div().min_w_0().child(text))
 }
 
 /// Esc closes the topmost menu or prompt, else the flyout.
@@ -200,7 +200,7 @@ impl Render for Flyout {
         let c = profiles::get();
         let now = app::unix_now();
         for w in c.login_warnings(&viewed.id, &d.rows, now) {
-            let text = div().min_w_0().child(warning_text("fly", &w, &viewed.id));
+            let text = warning_text("fly", &w, &viewed.id);
             col = col.child(
                 banner(t.orange.opacity(0.12), icon("clock-alert", 12., t.orange).into_any_element(), text)
                     .children(renew_button("fly", &w, &viewed.id, d.flow.switching()).map(|b| b.small())),

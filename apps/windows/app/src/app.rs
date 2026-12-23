@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
+use claude_dashboard_core::account_kind::AccountKind;
 use claude_dashboard_core::cc_switch::model::VaultEntry;
 use claude_dashboard_core::profiles::view::OverviewScope;
 use claude_dashboard_core::profiles::warning::LoginPrompt;
@@ -1249,10 +1250,21 @@ pub fn toggle_pin(cx: &mut App, id: String, pinned: bool) {
 }
 
 /// Reads a fresh key for one account, then refreshes just it; a failure shows in its error
-/// line. An account that must sign in again opens its browser profile.
+/// line. An account that must sign in again opens its browser profile; one whose key was
+/// pasted opens the sheet to paste a new one.
 pub fn resync_account(id: String) {
+    // From the card, the account page or the flyout (closed first): the sheet is in the main window.
+    let ask_key = || post(|cx| shell::from_flyout(cx, wizard::open_paste));
     if dev_run() {
-        eprintln!("resync {id}: skipped in a dev run");
+        // Fake rows are not in the store; only the pasted one's sheet can be shown.
+        post(move |cx| {
+            let pasted = AccountKind::PastedKey.settings_label();
+            if dash().read(cx).rows.iter().any(|r| r.account_id == id && r.kind_label == pasted) {
+                shell::from_flyout(cx, wizard::open_paste);
+            } else {
+                eprintln!("resync {id}: skipped in a dev run");
+            }
+        });
         return;
     }
     std::thread::spawn(move || {
@@ -1262,6 +1274,7 @@ pub fn resync_account(id: String) {
                 return;
             }
             resync::ResyncOutcome::Failed(msg) => msg,
+            resync::ResyncOutcome::NeedsKey(_) => return ask_key(),
             // If the browser won't launch, the card keeps the reason and its manual steps.
             resync::ResyncOutcome::NeedsLogin { reason, browser, profile_dir, profile } => {
                 if resync::open_login_page(&browser, &profile_dir) {
@@ -1300,7 +1313,7 @@ pub fn resync_all(cx: &mut App) {
         {
             let mut f = RESYNC_FAILURES.lock().unwrap_or_else(|e| e.into_inner());
             for (id, outcome) in &results {
-                // NeedsLogin included, but no browser opens: one window per expired
+                // NeedsLogin and NeedsKey included, but no browser or sheet opens: one window per expired
                 // account would be a flood (macOS `resyncAll` opens none either).
                 if let Some(msg) = outcome.failure_message() {
                     f.insert(id.clone(), msg.to_string());

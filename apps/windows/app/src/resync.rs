@@ -5,7 +5,7 @@
 //!   profile now holds a different Claude account, otherwise save the key and
 //!   re-resolve the org.
 //! * Extension: nothing to read; the caller nudges a refresh.
-//! * Pasted key: nothing to read; the user pastes a new one.
+//! * Pasted key: nothing to read; the caller opens the sheet to paste a new one.
 //!
 //! All I/O that is not the account store goes through [`ResyncEnv`], so tests
 //! touch no browser and no network.
@@ -33,13 +33,16 @@ pub enum ResyncOutcome {
     /// only signing in again there fixes it. A single Re-sync opens that profile at
     /// [`LOGIN_URL`] (macOS `LoginPage`); Re-sync All only shows `reason`.
     NeedsLogin { reason: String, browser: Browser, profile_dir: String, profile: String },
+    /// A pasted key: there is nowhere to read a new one from. A single Re-sync opens the Add
+    /// Account sheet on "Paste a key"; Re-sync All only shows this reason.
+    NeedsKey(String),
 }
 
 impl ResyncOutcome {
     /// The card's error text, for any outcome that did not leave the account ready.
     pub fn failure_message(&self) -> Option<&str> {
         match self {
-            ResyncOutcome::Failed(m) | ResyncOutcome::NeedsLogin { reason: m, .. } => Some(m),
+            ResyncOutcome::Failed(m) | ResyncOutcome::NeedsKey(m) | ResyncOutcome::NeedsLogin { reason: m, .. } => Some(m),
             ResyncOutcome::Updated | ResyncOutcome::Refreshed => None,
         }
     }
@@ -155,8 +158,8 @@ pub fn resync(account_id: &str, env: &dyn ResyncEnv) -> ResyncOutcome {
     let (browser, profile) = match kind_of(account, &sources) {
         AccountKind::Extension { .. } => return ResyncOutcome::Refreshed,
         AccountKind::PastedKey => {
-            return failed(
-                "This account's session key was pasted by hand. Paste a new one to re-sync it.",
+            return ResyncOutcome::NeedsKey(
+                "This account's session key was pasted by hand. Paste a new one to re-sync it.".to_string(),
             )
         }
         AccountKind::Scanned { browser, profile, .. } => (browser, profile),
@@ -552,13 +555,13 @@ mod tests {
     }
 
     #[test]
-    fn pasted_fails_with_paste_message() {
+    fn pasted_asks_for_a_new_key() {
         let _g = crate::testenv::lock();
         let _d = setup(&[account("p", AccountSource::Manual)], &[]);
         let env = fake(Ok("sk-new"), "uuid-1");
         assert_eq!(
             resync("p", &env),
-            ResyncOutcome::Failed(
+            ResyncOutcome::NeedsKey(
                 "This account's session key was pasted by hand. Paste a new one to re-sync it."
                     .into()
             )
@@ -585,7 +588,7 @@ mod tests {
         assert_eq!(out.len(), 3);
         assert_eq!(out[0].1, ResyncOutcome::Updated);
         assert_eq!(out[1].1, ResyncOutcome::Refreshed);
-        assert!(matches!(out[2].1, ResyncOutcome::Failed(_)));
+        assert!(matches!(out[2].1, ResyncOutcome::NeedsKey(_)));
     }
 
     #[test]
@@ -618,7 +621,7 @@ mod tests {
     }
 
     #[test]
-    fn failure_message_covers_failed_and_needs_login_only() {
+    fn failure_message_covers_every_outcome_that_left_the_account_unready() {
         let needs = ResyncOutcome::NeedsLogin {
             reason: "why".into(),
             browser: Browser::Edge,
@@ -627,6 +630,7 @@ mod tests {
         };
         assert_eq!(needs.failure_message(), Some("why"));
         assert_eq!(ResyncOutcome::Failed("x".into()).failure_message(), Some("x"));
+        assert_eq!(ResyncOutcome::NeedsKey("k".into()).failure_message(), Some("k"));
         assert_eq!(ResyncOutcome::Updated.failure_message(), None);
         assert_eq!(ResyncOutcome::Refreshed.failure_message(), None);
     }
