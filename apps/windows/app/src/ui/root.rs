@@ -8,7 +8,7 @@ use super::input::InputEvent;
 use super::kit::{self, act, icon, modal, prompt_card, Btn, Prompt};
 use super::theme::{th, FONT};
 use super::{menu_overlay, sidebar, switch_prompt};
-use crate::app::{dash, with, Dash, Pane};
+use crate::app::{self, dash, with, Dash, Pane};
 use crate::profile_actions;
 
 /// Width of the three caption buttons.
@@ -23,7 +23,13 @@ pub struct Root {
 impl Root {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe(&dash(), |_, _, cx| cx.notify()).detach();
-        cx.observe_window_activation(window, |_, _, cx| cx.notify()).detach();
+        cx.observe_window_activation(window, |_, window, cx| {
+            if window.is_window_active() {
+                app::reload_launch();
+            }
+            cx.notify()
+        })
+        .detach();
         cx.observe_window_appearance(window, |_, _, cx| cx.defer(super::shell::sync_theme)).detach();
         // The panes read the search and key fields: redraw as they are typed in.
         let (help, key) = {

@@ -1,5 +1,6 @@
 //! Settings > Accounts and General (macOS `AccountsSettingsPane`, `GeneralSettingsPane`).
 
+use claude_dashboard_core::model::AccountSource;
 use gpui::{div, img, prelude::*, px, AnyElement, Div, FontWeight, SharedString};
 
 use super::kit::{act, avatar, caption, group, icon, row, section, small_toggle, stepper, Act, Btn, MenuItem};
@@ -8,7 +9,7 @@ use super::root::{pane_header, scroller};
 use super::theme::{avatar_tint, th};
 use super::{confirm, help};
 use crate::app::{self, with, Dash};
-use crate::{settings_general, tips, updater, wizard};
+use crate::{profiles, settings_general, tips, updater, wizard};
 
 /// macOS grouped forms stop growing here and stay centred.
 const FORM_W: f32 = 704.;
@@ -106,8 +107,13 @@ pub fn accounts(d: &Dash) -> AnyElement {
     if d.rows.is_empty() {
         rows.push(row(div().text_color(t.secondary).child("No accounts yet."), div()).into_any_element());
     }
-    for r in d.ui_rows() {
+    let stored = profiles::get().accounts();
+    for r in d.stored_rows().into_iter().map(|r| d.ui_row(r)) {
         let (id, name) = (r.id.clone(), r.name.clone());
+        let source = stored.iter().find(|a| a.id == r.id && a.source == AccountSource::Browser).map(|a| {
+            let profile = a.chrome_profile_name.as_deref().map_or(String::new(), |n| format!(" ({})", profiles::shown(n)));
+            format!("The browser profile this account's session key is read from{profile}")
+        });
         rows.push(
             div()
                 .py(px(12.))
@@ -122,7 +128,14 @@ pub fn accounts(d: &Dash) -> AnyElement {
                             .items_center()
                             .gap(px(4.))
                             .child(super::kit::capsule(r.plan.clone(), t.text, t.secondary.opacity(0.15)).font_weight(FontWeight::NORMAL))
-                            .child(div().text_size(px(10.)).text_color(t.secondary).child(r.kind_label.clone())),
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("kind-{}", r.id)))
+                                    .text_size(px(10.))
+                                    .text_color(t.secondary)
+                                    .child(r.kind_label.clone())
+                                    .when_some(source, |d, s| d.tooltip(super::kit::tip(s))),
+                            ),
                     ),
                 )
                 .when(r.expired, |d| {
@@ -282,6 +295,10 @@ pub fn general(d: &Dash) -> AnyElement {
         )
         .into_any_element(),
     ];
+    let mut startup = vec![switch_row("Open at login", "launch-at-login", g.launch, app::set_launch)];
+    if let Some(e) = &d.launch_error {
+        startup.push(caption(e.clone()).py(px(8.)).text_color(t.red).into_any_element());
+    }
     let mut updates = vec![switch_row("Auto-update daily", "auto-update", g.auto_update, app::set_auto_update)];
     if let Some(v) = &d.update_latest {
         updates.push(row("Latest version", div().text_color(t.secondary).child(format!("v{v}"))).into_any_element());
@@ -313,7 +330,7 @@ pub fn general(d: &Dash) -> AnyElement {
             block(None, vec![about().into_any_element()], None),
             block(
                 Some("Startup"),
-                vec![switch_row("Open at login", "launch-at-login", g.launch, app::set_launch)],
+                startup,
                 None,
             ),
             block(Some("Auto Refresh"), refresh, None),

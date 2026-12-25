@@ -6,6 +6,22 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 macOS menu bar app (SwiftUI) that monitors Claude.ai token usage across multiple accounts. Extracts session keys from the encrypted cookie database of a supported Chromium browser (Chrome, Chrome Dev, Arc, Brave, or Edge), fetches usage data from Claude.ai API, and displays real-time utilization with burn-rate-based sorting.
 
+## macOS and Windows must match
+
+The macOS app and the Windows app have the same logic: burn rate, speed, X, critical accounts, the reset plan,
+Auto Switch, profiles, refresh and expiry rules, pings, chart math, and what the UI shows, sorts and says for
+them. The same inputs must give the same numbers and the same decisions. For any change to such logic:
+
+1. Change the rule in `contract/` first, with its case file in `contract/cases/` (add one for a new rule).
+2. Change macOS (Swift) and Windows (`apps/linux/core`, `apps/windows/app`) **in the same change**. A feature
+   or fix for one of them is not done until the other has it. Never leave "macOS only for now".
+3. Both test suites read the shared case file; where a rule has none, write the same tests on both sides.
+4. Before changing one side, read the other side's code for that rule. If they already differ, fix that too.
+5. A difference that is meant (the platform has no equivalent, say) is written down in `contract/windows.md`, or
+   `contract/profiles.md` for profiles. Any other difference is a bug.
+
+Swift builds only on a Mac: when working elsewhere, still make the Swift change and say it was not compiled.
+
 ## Build & Test Commands
 
 ```bash
@@ -162,12 +178,12 @@ No external dependencies — pure native Swift (SwiftUI, AppKit, Combine, Securi
   in the last N+1 minutes (`usage_logs`) fits in what is left less 1%.
   The deadline is the weekly reset unless a free Full reset must be used first (**Reset plan**).
   Spec: `docs/superpowers/specs/2026-10-16-critical-accounts-design.md`.
-- **Reset plan** (`Services/Critical/ResetPlanner.swift`, macOS only) — a Full reset empties 5h and 7d but
+- **Reset plan** (`Services/Critical/ResetPlanner.swift`; Windows `core::reset_plan`) — a Full reset empties 5h and 7d but
   keeps the weekly `resets_at`, so an account holding one that expires in under 7 days gets its own
   deadline and an advice: keep (the week resets first), burn first, or use now. The deadline replaces the
   weekly reset in `CriticalPlanner.assess` and `AutoSwitchPlanner.score` (`AutoSwitchAccount.resetPlan`,
-  no default). Use now turns the 7d badge to "↻ now" and posts one macOS notification while it stays
-  due, taken back once it is not (`Services/ResetReminder/`; nothing under XCTest); a click opens the usage page. The app
+  no default). Use now turns the 7d badge to "↻ now" and posts one notification while it stays
+  due, taken back once it is not (`Services/ResetReminder/`, nothing under XCTest; Windows `app/src/reset_reminder.rs` over `toast.rs`, nothing in dev runs); a click opens the usage page. The app
   still never presses a reset. Rules and fixture: `contract/README.md`, "Reset plan",
   `contract/cases/reset-plan.json`. Spec: `docs/superpowers/specs/2026-12-23-reset-aware-deadline-design.md`.
 - **Ping** (`Shared/PingService.swift`, `Services/Ping/`) — starts an account's 5h/7d window by
@@ -355,8 +371,8 @@ No external dependencies — pure native Swift (SwiftUI, AppKit, Combine, Securi
 - **`contract/` is the source of truth for cross-platform behaviour** — plan detection, the
   Fable window, burn-rate thresholds, the helper CLI surface, and the account schema. The
   Swift tests under `apps/macos/ClaudeDashboardTests/*ContractTests.swift` read
-  `contract/cases/*.json` directly from the working tree; the Linux implementation reads the
-  same files. Change a rule there first, then both implementations.
+  `contract/cases/*.json` directly from the working tree; the Rust core (Windows and Linux) reads
+  the same files. Change a rule there first, then both implementations (see "macOS and Windows must match").
 
 ## Releasing
 

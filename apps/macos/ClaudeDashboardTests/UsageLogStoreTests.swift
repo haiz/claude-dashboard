@@ -128,6 +128,33 @@ final class UsageLogStoreTests: XCTestCase {
         XCTAssertEqual(cycles[1].dataPointCount, 2)
     }
 
+    func testChartRangeOfACycleHasAMarginAndAMinimum() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        func range(lasting seconds: TimeInterval) -> ClosedRange<Date> {
+            ResetCycle(resetsAt: start.addingTimeInterval(18_000), firstRecordedAt: start,
+                       lastRecordedAt: start.addingTimeInterval(seconds), peakUtilization: 50, dataPointCount: 3).chartRange
+        }
+        XCTAssertEqual(range(lasting: 10_000), start.addingTimeInterval(-200)...start.addingTimeInterval(10_200))
+        XCTAssertEqual(range(lasting: 0), start.addingTimeInterval(-6)...start.addingTimeInterval(306))
+    }
+
+    @MainActor
+    func testPickingACycleMovesTheChartAndShowAllReturnsToThePreset() {
+        let vm = AccountDetailViewModel(accountId: UUID(), logStore: store)
+        XCTAssertNil(vm.rangeRequest)
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let cycle = ResetCycle(resetsAt: start.addingTimeInterval(18_000), firstRecordedAt: start,
+                               lastRecordedAt: start.addingTimeInterval(10_000), peakUtilization: 50, dataPointCount: 3)
+        vm.selectCycle(cycle)
+        let first = vm.rangeRequest
+        XCTAssertEqual(first?.range, cycle.chartRange)
+        vm.selectCycle(cycle)
+        XCTAssertNotEqual(vm.rangeRequest, first, "picking it again moves the chart back to it")
+        vm.selectCycle(nil)
+        XCTAssertNotNil(vm.rangeRequest)
+        XCTAssertNil(vm.rangeRequest?.range)
+    }
+
     func testDeleteOlderThan() async {
         let accountId = UUID()
         let resetsAt = Date().addingTimeInterval(3600)

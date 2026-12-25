@@ -203,7 +203,7 @@ pub fn run_sync() -> i32 {
             continue;
         }
 
-        let Some(org_id) = resolve_org_id(c.org_id.as_deref(), &info.memberships) else {
+        let Some(org_id) = resolve_org_id(c.org_id.as_deref(), None, &info.memberships) else {
             eprintln!("  Skipping {} (no usable org)", c.display_name);
             continue;
         };

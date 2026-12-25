@@ -1,6 +1,6 @@
 //! Ports `apps/linux/lib/format.js` (countdown and reset-time strings).
 //!
-//! No locale or timezone lookups happen here. `format_reset_time` renders the
+//! Only `local_offset_at` reads the time zone. `format_reset_time` renders the
 //! wall clock of the seconds it is given as-is; a caller wanting local time
 //! passes unix seconds already shifted by the local UTC offset (only the
 //! comparison against `now` is offset-invariant, so shift both or neither).
@@ -66,6 +66,14 @@ pub fn format_reset_time(reset_unix_s: f64, total_s: f64, now_unix_s: f64) -> St
     } else {
         format!("{weekday} {hour}:{minute:02}{suffix}")
     }
+}
+
+/// The local UTC offset at `unix`, in seconds (positive east): the zone's rules for that date, so a
+/// time across a daylight-saving change is shown as macOS shows it.
+pub fn local_offset_at(unix: f64) -> f64 {
+    use chrono::Offset;
+    chrono::DateTime::from_timestamp(unix.floor() as i64, 0)
+        .map_or(0.0, |t| f64::from(t.with_timezone(&chrono::Local).offset().fix().local_minus_utc()))
 }
 
 #[cfg(test)]

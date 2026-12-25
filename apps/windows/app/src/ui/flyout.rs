@@ -212,7 +212,8 @@ impl Render for Flyout {
         }
         let members = c.member_rows(&viewed.id, &d.rows, now);
         col = if d.rows.is_empty() {
-            col.child(empty())
+            // Nothing until the store was read, as on the Dashboard.
+            col.when(d.candidates_seen, |c| c.child(empty()))
         } else if members.is_empty() {
             col.child(div().p(px(24.)).text_center().text_size(px(11.)).text_color(t.secondary).child("No accounts in this profile"))
         } else {

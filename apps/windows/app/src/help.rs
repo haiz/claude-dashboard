@@ -119,7 +119,7 @@ pub const TOPICS: &[Topic] = &[
             Block::Row("**X** (Dashboard header): what a full 5h window costs of the 7d quota. Click for its history.", Visual::Symbol("overview", Tint::Orange)),
             Block::Row("**Session expired**: sign in again in the browser, then **Re-sync**.", Visual::Symbol("warn", Tint::Orange)),
             Block::Row("**In no profile** (dimmed card, last in the list): the account belongs to no Claude Code profile, so Auto Switch never picks it. See **Profiles**.", Visual::Symbol("user-minus", Tint::Secondary)),
-            Block::Callout(Callout::Note, "The tray icon shows the 5h usage of the selected profile's pinned account, else its active account, else its top account by burn rate (each preferring an account with usage). Hover it for the time left until reset. When that account's last 3 refreshes all failed, or its session expired, the flyout says when it last synced."),
+            Block::Callout(Callout::Note, "The tray icon shows the 5h usage of the selected profile's pinned account, else its active account, else its top account by burn rate (each preferring an account with usage). Hover it for the time left until reset. When that account's last 3 refreshes all failed, or its session expired, a red sync mark replaces the ring; its tooltip and the flyout say when it last synced."),
         ],
     },
     Topic {
@@ -130,6 +130,7 @@ pub const TOPICS: &[Topic] = &[
         tint: Tint::Blue,
         blocks: &[
             Block::Row("**Limit resets**: claude.ai sometimes gives an account free resets of its limits. A badge beside **7d** counts Full resets (they clear the 5h and 7d windows); a badge beside **F** counts Fable resets. The account page lists each kind with its expiry. A badge turns red when its resets expire in under 7 days. Resets are used on claude.ai: **Open Usage Page** in that section opens its usage page in the browser the account signs in with. This app only shows resets and never resets a limit.", Visual::FullResetBadge),
+            Block::Row("**When to use a Full reset**: it empties 5h and 7d but keeps the weekly reset time, so burn 7d first, then use it while enough of the week is left. In its last 7 days the badge's tooltip and the account page say what to do: **Keep it for now** (the week resets by itself first), **Burn 7d first**, or **Use it now**. When it is time, the badge reads **now** and a Windows notification opens the account's usage page. Auto Switch and the flame count down to the time the reset should be used, which can be earlier than the date shown so the refilled 7d still has time to burn.", Visual::Symbol("hourglass", Tint::Red)),
         ],
     },
     Topic {
@@ -242,7 +243,7 @@ pub const TOPICS: &[Topic] = &[
         blocks: &[
             Block::Text("Auto Switch is **on by default**. When the account Claude Code uses reaches a limit, Claude Code moves to another account without a click."),
             Block::Row("**When**: 5h usage reaches **95%** or 7d usage reaches **99%**. Change both, and turn Auto Switch on or off, on the **profile's page** (sidebar › Profiles).", Visual::Symbol("gauge", Tint::Orange)),
-            Block::Row("**Where to**: the account whose weekly quota is closest to going unused, so nothing is wasted. Near-equal choices are picked at random.", Visual::Symbol("info", Tint::Teal)),
+            Block::Row("**Where to**: the account whose weekly quota is closest to going unused, so nothing is wasted. A free Full reset in its last 7 days can bring that date forward (see **Limit Resets**). Near-equal choices are picked at random.", Visual::Symbol("info", Tint::Teal)),
             Block::Row("**First, critical accounts**: a high critical account takes Claude Code from any account that is not high critical, the home account (bolt) included; the home account comes back after its 5h reset; and a critical account takes Claude Code from an ordinary account that is not the home account. See **Critical Accounts**.", Visual::Symbol("flame", Tint::Red)),
             Block::Row("**Near a 5h reset**: on the home account or the most critical account, 5h at 95% with 5 minutes or less to its reset waits for the reset when your pace of the last few minutes would not reach 100%, so Claude Code does not leave and come straight back.", Visual::Symbol("history", Tint::Blue)),
             Block::Row("**Which accounts**: only the profile's own accounts that are already signed in to Claude Code (through Switch or `/login`), so the switch is instant. It never opens a browser.", Visual::Symbol("seal", Tint::Green)),
@@ -269,6 +270,7 @@ pub const TOPICS: &[Topic] = &[
             Block::Row("**Critical** (orange flame): using **Critical pace** (default 50%) of every 5h window from now to the weekly reset, skipping **Quiet hours** (default 00:00 to 07:00, Asia/Ho_Chi_Minh), the account still ends at or under 100% of 7d.", Visual::Symbol("flame", Tint::Orange)),
             Block::Row("**High critical** (red flame): even **High critical pace** (default 80%) around the clock, quiet hours included, ends at or under 100%.", Visual::Symbol("flame-fill", Tint::Red)),
             Block::Callout(Callout::Note, "Formula: 7d now + (usable hours left / 5) x pace x X. Usable hours leave out quiet hours for Critical only."),
+            Block::Callout(Callout::Note, "When a free Full reset expires within 7 days, hours count to the time it should be used by, if that comes before the weekly reset. See **Limit Resets**."),
             Block::Subheading("Who wins"),
             Block::Steps(&["**High critical**: takes Claude Code from any account that is not high critical, the home account (bolt) included.", "**Home account**: comes back after its 5h reset, unless Claude Code is on a high critical account.", "**Critical**: takes Claude Code from an ordinary account that is not the home account.", "**Thresholds**: the usual 5h/7d switch."], Tint::Accent),
             Block::Callout(Callout::Note, "After a critical switch or a manual **Switch**, Claude Code stays on that account until its 5h window resets, unless a 5h/7d limit or the home account's reset moves it."),
@@ -314,7 +316,7 @@ pub const TOPICS: &[Topic] = &[
         icon: "refresh",
         tint: Tint::Cyan,
         blocks: &[
-            Block::Row("**Open at login** (Settings › General): off by default. When on, Windows starts the app in the tray after you sign in.", Visual::Symbol("power", Tint::Secondary)),
+            Block::Row("**Open at login** (Settings › General): off by default. When on, Windows starts the app in the tray after you sign in. It follows Task Manager › **Startup apps**, so you can change it there too.", Visual::Symbol("power", Tint::Secondary)),
             Block::Row("**Auto Refresh** (Settings › General): keeps usage current, every 1 to 60 minutes.", Visual::Symbol("refresh", Tint::Secondary)),
             Block::Row("**Auto-update daily**: checks GitHub once a day and installs new releases (the MSI installed under `%LOCALAPPDATA%\\Programs\\ClaudeDashboard`). **Check for Updates** checks right now.", Visual::Symbol("arrow-down-circle", Tint::Secondary)),
         ],

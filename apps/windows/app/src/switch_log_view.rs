@@ -19,12 +19,12 @@ pub struct UiSwitchRow {
     pub kind: i32,
 }
 
-/// The rows for `entries` (newest first). Times are local, shifted by `local_offset_s`.
-pub fn rows<'a>(entries: impl IntoIterator<Item = &'a Entry>, local_offset_s: f64) -> Vec<UiSwitchRow> {
+/// The rows for `entries` (newest first). `offset_at`: the local UTC offset (s) at a Unix time.
+pub fn rows<'a>(entries: impl IntoIterator<Item = &'a Entry>, offset_at: fn(f64) -> f64) -> Vec<UiSwitchRow> {
     entries
         .into_iter()
         .map(|e| UiSwitchRow {
-            time: crate::ping_log_view::medium_date_time(e.date_unix + local_offset_s),
+            time: crate::ping_log_view::medium_date_time(e.date_unix + offset_at(e.date_unix)),
             trigger: e.trigger.label().into(),
             accounts: shown(&accounts(e.from_name.as_deref(), e.to_name.as_deref(), e.target == SwitchTarget::ClaudeDesktop)),
             desktop: e.target == SwitchTarget::ClaudeDesktop,
@@ -103,27 +103,27 @@ mod tests {
 
     #[test]
     fn rows_format_time_accounts_and_outcome() {
-        let r = &rows(&[e(Outcome::Switched, Some("a@x.com"), Some("b@x.com"), Some("b@x.com: 5h 10%, 7d 20%"))], 7.0 * 3600.0)[0];
+        let r = &rows(&[e(Outcome::Switched, Some("a@x.com"), Some("b@x.com"), Some("b@x.com: 5h 10%, 7d 20%"))], |_| 7.0 * 3600.0)[0];
         assert_eq!(r.time.as_str(), "Oct 17, 2026 at 10:44:03 AM");
         assert_eq!(r.accounts.as_str(), "a@x.com \u{2192} b@x.com");
         assert_eq!(r.reason.as_str(), "5h 96% >= 95%, tier 1");
         assert_eq!(r.detail.as_str(), "b@x.com: 5h 10%, 7d 20%");
         assert_eq!((r.outcome.as_str(), r.kind), ("Switched", 0));
         assert_eq!(r.trigger.as_str(), "Auto");
-        let manual = &rows(&[Entry { trigger: Trigger::Manual, ..e(Outcome::Switched, Some("a"), Some("b"), None) }], 0.0)[0];
+        let manual = &rows(&[Entry { trigger: Trigger::Manual, ..e(Outcome::Switched, Some("a"), Some("b"), None) }], |_| 0.0)[0];
         assert_eq!(manual.trigger.as_str(), "Manual");
-        let failed = &rows(&[e(Outcome::Failed, None, Some("b"), None)], 0.0)[0];
+        let failed = &rows(&[e(Outcome::Failed, None, Some("b"), None)], |_| 0.0)[0];
         assert_eq!((failed.outcome.as_str(), failed.kind, failed.detail.as_str()), ("Failed", 1, ""));
-        let none = &rows(&[e(Outcome::NoCandidate, Some("a"), None, None)], 0.0)[0];
+        let none = &rows(&[e(Outcome::NoCandidate, Some("a"), None, None)], |_| 0.0)[0];
         assert_eq!((none.outcome.as_str(), none.kind, none.accounts.as_str()), ("No candidate", 2, "a"));
     }
 
     #[test]
     fn desktop_row_has_badge_and_arrow() {
-        let code = &rows(&[e(Outcome::Switched, Some("a"), Some("b"), None)], 0.0)[0];
+        let code = &rows(&[e(Outcome::Switched, Some("a"), Some("b"), None)], |_| 0.0)[0];
         assert!(!code.desktop, "Claude Code rows carry no badge");
         let desktop = Entry { target: SwitchTarget::ClaudeDesktop, ..e(Outcome::Switched, None, Some("b@x.com"), None) };
-        let r = &rows(&[desktop], 0.0)[0];
+        let r = &rows(&[desktop], |_| 0.0)[0];
         assert!(r.desktop);
         assert_eq!(r.accounts.as_str(), "\u{2192} b@x.com");
         assert_eq!(accounts(Some("a"), Some("b"), true), "a \u{2192} b");
@@ -132,7 +132,7 @@ mod tests {
 
     #[test]
     fn skipped_outcome_label() {
-        let r = &rows(&[e(Outcome::Skipped, None, Some("b"), Some("no captured login"))], 0.0)[0];
+        let r = &rows(&[e(Outcome::Skipped, None, Some("b"), Some("no captured login"))], |_| 0.0)[0];
         assert_eq!((r.outcome.as_str(), r.kind), ("Skipped", 2));
     }
 

@@ -40,11 +40,11 @@ impl ProvisionError {
     pub fn message(&self, name: &str) -> Option<String> {
         Some(match self {
             ProvisionError::Cancelled => return None,
-            ProvisionError::TimedOut => format!("Timed out waiting for the browser. Try Switch again for {name}."),
+            ProvisionError::TimedOut => format!("Timed out waiting for the browser. Try again for {name}."),
             ProvisionError::ListenerFailed => format!("Could not open a local callback for {name}. Try again."),
             ProvisionError::EmailMismatch(got) => format!("The browser signed in as {got}, not {name}. Nothing was changed."),
             ProvisionError::Failed => format!(
-                "Could not sign {name} in to Claude Code. Make sure that browser profile is logged in to claude.ai as {name}, then try Switch again."
+                "Could not sign {name} in to Claude Code. Make sure the Browser profile is logged in to claude.ai as {name}, then try again."
             ),
         })
     }
@@ -380,12 +380,12 @@ mod tests {
     fn messages_match_macos() {
         let n = "a@x.com";
         assert_eq!(ProvisionError::Cancelled.message(n), None);
-        assert_eq!(ProvisionError::TimedOut.message(n).unwrap(), "Timed out waiting for the browser. Try Switch again for a@x.com.");
+        assert_eq!(ProvisionError::TimedOut.message(n).unwrap(), "Timed out waiting for the browser. Try again for a@x.com.");
         assert_eq!(ProvisionError::ListenerFailed.message(n).unwrap(), "Could not open a local callback for a@x.com. Try again.");
         assert_eq!(ProvisionError::EmailMismatch("b@x.com".into()).message(n).unwrap(), "The browser signed in as b@x.com, not a@x.com. Nothing was changed.");
         assert_eq!(
             ProvisionError::Failed.message(n).unwrap(),
-            "Could not sign a@x.com in to Claude Code. Make sure that browser profile is logged in to claude.ai as a@x.com, then try Switch again."
+            "Could not sign a@x.com in to Claude Code. Make sure the Browser profile is logged in to claude.ai as a@x.com, then try again."
         );
     }
 }

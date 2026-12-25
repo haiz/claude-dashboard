@@ -1,5 +1,6 @@
 //! Tools > Help (macOS `HelpView`, `HelpBlocks`): search, the topic grid and one card per topic.
 
+use claude_dashboard_core::format::local_offset_at;
 use gpui::{div, prelude::*, px, AnyElement, ClipboardItem, Div, FontWeight, HighlightStyle, Hsla, SharedString, StyledText};
 
 use super::dashboard::content_width;
@@ -174,7 +175,7 @@ fn visual(v: &Visual) -> AnyElement {
             .child(ramp(0., 50.))
             .child(ramp(50., 100.))
             .into_any_element(),
-        Visual::FullResetBadge => super::gauge::reset_badge(1, false, "Full reset", false).into_any_element(),
+        Visual::FullResetBadge => super::gauge::reset_badge(1, false, false, "Full reset", false).into_any_element(),
     }
 }
 
@@ -201,7 +202,7 @@ fn demo_ring() -> Div {
         present: true,
         percent: 62.,
         color: claude_dashboard_core::colors::usage_color(62.),
-        reset_label: crate::ping::clock(now + 8_100., crate::model::local_offset_s()),
+        reset_label: crate::ping::clock(now + 8_100., local_offset_at(now + 8_100.)),
         countdown: "2:15".into(),
         countdown_color: claude_dashboard_core::colors::countdown_color(8_100., 18_000.),
         remaining: Some(8_100.),

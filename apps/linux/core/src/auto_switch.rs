@@ -12,6 +12,7 @@ use std::collections::HashSet;
 
 use crate::cc_switch::switcher::Availability;
 use crate::critical::{CriticalAssessment, CriticalLevel};
+use crate::reset_plan::ResetPlan;
 
 pub const TIER_FIVE_HOUR_LIMIT: f64 = 91.0;
 pub const TIER_SEVEN_DAY_LIMIT: f64 = 99.0;
@@ -55,6 +56,9 @@ pub struct Account {
     /// Email when known, else the account name. Shown in the footer and the log.
     pub display_name: String,
     pub usage: Option<Usage>,
+    /// When its 7d quota should be burnt by (`reset_plan`): the weekly reset, or earlier when a
+    /// free reset has to be used first.
+    pub reset_plan: ResetPlan,
     pub availability: Option<Availability>,
     /// `Account.status == Active`.
     pub is_usable: bool,
@@ -160,11 +164,12 @@ pub fn is_in_toggle_zone(u: &Usage, t: &Thresholds) -> bool {
     u.five_hour.utilization >= t.five_hour - 15.0 || u.seven_day.utilization >= t.seven_day - 3.0
 }
 
-/// The 7d percent left below 98 per day left in the week. Days left are floored at 0.25 and
-/// capped at 7. A week that has not started scores 0, keeping the account in reserve.
-pub fn score(u: &Usage, now: f64) -> f64 {
-    let Some(resets) = u.seven_day.resets_at else { return 0.0 };
-    let days_left = ((resets - now) / 86_400.0).clamp(0.0, 7.0);
+/// The 7d percent left below 98 per day left to `deadline` (`ResetPlan::deadline`): what the account
+/// must burn to use its quota in time. Days left are floored at 0.25 and capped at 7. No deadline
+/// (a week that has not started) scores 0, keeping the account in reserve.
+pub fn score(u: &Usage, deadline: Option<f64>, now: f64) -> f64 {
+    let Some(deadline) = deadline else { return 0.0 };
+    let days_left = ((deadline - now) / 86_400.0).clamp(0.0, 7.0);
     (SCORE_SEVEN_DAY_CAP - u.seven_day.utilization).max(0.0) / days_left.max(SCORE_MIN_DAYS_LEFT)
 }
 
@@ -432,7 +437,7 @@ fn tier_target<'a>(
                 .iter()
                 .copied()
                 .filter(|a| a.five_hour() < TIER_FIVE_HOUR_LIMIT && under_week(a))
-                .map(|a| (a, a.usage.map_or(0.0, |u| score(&u, now))))
+                .map(|a| (a, a.usage.map_or(0.0, |u| score(&u, a.reset_plan.deadline, now))))
                 .collect();
             let top = scored.iter().map(|(_, sc)| *sc).fold(0.0, f64::max);
             let group: Vec<&Account> = scored.iter().filter(|(_, sc)| *sc >= GROUP_RATIO * top).map(|(a, _)| *a).collect();
@@ -522,6 +527,7 @@ mod tests {
                 five_hour: Window { utilization: a.five, resets_at: a.five_resets },
                 seven_day: Window { utilization: a.seven, resets_at: a.seven_resets },
             }),
+            reset_plan: ResetPlan::week(a.seven_resets),
             availability: if a.active { Some(Availability::Active) } else { a.availability },
             is_usable: a.usable,
             is_active: a.active,
@@ -641,13 +647,13 @@ mod tests {
     fn score_values() {
         let w = |seven: f64, resets: Option<f64>| Usage { five_hour: Window { utilization: 0.0, resets_at: None }, seven_day: Window { utilization: seven, resets_at: resets } };
         let close = |a: f64, b: f64| assert!((a - b).abs() < 0.001, "{a} != {b}");
-        close(score(&w(58.0, Some(NOW + DAY)), NOW), 40.0);
-        close(score(&w(8.0, Some(NOW + 6.0 * DAY)), NOW), 15.0);
-        assert_eq!(score(&w(10.0, None), NOW), 0.0);
-        close(score(&w(10.0, Some(NOW + 9.0 * DAY)), NOW), 88.0 / 7.0);
-        close(score(&w(10.0, Some(NOW - DAY)), NOW), 88.0 / 0.25);
-        close(score(&w(10.0, Some(NOW + 3600.0)), NOW), 88.0 / 0.25);
-        assert_eq!(score(&w(98.5, Some(NOW + DAY)), NOW), 0.0);
+        close(score(&w(58.0, Some(NOW + DAY)), Some(NOW + DAY), NOW), 40.0);
+        close(score(&w(8.0, Some(NOW + 6.0 * DAY)), Some(NOW + 6.0 * DAY), NOW), 15.0);
+        assert_eq!(score(&w(10.0, None), None, NOW), 0.0);
+        close(score(&w(10.0, Some(NOW + 9.0 * DAY)), Some(NOW + 9.0 * DAY), NOW), 88.0 / 7.0);
+        close(score(&w(10.0, Some(NOW - DAY)), Some(NOW - DAY), NOW), 88.0 / 0.25);
+        close(score(&w(10.0, Some(NOW + 3600.0)), Some(NOW + 3600.0), NOW), 88.0 / 0.25);
+        assert_eq!(score(&w(98.5, Some(NOW + DAY)), Some(NOW + DAY), NOW), 0.0);
     }
 
     fn week(name: &str, seven: f64, resets_in_days: f64) -> Account {

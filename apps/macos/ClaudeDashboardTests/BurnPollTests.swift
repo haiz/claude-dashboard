@@ -66,7 +66,8 @@ final class BurnPollTests: XCTestCase {
         default: result = nil
         }
         return AccountUsageState(id: account.id, account: account, error: error,
-                                 burnRates: BurnRates(fiveHour: result))
+                                 burnRates: BurnRates(fiveHour: result),
+                                 consecutiveFailures: error == nil ? 0 : 1)
     }
 
     // MARK: - burnFastIDs

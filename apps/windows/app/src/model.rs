@@ -5,9 +5,10 @@
 use claude_dashboard_core::burn_rate::BurnRateResult;
 use claude_dashboard_core::critical::CriticalParameters;
 use claude_dashboard_core::colors::{avatar_index, countdown_color, usage_color, Rgb};
-use claude_dashboard_core::format::{format_reset_time, formatted_countdown};
+use claude_dashboard_core::format::{format_reset_time, formatted_countdown, local_offset_at};
 use claude_dashboard_core::limit_resets_text::{self, Badge, Line};
 use claude_dashboard_core::model::{AccountPlan, AccountStatus};
+use claude_dashboard_core::reset_plan::{plan_for_row, ResetPlan};
 use claude_dashboard_core::rows::{sidebar_percent, DisplayRow, WindowView};
 
 use crate::animal_assets;
@@ -36,6 +37,8 @@ pub struct UiWindow {
     pub animal_expires_at: f64,
     pub badge_count: u32,
     pub badge_urgent: bool,
+    /// 7d only: the Full reset should be pressed now, so the badge says "now", not the count.
+    pub badge_use_now: bool,
     pub badge_tip: String,
 }
 
@@ -56,6 +59,7 @@ impl Default for UiWindow {
             animal_expires_at: NO_EXPIRY,
             badge_count: 0,
             badge_urgent: false,
+            badge_use_now: false,
             badge_tip: String::new(),
         }
     }
@@ -91,22 +95,12 @@ pub struct UiRow {
     pub critical_level: i32,
     pub critical_help: String,
     pub resets: Vec<Line>,
+    /// What to do with the free Full reset; "" without one to plan for.
+    pub reset_advice: String,
 }
 
 const FIVE_HOUR_S: f64 = 18000.0;
 const SEVEN_DAY_S: f64 = 604800.0;
-
-/// Local UTC offset in seconds (positive east). `format_reset_time` is
-/// timezone-naive, so callers shift BOTH `now` and `reset` by this, in one
-/// place (`window` below).
-pub fn local_offset_s() -> f64 {
-    use windows_sys::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
-    let mut tz: TIME_ZONE_INFORMATION = unsafe { std::mem::zeroed() };
-    let id = unsafe { GetTimeZoneInformation(&mut tz) };
-    // Bias is minutes WEST of UTC; DaylightBias applies when id == 2.
-    let bias = tz.Bias + if id == 2 { tz.DaylightBias } else { tz.StandardBias };
-    -(bias as f64) * 60.0
-}
 
 pub fn plan_str(p: &AccountPlan) -> &'static str {
     match p {
@@ -163,7 +157,6 @@ fn window(
     w: &Option<WindowView>,
     total_s: f64,
     now: f64,
-    local_shift: f64,
     animal: &str,
     countdown_ring_shown: bool,
 ) -> UiWindow {
@@ -171,8 +164,10 @@ fn window(
     let (reset_label, countdown, countdown_color) = match v.resets_at_unix {
         Some(r) => {
             let remaining = r - now;
+            // Both shifted by the offset at the reset: `now` is only compared with it.
+            let shift = local_offset_at(r);
             (
-                format_reset_time(r + local_shift, total_s, now + local_shift),
+                format_reset_time(r + shift, total_s, now + shift),
                 formatted_countdown(remaining, total_s),
                 countdown_color(remaining, total_s),
             )
@@ -227,14 +222,18 @@ pub fn set_animal_activity(ui: &mut UiRow, changed_at: Option<f64>) {
     ui.five_hour.animal_expires_at = changed_at.map_or(NO_EXPIRY, |c| c + ACTIVITY_SECONDS);
 }
 
+/// The local UTC offset at a Unix time, in whole seconds (`limit_resets_text`).
+fn offset_at(unix: i64) -> i64 {
+    local_offset_at(unix as f64) as i64
+}
+
 /// `show_animals` is Settings > General > Show burn-rate animals: off blanks every animal.
 pub fn to_ui_row(row: &DisplayRow, now_unix_s: f64, show_animals: bool) -> UiRow {
-    let shift = local_offset_s();
     let seed = if row.account_id.is_empty() { &row.name } else { &row.account_id };
     let [animal, animal_7d, animal_fable] = animals(row, show_animals);
     let sidebar = sidebar_percent(row);
     // Summarised against `now`, so an expired reset drops and one turns red without a refetch.
-    let resets = limit_resets_text::view(&row.reset_grants, now_unix_s.floor() as i64, shift as i64);
+    let resets = limit_resets_text::view(&row.reset_grants, now_unix_s.floor() as i64, offset_at);
     let name = crate::profiles::shown(&row.name);
     UiRow {
         id: row.account_id.clone(),
@@ -245,15 +244,15 @@ pub fn to_ui_row(row: &DisplayRow, now_unix_s: f64, show_animals: bool) -> UiRow
         status: status_str(&row.status).into(),
         five_hour: UiWindow {
             animal_asset: five_hour_asset(animal, show_animals, &row.five_hour),
-            ..window(&row.five_hour, FIVE_HOUR_S, now_unix_s, shift, animal, true)
+            ..window(&row.five_hour, FIVE_HOUR_S, now_unix_s, animal, true)
         },
         seven_day: with_badge(
-            window(&row.seven_day, SEVEN_DAY_S, now_unix_s, shift, animal_7d, true),
+            window(&row.seven_day, SEVEN_DAY_S, now_unix_s, animal_7d, true),
             resets.full.as_ref(),
         ),
         // macOS `showCountdown: false` for Fable: no countdown ring.
         fable: with_badge(
-            window(&row.fable, SEVEN_DAY_S, now_unix_s, shift, animal_fable, false),
+            window(&row.fable, SEVEN_DAY_S, now_unix_s, animal_fable, false),
             resets.fable.as_ref(),
         ),
         avatar: avatar_index(seed),
@@ -273,23 +272,35 @@ pub fn to_ui_row(row: &DisplayRow, now_unix_s: f64, show_animals: bool) -> UiRow
         critical_level: 0,
         critical_help: String::new(),
         resets: resets.lines,
+        reset_advice: String::new(),
     }
+}
+
+/// The parts that depend on X and the pace: the flame, and what to do with a free Full reset
+/// (the end of the 7d badge's tooltip, "now" on the badge, the account page's line).
+pub fn set_plan(ui: &mut UiRow, row: &DisplayRow, params: &CriticalParameters, now: f64) {
+    let plan = plan_for_row(row, params, now);
+    (ui.critical_level, ui.critical_help) = critical_fields(row, &plan, params, now);
+    let Some(advice) = plan.advice else { return };
+    ui.reset_advice = limit_resets_text::advice_text(advice, now.floor() as i64, offset_at);
+    ui.seven_day.badge_use_now = advice.is_use_now();
+    ui.seven_day.badge_tip = format!("{}\n{}", ui.seven_day.badge_tip, ui.reset_advice);
 }
 
 /// The flame: 0 none, 1 critical, 2 high critical, and its tooltip. Assessed only for an active
 /// account whose last fetch succeeded.
-pub fn critical_fields(row: &DisplayRow, params: &CriticalParameters, now: f64) -> (i32, String) {
+fn critical_fields(row: &DisplayRow, plan: &ResetPlan, params: &CriticalParameters, now: f64) -> (i32, String) {
     use claude_dashboard_core::critical::{assess, badge, CriticalLevel};
     if row.error.is_some() || row.status != AccountStatus::Active {
         return (0, String::new());
     }
-    let a = assess(row.seven_day.as_ref(), params, now);
+    let a = assess(row.seven_day.as_ref(), plan.deadline, params, now);
     let level = match a.level {
         CriticalLevel::None => 0,
         CriticalLevel::Critical => 1,
         CriticalLevel::High => 2,
     };
-    (level, badge(&a, params).unwrap_or_default())
+    (level, badge(&a, params, plan).unwrap_or_default())
 }
 
 /// Tray tooltip text: the menu-bar row's 5h utilization and reset countdown.
@@ -300,8 +311,8 @@ pub fn tray_tooltip(row: Option<&DisplayRow>, now: f64) -> String {
     // Truncated, like macOS `Int(utilization)`; the countdown is always `XhYYm`.
     let mut s = format!("Claude Dashboard - {}%", w.utilization as i64);
     if let Some(reset) = w.resets_at_unix {
-        let mins = ((reset - now) / 60.0).floor() as i64;
-        if mins > 0 {
+        if reset > now {
+            let mins = ((reset - now) / 60.0).floor() as i64;
             s.push_str(&format!(" \u{b7} resets in {}h{:02}m", mins / 60, mins % 60));
         }
     }
@@ -320,6 +331,9 @@ mod tests {
         assert_eq!(tray_tooltip(Some(&r), 1e9), "Claude Dashboard - 64% \u{b7} resets in 1h12m");
         r.five_hour = Some(WindowView { utilization: 64.0, resets_at_unix: Some(1e9 + 45.0 * 60.0), is_limited: false });
         assert_eq!(tray_tooltip(Some(&r), 1e9), "Claude Dashboard - 64% \u{b7} resets in 0h45m");
+        // The last minute still shows (macOS `menuBarTimeText`).
+        r.five_hour = Some(WindowView { utilization: 64.0, resets_at_unix: Some(1e9 + 30.0), is_limited: false });
+        assert_eq!(tray_tooltip(Some(&r), 1e9), "Claude Dashboard - 64% \u{b7} resets in 0h00m");
         // Truncated, not rounded (macOS Int()).
         r.five_hour = Some(WindowView { utilization: 64.9, resets_at_unix: Some(1e9 + 125.0 * 60.0), is_limited: false });
         assert_eq!(tray_tooltip(Some(&r), 1e9), "Claude Dashboard - 64% \u{b7} resets in 2h05m");
@@ -421,6 +435,42 @@ mod tests {
         let ui = to_ui_row(&r, NOW, true);
         assert!(ui.seven_day.badge_urgent);
         assert!(ui.resets[0].urgent);
+    }
+
+    #[test]
+    fn a_full_reset_that_should_be_pressed_says_so_on_the_7d_badge_only() {
+        let params = claude_dashboard_core::critical::parameters_from(&Default::default(), 16.0);
+        let mut r = row_with_gauges();
+        r.seven_day = Some(WindowView { utilization: 100.0, resets_at_unix: Some(NOW + 3.0 * 86_400.0), is_limited: true });
+        r.reset_grants = vec![grant(ResetKind::Full, 1, 86_400), grant(ResetKind::Fable, 1, 86_400)];
+        let mut ui = to_ui_row(&r, NOW, true);
+        set_plan(&mut ui, &r, &params, NOW);
+        assert!(ui.seven_day.badge_use_now && !ui.fable.badge_use_now);
+        assert!(ui.reset_advice.starts_with("Use it now, before "), "{}", ui.reset_advice);
+        assert!(ui.seven_day.badge_tip.ends_with(&format!("\n{}", ui.reset_advice)));
+        assert!(!ui.fable.badge_tip.contains('\n'));
+        // Stale numbers: the reset is listed, with no advice.
+        r.error = Some("HTTP 500".into());
+        let mut ui = to_ui_row(&r, NOW, true);
+        set_plan(&mut ui, &r, &params, NOW);
+        assert!(!ui.seven_day.badge_use_now && ui.reset_advice.is_empty() && ui.seven_day.badge_count == 1);
+    }
+
+    #[test]
+    fn a_free_reset_due_before_the_week_ends_raises_the_flame() {
+        let params = claude_dashboard_core::critical::parameters_from(&Default::default(), 16.0);
+        let mut r = row_with_gauges();
+        r.seven_day = Some(WindowView { utilization: 60.0, resets_at_unix: Some(NOW + 150.0 * 3600.0), is_limited: false });
+        let level = |r: &DisplayRow| {
+            let mut ui = to_ui_row(r, NOW, true);
+            set_plan(&mut ui, r, &params, NOW);
+            (ui.critical_level, ui.critical_help)
+        };
+        assert_eq!(level(&r).0, 0);
+        r.reset_grants = vec![grant(ResetKind::Full, 1, 12 * 3600)];
+        let (l, help) = level(&r);
+        assert_eq!(l, 2);
+        assert!(help.contains("before its free reset should be used"), "{help}");
     }
 
     #[test]

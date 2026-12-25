@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub enum AccountPlan {
@@ -121,15 +122,43 @@ pub struct Account {
     pub source: AccountSource, // missing -> Browser (Default)
 }
 
+/// The stored accounts array, read one record at a time (`contract/account-schema.md`, "A record
+/// this build cannot read"): a record a newer build wrote costs only that record.
+pub struct StoredAccounts {
+    /// The records this build can read, in stored order.
+    pub accounts: Vec<Account>,
+    /// The rest, byte for byte, in stored order.
+    pub unreadable: Vec<Box<RawValue>>,
+}
+
+impl StoredAccounts {
+    /// An error only when `json` is not a JSON array.
+    pub fn from_json(json: &[u8]) -> serde_json::Result<StoredAccounts> {
+        let records: Vec<Box<RawValue>> = serde_json::from_slice(json)?;
+        let mut stored = StoredAccounts { accounts: Vec::new(), unreadable: Vec::new() };
+        for record in records {
+            match serde_json::from_str(record.get()) {
+                Ok(account) => stored.accounts.push(account),
+                Err(_) => stored.unreadable.push(record),
+            }
+        }
+        Ok(stored)
+    }
+}
+
 impl Account {
     pub fn from_json_object(s: &str) -> serde_json::Result<Account> {
         serde_json::from_str(s)
     }
+    /// The readable records of a stored array.
     pub fn from_json(s: &str) -> serde_json::Result<Vec<Account>> {
-        serde_json::from_str(s)
+        Ok(StoredAccounts::from_json(s.as_bytes())?.accounts)
     }
-    pub fn to_json_array(accounts: &[Account]) -> serde_json::Result<String> {
-        serde_json::to_string(accounts)
+    /// `accounts`, followed by the `kept` records of the store being replaced.
+    pub fn to_json_array(accounts: &[Account], kept: &[Box<RawValue>]) -> serde_json::Result<String> {
+        let mut records = accounts.iter().map(serde_json::value::to_raw_value).collect::<serde_json::Result<Vec<_>>>()?;
+        records.extend(kept.iter().cloned());
+        serde_json::to_string(&records)
     }
     pub fn last_synced_unix(&self) -> Option<f64> {
         self.last_synced.map(|v| v + REFERENCE_EPOCH_OFFSET)
@@ -252,7 +281,7 @@ mod account_uuid_tests {
         let accounts = Account::from_json(json).expect("decode");
         assert_eq!(accounts[0].account_uuid.as_deref(), Some("acct-1"));
 
-        let out = Account::to_json_array(&accounts).expect("encode");
+        let out = Account::to_json_array(&accounts, &[]).expect("encode");
         assert!(out.contains(r#""accountUuid":"acct-1""#), "got {out}");
     }
 }

@@ -262,9 +262,9 @@ pub fn average_rate(entries: &[Entry], from_ms: f64, to_ms: f64) -> Option<f64> 
 /// Plan-weighted mean burn rate across accounts, port of macOS
 /// `OverviewChartView.weightedAverageRate`. Each account is `(entries, plan
 /// weight)` (pro 1, max5x 5, max20x 20, max200 10); entries are ascending.
-/// Only accounts with at least one point in range contribute (a lone point
-/// contributes 0 delta but still counts its weight). `None` when the range is
-/// <= 0.01 h or no account has a point in range.
+/// Only accounts with at least two points in range contribute: a lone point says nothing
+/// about speed, so its weight does not count either. `None` when the range is <= 0.01 h or
+/// no account has two points in range.
 pub fn weighted_average_rate(accounts: &[(&[Entry], f64)], from_ms: f64, to_ms: f64) -> Option<f64> {
     let hours = (to_ms - from_ms) / 3_600_000.0;
     if hours <= 0.01 {
@@ -274,14 +274,14 @@ pub fn weighted_average_rate(accounts: &[(&[Entry], f64)], from_ms: f64, to_ms: 
     let mut total_weight = 0.0;
     for (entries, weight) in accounts {
         let mut last: Option<f64> = None;
-        let mut delta = 0.0;
+        let mut delta: Option<f64> = None;
         for e in entries.iter().filter(|e| e.ms >= from_ms && e.ms <= to_ms) {
             if let Some(p) = last {
-                delta += (e.value - p).max(0.0);
+                delta = Some(delta.unwrap_or(0.0) + (e.value - p).max(0.0));
             }
             last = Some(e.value);
         }
-        if last.is_some() {
+        if let Some(delta) = delta {
             weighted += delta * weight;
             total_weight += weight;
         }
@@ -289,13 +289,21 @@ pub fn weighted_average_rate(accounts: &[(&[Entry], f64)], from_ms: f64, to_ms: 
     if total_weight > 0.0 { Some(weighted / total_weight / hours) } else { None }
 }
 
+/// The local UTC offset (ms) at an instant (ms): it changes with daylight saving. UTC+7 is
+/// `|_| 25_200_000.0`.
+pub type Offset = fn(f64) -> f64;
+
+/// The instant (ms) at which the local wall clock reads `wall_ms` (written as if it were UTC).
+pub fn instant_at(wall_ms: f64, offset: Offset) -> f64 {
+    wall_ms - offset(wall_ms - offset(wall_ms))
+}
+
 /// Local-noon instants (ms) inside `[from_ms, to_ms]`, one per local day.
-/// `local_offset_ms` is the local UTC offset (UTC+7 = 25_200_000).
-pub fn noon_markers(from_ms: f64, to_ms: f64, local_offset_ms: f64) -> Vec<f64> {
+pub fn noon_markers(from_ms: f64, to_ms: f64, offset: Offset) -> Vec<f64> {
     let mut out = Vec::new();
-    let mut day = ((from_ms + local_offset_ms) / DAY_MS).floor() * DAY_MS - local_offset_ms;
-    while day <= to_ms {
-        let noon = day + 12.0 * 3_600_000.0;
+    let mut day = ((from_ms + offset(from_ms)) / DAY_MS).floor() * DAY_MS;
+    while instant_at(day, offset) <= to_ms {
+        let noon = instant_at(day + 12.0 * 3_600_000.0, offset);
         if noon >= from_ms && noon <= to_ms {
             out.push(noon);
         }
@@ -596,11 +604,15 @@ mod tests {
 
     #[test]
     fn noon_markers_one_per_day() {
-        let off = 7.0 * 3_600_000.0;
+        const H: f64 = 3_600_000.0;
         // Local midnight of day 10 (UTC+7) = 10 days - 7 h in UTC ms.
-        let start = 10.0 * DAY_MS - off;
-        let m = noon_markers(start, start + 3.0 * DAY_MS, off);
-        assert_eq!(m, vec![start + 12.0 * 3_600_000.0, start + 36.0 * 3_600_000.0, start + 60.0 * 3_600_000.0]);
+        let start = 10.0 * DAY_MS - 7.0 * H;
+        let m = noon_markers(start, start + 3.0 * DAY_MS, |_| 7.0 * H);
+        assert_eq!(m, vec![start + 12.0 * H, start + 36.0 * H, start + 60.0 * H]);
+        // UTC+1 moves to UTC+2 at 01:00 UTC on day 11: noon is one hour earlier from then on.
+        let zone: Offset = |ms| if ms < 11.0 * DAY_MS + H { H } else { 2.0 * H };
+        let m = noon_markers(10.0 * DAY_MS, 12.0 * DAY_MS, zone);
+        assert_eq!(m, vec![10.0 * DAY_MS + 11.0 * H, 11.0 * DAY_MS + 10.0 * H]);
     }
 
     #[test]
@@ -620,7 +632,9 @@ mod tests {
         let b = [ent(1.0, 0.0), ent(2.0, 10.0)];
         let c = [ent(5.0, 70.0)];
         let r = weighted_average_rate(&[(&a, 1.0), (&b, 5.0), (&c, 20.0)], 0.0, 10.0 * 3_600_000.0).unwrap();
-        assert!((r - 100.0 / 26.0 / 10.0).abs() < 1e-9);
+        // c has one point: neither its (zero) delta nor its weight counts, like macOS.
+        assert!((r - 100.0 / 6.0 / 10.0).abs() < 1e-9);
+        assert_eq!(weighted_average_rate(&[(&c, 20.0)], 0.0, 10.0 * 3_600_000.0), None);
         assert_eq!(weighted_average_rate(&[(&a, 1.0)], 0.0, 30_000.0), None);
         assert_eq!(weighted_average_rate(&[(&a, 1.0)], 50.0 * 3_600_000.0, 60.0 * 3_600_000.0), None);
     }

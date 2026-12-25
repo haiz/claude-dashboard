@@ -45,6 +45,11 @@
         <RegistryValue Root="HKCU" Key="Software\Microsoft\Edge\NativeMessagingHosts\com.claude_dashboard.bridge"
                        Type="string" Value="[INSTALLDIR]com.claude_dashboard.bridge.json" />
       </Component>
+      <!-- The name over the app's notifications (src/toast.rs writes the same value). Fixed GUID, same rules as above. -->
+      <Component Id="ToastAppId" Guid="66B28F51-3800-4918-932F-22553CC7CD73" Win64="yes">
+        <RegistryValue Root="HKCU" Key="Software\Classes\AppUserModelId\ClaudeDashboard" Name="DisplayName"
+                       Type="string" Value="Claude Dashboard" KeyPath="yes" />
+      </Component>
     </DirectoryRef>
 
     <DirectoryRef Id="ProgramMenuFolder">
@@ -67,6 +72,7 @@
     <Feature Id="Main" Title="Claude Dashboard" Level="1">
       <ComponentRef Id="AppFiles" />
       <ComponentRef Id="NativeMessagingHost" />
+      <ComponentRef Id="ToastAppId" />
       <ComponentRef Id="StartMenuShortcut" />
     </Feature>
   </Product>

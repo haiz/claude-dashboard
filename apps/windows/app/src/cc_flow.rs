@@ -30,14 +30,14 @@ pub fn confirm_message(active_name: &str, five: f64, seven: f64, target_name: &s
 }
 
 pub fn resync_first_message(name: &str) -> String {
-    format!("Re-sync {name} first so the dashboard knows its browser profile.")
+    format!("Re-sync {name} first so the dashboard knows its Browser profile.")
 }
 
-pub const PICK_TITLE: &str = "Choose a browser profile";
+pub const PICK_TITLE: &str = "Choose a Browser profile";
 
 /// Above the picker's profiles, for an account whose own profile is not known.
 pub fn pick_text(email: &str) -> String {
-    format!("Which browser profile is signed in to claude.ai as {email}? Click it to open Claude's sign-in page there.")
+    format!("Which Browser profile is signed in to claude.ai as {email}? Click it to open Claude's sign-in page there.")
 }
 
 pub const NO_BROWSER_PROFILE: &str = "No Chrome, Edge or Brave profile was found on this PC to sign in with.";
@@ -71,7 +71,7 @@ mod tests {
 
     #[test]
     fn resync_first_message_matches_macos() {
-        assert_eq!(resync_first_message("a@x.com"), "Re-sync a@x.com first so the dashboard knows its browser profile.");
+        assert_eq!(resync_first_message("a@x.com"), "Re-sync a@x.com first so the dashboard knows its Browser profile.");
     }
 
     #[test]

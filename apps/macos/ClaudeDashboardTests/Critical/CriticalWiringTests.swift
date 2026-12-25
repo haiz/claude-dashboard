@@ -37,7 +37,8 @@ final class CriticalWiringTests: XCTestCase {
         if let resetHoursLeft {
             usage.resetGrants = [ResetGrant(kind: .full, resetsLeft: 1, endsAt: Date().addingTimeInterval(resetHoursLeft * 3600))]
         }
-        return AccountUsageState(id: account.id, account: account, usage: usage, error: error)
+        return AccountUsageState(id: account.id, account: account, usage: usage, error: error,
+                                 consecutiveFailures: error == nil ? 0 : 1)
     }
 
     func testTenHoursLeftAtSixtyIsHighCritical() {
@@ -56,6 +57,23 @@ final class CriticalWiringTests: XCTestCase {
     func testStaleUsageIsNotCritical() {
         let vm = makeViewModel()
         XCTAssertEqual(vm.criticalAssessment(for: state(seven: 60, hoursLeft: 10, error: "HTTP 500")), .none)
+    }
+
+    /// Rust: `auto_switch_controller::planner_account`.
+    func testOnlyAFailedFetchOrAnExpiredSessionMakesUsageStale() throws {
+        let vm = makeViewModel()
+        var failed = state(seven: 60, hoursLeft: 10, error: "HTTP 500")
+        vm.accountStates = [failed]
+        XCTAssertEqual(vm.autoSwitchAccounts.first?.isFresh, false)
+        // What a failed Re-sync leaves: its message, on usage from a good refresh.
+        failed.consecutiveFailures = 0
+        vm.accountStates = [failed]
+        XCTAssertEqual(vm.autoSwitchAccounts.first?.isFresh, true)
+        XCTAssertEqual(vm.autoSwitchAccounts.first?.critical.level, .high)
+        failed.error = nil
+        failed.account.status = .expired
+        vm.accountStates = [failed]
+        XCTAssertEqual(vm.autoSwitchAccounts.first?.isFresh, false)
     }
 
     func testAutoSwitchAccountsCarryTheAssessment() {

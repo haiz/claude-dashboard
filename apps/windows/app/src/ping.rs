@@ -181,8 +181,9 @@ impl PingController {
     }
 
     /// The account page's Ping row: (running, caption, caption is a failure).
-    pub fn ui_fields(&self, id: &str, local_offset_s: f64) -> (bool, String, bool) {
-        let (caption, failed) = self.latest(id).map(|e| caption_for(e, local_offset_s)).unwrap_or_default();
+    /// `offset_at`: the local UTC offset (s) at a Unix time.
+    pub fn ui_fields(&self, id: &str, offset_at: fn(f64) -> f64) -> (bool, String, bool) {
+        let (caption, failed) = self.latest(id).map(|e| caption_for(e, offset_at(e.finished_unix))).unwrap_or_default();
         (self.is_in_flight(id), caption, failed)
     }
 
@@ -357,13 +358,13 @@ mod tests {
     #[test]
     fn ui_fields_report_running_and_latest() {
         let mut c = PingController::default();
-        assert_eq!(c.ui_fields("a", 0.0), (false, String::new(), false));
+        assert_eq!(c.ui_fields("a", |_| 0.0), (false, String::new(), false));
         assert!(c.begin("a"));
-        assert!(c.ui_fields("a", 0.0).0);
+        assert!(c.ui_fields("a", |_| 0.0).0);
         let mut e = entry("a", PingTrigger::Manual, PingOutcome::Failed);
         e.finished_unix = 1_000_000.0;
         c.finish(e, T);
-        assert_eq!(c.ui_fields("a", 0.0), (false, "Ping failed at 1:46 PM: Failed".to_string(), true));
+        assert_eq!(c.ui_fields("a", |_| 0.0), (false, "Ping failed at 1:46 PM: Failed".to_string(), true));
     }
 
     #[test]

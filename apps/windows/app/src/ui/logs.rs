@@ -1,6 +1,7 @@
 //! Tools > Ping Log and Switch Log (macOS `PingLogView`, `AutoSwitchLogView`).
 
 use claude_dashboard_core::auto_switch_log::filter_rows;
+use claude_dashboard_core::format::local_offset_at;
 use gpui::{div, prelude::*, px, uniform_list, AnyElement, Div, FontWeight, Hsla, SharedString};
 
 use super::kit::{act, hline, icon, Btn, MenuItem};
@@ -15,14 +16,14 @@ use crate::switch_log_view::{self, UiSwitchRow};
 /// Which rows a log shows; "" is all.
 type Pick = fn(&mut crate::ui::UiState) -> &mut Option<String>;
 
-/// A pop-up button over the accounts.
+/// A pop-up button over the accounts, in the order they are stored.
 fn account_picker(d: &Dash, current: &Option<String>, help: &'static str, pick: Pick) -> AnyElement {
     let label = current
         .as_ref()
         .and_then(|id| d.rows.iter().find(|r| &r.account_id == id))
         .map_or("All accounts".to_string(), |r| profiles::shown(&r.name));
     let rows: Vec<(Option<String>, String)> = std::iter::once((None, "All accounts".to_string()))
-        .chain(d.rows.iter().map(|r| (Some(r.account_id.clone()), profiles::shown(&r.name))))
+        .chain(d.stored_rows().into_iter().map(|r| (Some(r.account_id.clone()), profiles::shown(&r.name))))
         .collect();
     let current = current.clone();
     popup("log-account", label, help, move || {
@@ -172,11 +173,15 @@ pub fn ping_pane(d: &Dash) -> AnyElement {
     head.extend(buttons(
         |cx| app::load_ping_log(cx),
         ["Reload the ping log", "Delete every ping log entry"],
-        !d.ping_log.is_empty(),
+        // A filter that hides every ping does not disable it: it clears them all.
+        !rows.is_empty() || filter.is_some(),
         |cx| {
-            let filtered = app::dash().read(cx).ui.ping_filter.is_some();
-            let message = if filtered { "This deletes the pings of every account, not only the one shown." } else { "" };
-            confirm(cx, "Clear the ping log?", message, "Clear All", act(|_, _| app::clear_ping_log()))
+            let (title, message) = if app::dash().read(cx).ui.ping_filter.is_some() {
+                ("Clear every account's pings?", "Clear All deletes the pings of every account, not only the one shown.")
+            } else {
+                ("Clear the ping log?", "")
+            };
+            confirm(cx, title, message, "Clear All", act(|_, _| app::clear_ping_log()))
         },
     ));
     let col = div().size_full().flex().flex_col().child(pane_header("Ping Log", head)).child(hline());
@@ -203,7 +208,7 @@ pub fn switch_pane(d: &Dash) -> AnyElement {
     // A deleted profile's filter is dropped.
     let profile = d.ui.switch_profile.as_deref().and_then(|id| all.iter().find(|p| p.id == id));
     let found = filter_rows(&d.switch_log, profile.map(|p| p.id.as_str()), filter.as_deref(), &c.accounts());
-    let rows = switch_log_view::rows(found.into_iter().map(|r| &r.entry), crate::model::local_offset_s());
+    let rows = switch_log_view::rows(found.into_iter().map(|r| &r.entry), local_offset_at);
     let current = profile.map(|p| p.id.clone());
     let names: Vec<(Option<String>, String)> = std::iter::once((None, "All profiles".to_string()))
         .chain(all.iter().map(|p| (Some(p.id.clone()), p.name.clone())))

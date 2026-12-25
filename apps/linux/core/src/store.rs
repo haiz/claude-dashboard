@@ -35,7 +35,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 #[cfg(unix)]
 use sha2::Sha256;
 
-use crate::model::Account;
+use crate::model::{Account, StoredAccounts};
 
 /// Errors from accounts JSON I/O or usage-log SQLite operations.
 #[derive(Debug)]
@@ -158,7 +158,8 @@ pub fn ratio_log_path() -> PathBuf {
 }
 
 /// Loads the accounts array. A missing file is not an error — it means no
-/// accounts have been saved yet, so this returns an empty `Vec`.
+/// accounts have been saved yet, so this returns an empty `Vec`. A record this
+/// build cannot read is left out; `save_accounts` puts it back.
 pub fn load_accounts() -> Result<Vec<Account>, StoreError> {
     let path = accounts_path();
     match fs::read_to_string(&path) {
@@ -251,7 +252,15 @@ pub fn save_accounts(accounts: &[Account]) -> Result<(), StoreError> {
         #[cfg(unix)]
         fs::set_permissions(parent, fs::Permissions::from_mode(0o700))?;
     }
-    let json = Account::to_json_array(accounts)?;
+    // The records this build cannot read, taken from the bytes about to be
+    // replaced. A store that cannot be read at all fails the save: it may hold
+    // accounts. One that is not an array was moved aside by the caller's load.
+    let kept = match fs::read(&path) {
+        Ok(bytes) => StoredAccounts::from_json(&bytes).map(|s| s.unreadable).unwrap_or_default(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => return Err(e.into()),
+    };
+    let json = Account::to_json_array(accounts, &kept)?;
 
     // Publish by replacement rather than by rewriting the destination: the
     // bytes go to a sibling temp file that `rename` then swaps in as one
@@ -706,6 +715,23 @@ impl UsageLogStore {
         run().unwrap_or_default()
     }
 
+    /// The newest `limit` rows before `before_unix`, oldest first (macOS `logsBefore`).
+    pub fn series_before(&self, account_id: &str, window: i64, before_unix: f64, limit: usize) -> Vec<SeriesPoint> {
+        let run = || -> rusqlite::Result<Vec<SeriesPoint>> {
+            let mut stmt = self.conn.prepare(
+                "SELECT l.t, l.u, l.lim, l.rat FROM usage_logs l JOIN accounts_map m ON m.aid = l.aid \
+                 WHERE m.account_id = ?1 AND l.w = ?2 AND l.t < ?3 ORDER BY l.t DESC, l.id DESC LIMIT ?4",
+            )?;
+            let rows = stmt.query_map(params![account_id, window, before_unix as i64, limit as i64], |row| {
+                Ok(SeriesPoint { t_unix: row.get::<_, i64>(0)? as f64, utilization: row.get::<_, i64>(1)? as f64 / 100.0, is_limited: row.get::<_, i64>(2)? != 0, resets_at_unix: row.get::<_, i64>(3)? as f64 })
+            })?;
+            rows.collect()
+        };
+        let mut rows = run().unwrap_or_default();
+        rows.reverse();
+        rows
+    }
+
     /// Like [`Self::series`] but for every account, grouped by `account_id`
     /// (for the Overview chart).
     pub fn series_all(&self, window: i64, from_unix: f64, to_unix: f64) -> HashMap<String, Vec<SeriesPoint>> {
@@ -923,6 +949,19 @@ mod tests {
         s.record_at("OTHER", 0, 1000.0, 3.0, false, 10.0);
         let pts = s.series("ACC", 0, 0.0, 1e12);
         assert_eq!(pts, vec![SeriesPoint { t_unix: 10.0, utilization: 1.0, is_limited: false, resets_at_unix: 1000.0 }]);
+    }
+
+    #[test]
+    fn series_before_returns_the_newest_rows_oldest_first_whatever_their_age() {
+        let mut s = mem_store();
+        for (u, t) in [(1.0, 10.0), (2.0, 20.0), (3.0, 30.0), (4.0, 40.0)] {
+            s.record_at("ACC", 0, 1000.0, u, false, t);
+        }
+        s.record_at("OTHER", 0, 1000.0, 9.0, false, 25.0);
+        s.record_at("ACC", 1, 1000.0, 9.0, false, 25.0);
+        let at = |before, limit| s.series_before("ACC", 0, before, limit).iter().map(|p| p.t_unix).collect::<Vec<_>>();
+        assert_eq!(at(40.0, 2), [20.0, 30.0]);
+        assert_eq!(at(1e9, 20), [10.0, 20.0, 30.0, 40.0]);
     }
 
     #[test]
@@ -1335,6 +1374,35 @@ mod tests {
         assert_eq!(fs::read_to_string(&kept).unwrap(), garbage, "byte for byte");
         assert!(!path.exists(), "the store is absent now, not corrupt");
         assert_eq!(quarantined_copies(), vec![kept]);
+    }
+
+    /// `contract/account-schema.md` — "A record this build cannot read": it costs only
+    /// that record, quarantines nothing, and every write puts it back byte for byte.
+    #[test]
+    fn a_record_this_build_cannot_read_is_left_out_and_written_back() {
+        let _guard = env_lock();
+        let dir = tempfile::tempdir().unwrap();
+        point_store_at(dir.path());
+        let path = accounts_path();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let newer = r#"{"name":"new","id":"n","chromeProfilePath":"/n", "browser":"someFutureBrowser","plan":"Pro","status":"active","lastSynced":813456789.12345671}"#;
+        let known = serde_json::to_string(&one_account()[0]).unwrap();
+        fs::write(&path, format!("[{newer}, 42, {known}]")).unwrap();
+
+        let (mut accounts, kept) = load_accounts_for_write().unwrap();
+        assert_eq!(accounts.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["x"]);
+        assert_eq!(kept, None, "one bad record is not an unreadable store");
+
+        for name in ["first write", "second write"] {
+            accounts[0].name = name.into();
+            save_accounts(&accounts).unwrap();
+            let known = serde_json::to_string(&accounts[0]).unwrap();
+            assert_eq!(fs::read_to_string(&path).unwrap(), format!("[{known},{newer},42]"));
+        }
+        save_accounts(&[]).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), format!("[{newer},42]"));
+        assert!(load_accounts().unwrap().is_empty());
+        assert!(quarantined_copies().is_empty());
     }
 
     /// An I/O failure is not a parse failure. `accounts.json` as a directory

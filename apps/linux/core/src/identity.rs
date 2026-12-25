@@ -22,22 +22,23 @@ impl OrgMembership {
 /// The org whose `/usage` the account should be polled against.
 ///
 /// 1. the cookie's `lastActiveOrg`, if that uuid is a chat org in `memberships`
+///    (Re-sync only: otherwise `stored_org`, the org the account already has, on the
+///    same condition; every other caller passes `None`)
 /// 2. otherwise the first chat org, in the order the API returned them
 /// 3. otherwise `None` — the account is not configurable
 ///
 /// The org *name* is never inspected.
 pub fn resolve_org_id(
     last_active_org: Option<&str>,
+    stored_org: Option<&str>,
     memberships: &[OrgMembership],
 ) -> Option<String> {
-    if let Some(want) = last_active_org {
-        if let Some(org) = memberships.iter().find(|m| m.uuid == want) {
-            if org.is_chat_org() {
-                return Some(org.uuid.clone());
-            }
-        }
-    }
-    memberships.iter().find(|m| m.is_chat_org()).map(|m| m.uuid.clone())
+    let mut chat_orgs = memberships.iter().filter(|m| m.is_chat_org());
+    let preferred = [last_active_org, stored_org]
+        .into_iter()
+        .flatten()
+        .find_map(|want| chat_orgs.clone().find(|m| m.uuid == want));
+    preferred.or_else(|| chat_orgs.next()).map(|m| m.uuid.clone())
 }
 
 /// The identity fields of an already-stored account, as dedupe sees them.

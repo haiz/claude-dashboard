@@ -40,19 +40,22 @@ enum AccountIdentity {
     /// The org whose `/usage` the account should be polled against.
     ///
     /// 1. the cookie's `lastActiveOrg`, if that uuid is a chat org in `memberships`
+    ///    (Re-sync only: otherwise `storedOrgId`, the org the account already has, on the
+    ///    same condition; every other caller leaves it nil)
     /// 2. otherwise the first chat org, in the order the API returned them
     /// 3. otherwise nil — the account is not configurable and must be reported,
     ///    never persisted as working
     ///
     /// The org *name* is never inspected. A personal org is eligible like any
     /// other; for a personal Pro or Max account it is the correct answer.
-    static func resolveOrgId(lastActiveOrg: String?, memberships: [OrgMembership]) -> String? {
-        if let lastActiveOrg,
-           let cookieOrg = memberships.first(where: { $0.uuid == lastActiveOrg }),
-           cookieOrg.isChatOrg {
-            return cookieOrg.uuid
+    static func resolveOrgId(
+        lastActiveOrg: String?, storedOrgId: String? = nil, memberships: [OrgMembership]
+    ) -> String? {
+        let chatOrgs = memberships.filter(\.isChatOrg).map(\.uuid)
+        for case let preferred? in [lastActiveOrg, storedOrgId] where chatOrgs.contains(preferred) {
+            return preferred
         }
-        return memberships.first(where: \.isChatOrg)?.uuid
+        return chatOrgs.first
     }
 
     /// Which stored record `candidateUuid` names, if any — the position of the

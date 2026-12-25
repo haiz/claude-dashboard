@@ -145,20 +145,21 @@ fn percent_text(percent: f64, d: f32) -> Div {
         .child(div().text_size(px(d * 0.20)).line_height(px(d * 0.4)).child("%"))
 }
 
-/// The small "arrow + count" capsule beside 7d or F.
-pub fn reset_badge(count: u32, urgent: bool, tooltip: &str, compact: bool) -> impl IntoElement {
+/// The small "arrow + count" capsule beside 7d or F; `use_now` turns the count into "now", in red.
+pub fn reset_badge(count: u32, urgent: bool, use_now: bool, tooltip: &str, compact: bool) -> impl IntoElement {
+    let text = if use_now { "now".to_string() } else { count.to_string() };
     let fs = if compact { 8. } else { 10. };
     div()
         .id(SharedString::from(format!("badge-{tooltip}")))
         .flex()
         .items_center()
-        .gap(px(1.))
+        .gap(px(if use_now { 3. } else { 1. }))
         .h(px(fs + 5.))
         .px(px(if compact { 3.5 } else { 5. }))
         .rounded_full()
-        .bg(if urgent { th().red } else { countdown_blue() })
+        .bg(if urgent || use_now { th().red } else { countdown_blue() })
         .child(icon("refresh", fs, gpui::white()))
-        .child(mono(count.to_string(), fs, gpui::white()).font_weight(FontWeight::SEMIBOLD))
+        .child(mono(text, fs, gpui::white()).font_weight(FontWeight::SEMIBOLD))
         .when(!tooltip.is_empty(), |d| d.tooltip(tip(tooltip.to_string())))
 }
 
@@ -280,7 +281,7 @@ pub fn gauge(w: &UiWindow, o: GaugeOpts) -> Div {
                 .items_center()
                 .gap(px(if o.compact { 3. } else { 4. }))
                 .child(mono(o.label, fs, th().secondary))
-                .when(w.badge_count > 0, |d| d.child(reset_badge(w.badge_count, w.badge_urgent, &w.badge_tip, o.compact))),
+                .when(w.badge_count > 0, |d| d.child(reset_badge(w.badge_count, w.badge_urgent, w.badge_use_now, &w.badge_tip, o.compact))),
         )
         .child(div().flex().items_end().gap(px(m.ring_gap as f32)).child(big).children(clock))
 }

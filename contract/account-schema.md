@@ -358,6 +358,6 @@ not cost the other records:
    record survives any number of writes by a build that cannot read it.
 
 The user sees nothing of such a record until a build that can read it runs
-again. macOS only for now (`apps/macos/Shared/AccountStoreCodec.swift`); the
-Linux store still decodes the array as a whole.
+again. Implemented by `apps/macos/Shared/AccountStoreCodec.swift` and, for Linux
+and Windows, `StoredAccounts` in `apps/linux/core/src/model.rs`.
 

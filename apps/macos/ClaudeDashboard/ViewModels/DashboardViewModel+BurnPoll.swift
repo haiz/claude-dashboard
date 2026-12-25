@@ -10,7 +10,7 @@ extension DashboardViewModel {
         Set(accountStates.filter { state in
             BurnRateResult.needsFastRefresh(fiveHourLevel: state.burnRates?.fiveHour?.level,
                                             isActive: state.account.status == .active,
-                                            hasError: state.error != nil,
+                                            hasError: !state.isFresh,
                                             autoRefreshEnabled: autoRefreshEnabled)
         }.map(\.id))
     }

@@ -27,6 +27,7 @@ mod profile_actions;
 mod profiles;
 mod ratio;
 mod refresh;
+mod reset_reminder;
 mod resync;
 mod settings_accounts;
 mod settings_general;
@@ -35,6 +36,7 @@ mod switch_log_view;
 #[cfg(test)]
 mod testenv;
 mod tips;
+mod toast;
 mod tray;
 mod ui;
 mod updater;
@@ -212,6 +214,7 @@ fn main() {
         if let Some(tray) = install_tray() {
             cx.on_app_quit(move |_| {
                 let _ = &tray;
+                toast::clear();
                 async {}
             })
             .detach();

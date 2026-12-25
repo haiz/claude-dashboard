@@ -3,12 +3,13 @@
 use claude_dashboard_core::profiles::view::OverviewScope;
 use gpui::{div, prelude::*, px, AnyElement, SharedString};
 
-use super::chart::{no_data, plot, segmented, slot_color, toolbar, Host, Layers, WINDOWS};
+use super::chart::{no_data, plot, segmented, slot_color, toolbar, window_picker, Host, Layers};
 use super::kit::{hline, tip, MenuItem};
 use super::logs::popup;
 use super::root::pane_header;
 use super::theme::th;
 use crate::app::{self, Dash};
+use crate::chart::{local_offset, now_ms};
 use crate::overview::{self, STEPS, TOTAL_SLOT};
 use crate::profiles;
 
@@ -48,17 +49,14 @@ pub fn pane(d: &Dash) -> AnyElement {
     if o.scope_is_empty() {
         return col.child(empty("No accounts in this profile")).into_any_element();
     }
-    let (v, lines, legend, limits) = o.view(crate::chart::offset_ms());
+    let (v, lines, legend, limits) = o.view(now_ms(), local_offset);
     let t = th();
     let chart = if v.empty {
         if o.has_loaded { empty("No data yet") } else { div().flex_1() }
     } else {
-        let names: Vec<SharedString> = WINDOWS.iter().map(|w| w.0.into()).collect();
-        let on = WINDOWS.iter().position(|w| w.1 == overview::window_code(&o.window)).unwrap_or(0);
-        let mut extra = vec![segmented("win", &names, on, Some(180.), false, |i, _, cx| {
+        let mut extra = vec![window_picker(overview::window_code(&o.window), |i, _, cx| {
             overview::set_window(cx, ["5h", "7d", "fable"][i])
-        })
-        .into_any_element()];
+        })];
         if speed {
             let labels: Vec<SharedString> = STEPS.iter().map(|s| format!("{s}m").into()).collect();
             let on = STEPS.iter().position(|s| *s == o.step_min).unwrap_or(0);

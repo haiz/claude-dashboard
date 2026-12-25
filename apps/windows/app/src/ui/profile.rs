@@ -336,7 +336,7 @@ fn folder_row(d: &Dash, i: usize, f: &scanner::FolderCandidate) -> AnyElement {
         })
         .child(
             Btn::new(("adopt", i), "Add")
-                .disabled(d.profiles.importing.is_some())
+                .disabled(d.profiles.importing.contains(&f.path))
                 .tip("Add this folder as a profile")
                 .click(move |_, cx| actions::import_folder(cx, add.clone())),
         );

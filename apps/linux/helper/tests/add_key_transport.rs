@@ -8,7 +8,7 @@ use claude_dashboard_core::api::BASE_URL_OVERRIDE_VAR;
 use claude_dashboard_core::store::decrypt_session_key;
 use support::{run_helper, LoopbackServer, Response};
 
-/// The store lives at $XDG_CONFIG_HOME/claude-dashboard/accounts.json.
+/// The store lives at $XDG_CONFIG_HOME/claude-dashboard/accounts.json (%APPDATA% on Windows).
 fn seed_store(dir: &std::path::Path, json: &str) {
     let cfg = dir.join("claude-dashboard");
     std::fs::create_dir_all(&cfg).unwrap();
@@ -37,6 +37,9 @@ fn run_add_key(
             (BASE_URL_OVERRIDE_VAR, origin.as_str()),
             ("XDG_CONFIG_HOME", dir.to_str().unwrap()),
             ("XDG_DATA_HOME", dir.to_str().unwrap()),
+            // Windows reads these instead; without them this writes the real store.
+            ("APPDATA", dir.to_str().unwrap()),
+            ("LOCALAPPDATA", dir.to_str().unwrap()),
         ],
     )
 }

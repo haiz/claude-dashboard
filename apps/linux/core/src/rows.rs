@@ -142,7 +142,7 @@ pub fn build_rows(input: BuildInput<'_>) -> Vec<DisplayRow> {
                 last_synced_unix: a.last_synced_unix(),
                 is_active_claude_code: input
                     .active_claude_code_email
-                    .is_some_and(|e| a.email.as_deref() == Some(e)),
+                    .is_some_and(|e| a.email.as_deref().is_some_and(|m| m.eq_ignore_ascii_case(e))),
                 is_pinned: a.is_pinned,
                 kind_label: kind.settings_label(),
                 expired_hint: kind.expired_hint(),

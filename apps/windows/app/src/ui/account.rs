@@ -148,18 +148,35 @@ fn summary(d: &Dash, r: &UiRow, info: &CardInfo) -> Div {
 fn resets(r: &UiRow) -> Div {
     let t = th();
     let id = r.id.clone();
-    div()
-        .flex()
-        .items_center()
-        .gap(px(12.))
-        .child(div().flex_1().flex().flex_col().gap(px(6.)).children(r.resets.iter().map(|l| {
+    let mut lines: Vec<AnyElement> = r
+        .resets
+        .iter()
+        .map(|l| {
             div()
                 .flex()
                 .gap(px(6.))
                 .child(l.title.clone())
                 .child(div().text_color(t.secondary).child("\u{2014}"))
                 .child(div().text_color(if l.urgent { t.red } else { t.secondary }).child(l.expiry.clone()))
-        })))
+                .into_any_element()
+        })
+        .collect();
+    if !r.reset_advice.is_empty() {
+        // Advice is only ever about the Full reset, the first line.
+        let use_now = r.seven_day.badge_use_now;
+        let line = div()
+            .text_size(px(12.))
+            .line_height(px(16.))
+            .text_color(if use_now { t.red } else { t.secondary })
+            .when(use_now, |d| d.font_weight(FontWeight::SEMIBOLD))
+            .child(r.reset_advice.clone());
+        lines.insert(1, line.into_any_element());
+    }
+    div()
+        .flex()
+        .items_center()
+        .gap(px(12.))
+        .child(div().flex_1().min_w_0().flex().flex_col().gap(px(6.)).children(lines))
         .child(
             Btn::new("usage-page", "Open Usage Page")
                 .icon("open")
@@ -209,7 +226,7 @@ fn profile_list(id: &str) -> Div {
     )
 }
 
-fn actions(r: &UiRow, info: &CardInfo) -> Div {
+fn actions(r: &UiRow, info: &CardInfo, can_ping: bool) -> Div {
     let t = th();
     let id = |f: fn(&mut gpui::App, String)| {
         let id = r.id.clone();
@@ -250,7 +267,7 @@ fn actions(r: &UiRow, info: &CardInfo) -> Div {
                     .when(r.pinging, |d| d.child(spinner("pinging", 14.)))
                     .child(
                         Btn::new("ping", "Ping")
-                            .disabled(r.pinging || r.expired)
+                            .disabled(!can_ping)
                             .tip("Send one short message from this account to start its 5h and 7d windows")
                             .on(id(|_, id| app::ping_now(id))),
                     ),
@@ -342,7 +359,7 @@ pub fn pane(d: &Dash, id: &str) -> AnyElement {
     if let Some(h) = d.history.as_ref().filter(|h| h.id == r.id) {
         body = body.child(pane_section(Some("History"), history_box(d, h)));
     }
-    body = body.child(pane_section(Some("Actions"), actions(&r, &info))).child(pane_section(Some("Recent pings"), pings));
+    body = body.child(pane_section(Some("Actions"), actions(&r, &info, d.can_ping(row)))).child(pane_section(Some("Recent pings"), pings));
     div()
         .size_full()
         .flex()

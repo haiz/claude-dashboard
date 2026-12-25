@@ -58,7 +58,7 @@ pub fn error_message(e: &DesktopSwitchError, name: &str, has_profile: bool) -> S
             if has_profile {
                 format!("Could not sign Claude Desktop in as {name}. Try the Desktop switch again.")
             } else {
-                format!("Re-sync {name} first so the dashboard knows its browser profile.")
+                format!("Re-sync {name} first so the dashboard knows its Browser profile.")
             }
         }
         DesktopSwitchError::NoSessionKey => {
@@ -83,8 +83,8 @@ pub fn join(cc: Option<&str>, desktop: &str) -> String {
     }
 }
 
-/// A manual Desktop switch's Switch Log row (macOS `logDesktopSwitch`): the detail is the
-/// error's case name on a failure, none on success.
+/// A manual Desktop switch's Switch Log row (macOS `logDesktopSwitch`): on a failure the detail is
+/// the message a failed sign-in showed, else the error's case name; none on success.
 pub fn log_entry(name: &str, error: Option<&DesktopSwitchError>, now: f64) -> NewEntry {
     NewEntry {
         date_unix: now,
@@ -94,7 +94,10 @@ pub fn log_entry(name: &str, error: Option<&DesktopSwitchError>, now: f64) -> Ne
         from_name: None,
         to_name: Some(name.to_string()),
         reason: "Manual switch".into(),
-        detail: error.map(|e| e.log_name().to_string()),
+        detail: error.map(|e| match e {
+            DesktopSwitchError::Provision(m) => m.clone(),
+            e => e.log_name().to_string(),
+        }),
     }
 }
 
@@ -219,7 +222,7 @@ mod tests {
                 error_message(&e, n, true),
                 "Could not sign Claude Desktop in as b@x.com. Try the Desktop switch again."
             );
-            assert_eq!(error_message(&e, n, false), "Re-sync b@x.com first so the dashboard knows its browser profile.");
+            assert_eq!(error_message(&e, n, false), "Re-sync b@x.com first so the dashboard knows its Browser profile.");
         }
         assert_eq!(
             error_message(&DesktopSwitchError::NoSessionKey, n, true),
@@ -258,6 +261,8 @@ mod tests {
         let failed = log_entry("b@x.com", Some(&DesktopSwitchError::VerifyFailed), 12.0);
         assert_eq!(failed.outcome, Outcome::Failed);
         assert_eq!(failed.detail.as_deref(), Some("verifyFailed"));
+        let sign_in = log_entry("b@x.com", Some(&DesktopSwitchError::Provision("Timed out.".into())), 12.0);
+        assert_eq!(sign_in.detail.as_deref(), Some("Timed out."), "the reason, not just \"provision\"");
     }
 
     #[test]

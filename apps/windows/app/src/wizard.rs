@@ -421,10 +421,11 @@ pub fn paste_add(cx: &mut App) {
     }
     let into = ticked(cx);
     std::thread::spawn(move || {
-        let outcome = setup::add_from_session_key(&key, &into);
-        if !outcome.is_failure() {
-            nudge(Nudge::All);
-        }
+        // Only the pasted account is fetched (macOS `applyManualKey`); its card shows at once.
+        let outcome = setup::add_from_session_key(&key, &into, |id| {
+            nudge(Nudge::Local);
+            nudge(Nudge::One(id));
+        });
         post(move |cx| {
             if generation(cx) != g {
                 return;

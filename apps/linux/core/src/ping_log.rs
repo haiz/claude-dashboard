@@ -24,8 +24,12 @@ impl PingTrigger {
         }
     }
 
-    fn from_i64(v: i64) -> Self {
-        if v == 1 { PingTrigger::Auto } else { PingTrigger::Manual }
+    fn from_i64(v: i64) -> Option<Self> {
+        match v {
+            0 => Some(PingTrigger::Manual),
+            1 => Some(PingTrigger::Auto),
+            _ => None,
+        }
     }
 }
 
@@ -74,14 +78,18 @@ const SCHEMA_SQL: &str = "
 
 const COLUMNS: &str = "id, account_id, trig, started, finished, outcome, detail";
 
+/// A row with a trigger or an outcome this version does not know is an error, so the readers
+/// skip it, as on macOS.
 fn entry_from(row: &rusqlite::Row<'_>) -> rusqlite::Result<PingLogEntry> {
+    let known = |i: usize| row.get(i).map(|v: i64| (v, rusqlite::Error::IntegralValueOutOfRange(i, v)));
+    let ((trigger, bad_trigger), (outcome, bad_outcome)) = (known(2)?, known(5)?);
     Ok(PingLogEntry {
         id: row.get(0)?,
         account_id: row.get(1)?,
-        trigger: PingTrigger::from_i64(row.get(2)?),
+        trigger: PingTrigger::from_i64(trigger).ok_or(bad_trigger)?,
         started_unix: row.get(3)?,
         finished_unix: row.get(4)?,
-        outcome: PingOutcome::from_i64(row.get(5)?).unwrap_or(PingOutcome::Failed),
+        outcome: PingOutcome::from_i64(outcome).ok_or(bad_outcome)?,
         detail: row.get(6)?,
     })
 }

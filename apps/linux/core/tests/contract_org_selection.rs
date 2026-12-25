@@ -18,6 +18,7 @@ fn org_selection_cases() {
     for c in &cases {
         let name = c["name"].as_str().unwrap_or("<unnamed>");
         let last_active = c.get("last_active_org").and_then(Value::as_str);
+        let stored = c.get("stored_org").and_then(Value::as_str);
         let memberships: Vec<OrgMembership> = c["memberships"].as_array().unwrap_or(&vec![])
             .iter()
             .map(|m| OrgMembership {
@@ -30,7 +31,7 @@ fn org_selection_cases() {
             .collect();
         let expected = c.get("expect_org_id").and_then(Value::as_str);
 
-        let actual = resolve_org_id(last_active, &memberships);
+        let actual = resolve_org_id(last_active, stored, &memberships);
 
         assert_eq!(actual.as_deref(), expected, "case: {name}");
     }

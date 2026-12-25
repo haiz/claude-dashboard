@@ -122,7 +122,7 @@ impl ProfileWarning {
                 list.push(ProfileWarning::LoginExpiring {
                     member: member(m),
                     state,
-                    is_active: is_active(m.email.as_ref()),
+                    is_active: is_active(Some(m.email.as_ref().unwrap_or(&m.name))),
                 });
             }
         }

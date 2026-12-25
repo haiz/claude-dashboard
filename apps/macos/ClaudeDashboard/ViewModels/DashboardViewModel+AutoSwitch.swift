@@ -33,7 +33,7 @@ extension DashboardViewModel {
                           availability: availability,
                           isUsable: state.account.status == .active,
                           isActive: isActive,
-                          isFresh: state.error == nil,
+                          isFresh: state.isFresh,
                           critical: criticalAssessment(for: state))
     }
 

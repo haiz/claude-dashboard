@@ -211,10 +211,8 @@ pub fn card(r: &UiRow, o: CardOpts) -> Stateful<Div> {
                 ),
         );
     } else if r.five_hour.present || r.seven_day.present {
+        // An error shows on the account's page; the card keeps its last usage (macOS `AccountCard`).
         c = c.child(gauge_row(r, o.place, o.compact, Some(o.on_chart), o.hovered));
-        if !r.error.is_empty() {
-            c = c.child(div().text_size(px(11.)).text_color(t.red).child(r.error.clone()));
-        }
     } else if !r.error.is_empty() {
         c = c.child(div().text_size(px(11.)).text_color(t.red).child(r.error.clone()));
     }

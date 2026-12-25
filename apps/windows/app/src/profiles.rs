@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
 use claude_dashboard_core::auto_switch::Account as PlannerAccount;
-use claude_dashboard_core::auto_switch_controller::log_points;
+use claude_dashboard_core::auto_switch_controller::{log_points, NEAR_RESET_LOG_ROWS};
 use claude_dashboard_core::auto_switch_log::{AutoSwitchLogStore, LogRow};
 use claude_dashboard_core::config_dir::ClaudeEnv;
 use claude_dashboard_core::model::Account;
@@ -133,11 +133,12 @@ fn fake_accounts(now: f64) -> Vec<Account> {
         .collect()
 }
 
-/// The 5h logs auto switch reads near a reset: the last hour of each account active somewhere.
+/// The 5h logs auto switch reads near a reset: the newest rows of each account active somewhere.
+/// No time limit: equal values are not logged again, so the newest row may be hours old.
 pub fn five_hour_logs(now: f64) -> HashMap<String, Vec<claude_dashboard_core::auto_switch::LogPoint>> {
     let Ok(log) = UsageLogStore::open() else { return HashMap::new() };
     get().active_account_ids().into_iter().map(|id| {
-        let points = log_points(&log.series(&id, 0, now - 3600.0, now + 1.0));
+        let points = log_points(&log.series_before(&id, 0, now + 1.0, NEAR_RESET_LOG_ROWS));
         (id, points)
     }).collect()
 }

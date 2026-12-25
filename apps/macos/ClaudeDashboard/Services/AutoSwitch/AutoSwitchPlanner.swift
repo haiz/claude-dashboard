@@ -14,7 +14,7 @@ struct AutoSwitchAccount: Equatable {
     let isUsable: Bool
     /// Claude Code uses this account now.
     let isActive: Bool
-    /// The last fetch succeeded (`AccountUsageState.error == nil`). A failed fetch keeps the
+    /// The last fetch succeeded (`AccountUsageState.isFresh`). A failed fetch keeps the
     /// previous usage on the card; deciding on those numbers would act on stale data.
     var isFresh = true
     /// From `CriticalPlanner.assess`; `.none` when not critical or unknown.

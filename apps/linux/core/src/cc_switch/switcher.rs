@@ -49,7 +49,7 @@ impl Availability {
         match self {
             Availability::Active => None,
             Availability::Ready => Some("Use this account in Claude Code"),
-            Availability::NotCaptured => Some("Sign this account in (opens its browser profile), then switch"),
+            Availability::NotCaptured => Some("Sign this account in (opens its Browser profile), then switch"),
             Availability::LoginExpired => Some("Login expired (~30 days); sign in again in the browser, then switch"),
             Availability::NeedsLogin => Some("Claude Code lost this login. Run /login with this account"),
         }
@@ -682,7 +682,7 @@ mod tests {
         assert_eq!(switcher(&f).availability(&all)["A"], Availability::NeedsLogin);
         assert_eq!(Availability::Active.help(), None);
         assert_eq!(Availability::Ready.help(), Some("Use this account in Claude Code"));
-        assert_eq!(Availability::NotCaptured.help(), Some("Sign this account in (opens its browser profile), then switch"));
+        assert_eq!(Availability::NotCaptured.help(), Some("Sign this account in (opens its Browser profile), then switch"));
         assert_eq!(Availability::LoginExpired.help(), Some("Login expired (~30 days); sign in again in the browser, then switch"));
         assert_eq!(Availability::NeedsLogin.help(), Some("Claude Code lost this login. Run /login with this account"));
     }

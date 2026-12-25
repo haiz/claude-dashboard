@@ -7,12 +7,17 @@ final class ClaudeCodeLoginProvisionerTests: XCTestCase {
         var email = "be@x.co"
         var codes: [String] = []
         var redirects: [String] = []
+        /// The user presses Cancel while the code is exchanged.
+        var cancelled = false
         func exchange(code: String, pkce: PKCE, redirectURI: String) async throws -> VaultEntry {
             codes.append(code); redirects.append(redirectURI)
+            if cancelled { cancelCurrentTask() }
             return VaultEntry(
                 oauth: OAuthCredential(object: ["refreshToken": "rt-\(code)"])!,
                 oauthAccount: OAuthAccountJSON.canonical(["emailAddress": email])!)
         }
+        /// Not async, so `withUnsafeCurrentTask` is its synchronous form on every toolchain.
+        private func cancelCurrentTask() { withUnsafeCurrentTask { $0?.cancel() } }
     }
 
     private final class FakeListener: OAuthCallbackListening {
@@ -65,6 +70,15 @@ final class ClaudeCodeLoginProvisionerTests: XCTestCase {
         } catch {
             XCTAssertEqual(error as? ProvisionError, .emailMismatch(expected: "be@x.co", got: "someone.else@x.co"))
         }
+    }
+
+    func testACancelDuringTheExchangeReturnsNoLogin() async {
+        let exchange = FakeExchange(); exchange.cancelled = true
+        let provisioner = makeProvisioner(exchange)
+        let input = self.input
+        let result = await Task { try await provisioner.provision(input) { } }.result
+        guard case .failure(let error) = result else { return XCTFail("expected a cancel") }
+        XCTAssertTrue(error is CancellationError)
     }
 
     func testEmailMatchIsCaseInsensitive() async throws {

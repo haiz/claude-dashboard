@@ -5,13 +5,13 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use claude_dashboard_core::chart::{limit_points, with_reset_transitions, Entry};
+use claude_dashboard_core::chart::{limit_points, with_reset_transitions, Entry, Offset};
 use claude_dashboard_core::store::{ResetCycle, UsageLogStore};
 use gpui::App;
 
 use crate::app::{dash, with};
 use crate::chart::{frame_top, now_ms, Interaction, Mode, View, DEFAULT_PRESET};
-use crate::chart_model::{dashed_hlines, dashed_vlines, day_bands, format_stamp, points_to_entries, rects_path};
+use crate::chart_model::{dashed_hlines, dashed_vlines, day_bands, local_stamp, points_to_entries, rects_path};
 use crate::ui::post::post;
 
 /// How far back the loaded history reaches (covers the 30d preset and pans).
@@ -72,15 +72,14 @@ impl History {
         self.limited = l.limited;
         self.cycles = l.cycles;
         self.five_h_resets = l.five_h_resets;
-        self.inner.loaded(l.entries, now);
-        // A selected cycle that no longer exists (the log was trimmed) is dropped.
+        self.inner.loaded(l.entries);
+        // The picked cycle is known by its first sample: the newest one still grows, and its
+        // reset time moves with every poll. One that no longer exists (the log was trimmed) is
+        // dropped.
         if let Some(c) = self.inner.selected_cycle {
-            if !self
-                .cycles
-                .iter()
-                .any(|x| x.resets_at_unix == c.resets_at_unix)
-            {
-                self.inner.select_cycle(None);
+            match self.cycles.iter().find(|x| x.first_unix == c.first_unix) {
+                Some(x) => self.inner.selected_cycle = Some(*x),
+                None => self.inner.select_cycle(None, now),
             }
         }
     }
@@ -96,20 +95,22 @@ impl History {
 
     pub fn select_cycle_at(&mut self, index: usize) {
         if let Some(c) = self.cycles.get(index).copied() {
-            self.inner.select_cycle(Some(c));
+            self.inner.select_cycle(Some(c), now_ms());
         }
     }
 
-    pub fn view(&self, local_offset_ms: f64) -> (View, Extras) {
-        let v = self.inner.view(local_offset_ms);
+    pub fn view(&self, now_ms: f64, offset: Offset) -> (View, Extras) {
+        let v = self.inner.view(now_ms, offset);
         let sc = self.inner.scale();
         let r = self.inner.range;
         let in_range = |ms: f64| ms >= r.from_ms && ms <= r.to_ms;
+        let logs = self.inner.logs();
+        let shown = |ms: f64| logs.first().is_some_and(|f| ms >= f.ms) && logs.last().is_some_and(|l| ms <= l.ms);
 
         let limit_points = self
             .limited
             .iter()
-            .filter(|e| in_range(e.ms))
+            .filter(|e| in_range(e.ms) && shown(e.ms))
             .map(|e| (sc.x(e.ms), sc.y(e.value)))
             .collect();
         // macOS draws the 5h resets only while the 7d window is shown.
@@ -123,7 +124,7 @@ impl History {
         } else {
             Vec::new()
         };
-        let selected = self.inner.selected_cycle.map(|c| c.resets_at_unix);
+        let selected = self.inner.selected_cycle.map(|c| c.first_unix);
         let cycles = self
             .cycles
             .iter()
@@ -131,19 +132,19 @@ impl History {
                 (
                     format!(
                         "{} \u{2013} {}",
-                        format_stamp(c.first_unix * 1000.0 + local_offset_ms),
-                        format_stamp(c.resets_at_unix * 1000.0 + local_offset_ms)
+                        local_stamp(c.first_unix * 1000.0, offset),
+                        local_stamp(c.resets_at_unix * 1000.0, offset)
                     ),
                     c.peak,
                     c.points,
-                    selected == Some(c.resets_at_unix),
+                    selected == Some(c.first_unix),
                 )
             })
             .collect();
-        // Bands over the data's days (not the range's), clipped to the range.
-        let es = self.inner.entries();
-        let bands: Vec<(f64, f64)> = match (es.first(), es.last()) {
-            (Some(f), Some(l)) => day_bands(f.ms, l.ms, local_offset_ms)
+        // As macOS: bands over the days of the loaded points (not the range's), clipped to the
+        // range, so the first loaded day decides which days are shaded.
+        let bands: Vec<(f64, f64)> = match (logs.first(), logs.last()) {
+            (Some(f), Some(l)) => day_bands(f.ms, l.ms, offset)
                 .into_iter()
                 .filter(|&(a, b)| b > r.from_ms && a < r.to_ms)
                 .map(|(a, b)| (sc.x(a.max(r.from_ms)), sc.x(b.min(r.to_ms))))
@@ -239,7 +240,10 @@ pub fn open(cx: &mut App, id: &str, window: i64) {
                 h.switch_window(window);
             }
         }
-        _ => d.history = Some(History::new(id, window, now_ms())),
+        _ => {
+            d.history = Some(History::new(id, window, now_ms()));
+            d.ui.cycles_open = false;
+        }
     });
     load(cx);
 }
@@ -251,15 +255,21 @@ pub fn close(cx: &mut App) {
 
 /// A refresh finished: slide the live window to "now" and reload so fresh points show (macOS
 /// `handleLiveTick`). No-op when no chart is open or the ruler is armed (the measure anchors
-/// on absolute dates).
+/// on absolute dates); during a drag it waits for its end.
 pub fn on_refresh(cx: &mut App) {
     if dash().read(cx).history.as_ref().is_none_or(|h| h.inner.ruler) {
         return;
     }
+    let mut held = false;
     update(cx, |h| {
-        h.inner.live_tick(now_ms());
+        held = h.inner.hold_refresh();
+        if !held {
+            h.inner.live_tick(now_ms());
+        }
     });
-    load(cx);
+    if !held {
+        load(cx);
+    }
 }
 
 /// Dev seed (only under `CLAUDE_DASHBOARD_FAKE_ROWS`, never in production):
@@ -367,6 +377,7 @@ fn seed_5h(knots: &[(usize, f64)]) -> [f64; 40] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chart_model::utc;
 
     const H: f64 = 3_600_000.0;
     const NOW: f64 = 1_000.0 * 86_400_000.0;
@@ -412,7 +423,7 @@ mod tests {
     #[test]
     fn limit_points_only_inside_the_range() {
         let h = hist(0);
-        let (_, x) = h.view(0.0);
+        let (_, x) = h.view(NOW, utc);
         assert_eq!(x.limit_points.len(), 1, "the 300h-old point is outside 7d");
     }
 
@@ -421,7 +432,7 @@ mod tests {
         // Samples from 30h to 1h ago (NOW is a UTC midnight): days NOW-2d,
         // NOW-1d; only the second (odd) one is shaded.
         let h = hist(0);
-        let (_, x) = h.view(0.0);
+        let (_, x) = h.view(NOW, utc);
         assert_eq!(x.band_path.matches('Z').count(), 1, "{}", x.band_path);
         let sc = h.inner.scale();
         assert!(x
@@ -433,15 +444,15 @@ mod tests {
         // A 5h range inside the unshaded day has no band.
         let mut h = h;
         h.inner.set_preset("5h", NOW - 26.0 * H);
-        assert!(h.view(0.0).1.band_path.is_empty());
+        assert!(h.view(NOW, utc).1.band_path.is_empty());
     }
 
     #[test]
     fn five_hour_resets_only_on_the_seven_day_window() {
-        let (_, on_7d) = hist(1).view(0.0);
+        let (_, on_7d) = hist(1).view(NOW, utc);
         assert_eq!(on_7d.reset_xs.len(), 1);
         assert!(!on_7d.reset_path.is_empty());
-        let (_, on_5h) = hist(0).view(0.0);
+        let (_, on_5h) = hist(0).view(NOW, utc);
         assert!(on_5h.reset_xs.is_empty() && on_5h.reset_path.is_empty());
     }
 
@@ -449,20 +460,54 @@ mod tests {
     fn cycle_selection_marks_the_row_and_shows_all_clears_it() {
         let mut h = hist(0);
         h.select_cycle_at(1);
-        let (v, x) = h.view(0.0);
+        let (v, x) = h.view(NOW, utc);
         assert!(v.custom && x.has_cycle);
         assert_eq!(x.cycles.iter().filter(|c| c.3).count(), 1);
         assert!(x.cycles[1].3 && !x.cycles[0].3);
-        h.inner.select_cycle(None);
-        let (v, x) = h.view(0.0);
+        h.inner.select_cycle(None, NOW);
+        let (v, x) = h.view(NOW, utc);
         assert!(!v.custom && !x.has_cycle);
+    }
+
+    #[test]
+    fn the_newest_cycle_stays_picked_while_its_reset_time_moves() {
+        let mut h = hist(0);
+        h.select_cycle_at(0);
+        let range = h.inner.range;
+        let newer = ResetCycle { resets_at_unix: NOW / 1000.0 + 60.0, points: 9, ..h.cycles[0] };
+        h.loaded(Loaded { entries: vec![e(20.0, 100.0)], cycles: vec![newer], ..Default::default() }, NOW);
+        assert_eq!(h.inner.selected_cycle, Some(newer), "with its new values");
+        assert_eq!(h.inner.range, range);
+        assert!(h.view(NOW, utc).1.cycles[0].3);
+    }
+
+    #[test]
+    fn a_picked_cycle_hides_the_limit_points_of_the_others() {
+        let mut h = hist(0);
+        h.select_cycle_at(1);
+        h.inner.set_preset("7d", NOW);
+        assert!(h.view(NOW, utc).1.limit_points.is_empty());
+    }
+
+    #[test]
+    fn day_bands_count_from_the_first_loaded_day() {
+        let mut h = hist(0);
+        let daily = (0..10).rev().map(|d| e(24.0 * f64::from(d) + 12.0, 10.0)).collect();
+        h.loaded(Loaded { entries: daily, ..Default::default() }, NOW);
+        // The range starts at the sample 60 h ago and the two before it are loaded too, so the
+        // first day starts 5 days ago and the shaded ones 4 and 2 days ago.
+        h.inner.range = claude_dashboard_core::chart::Range { from_ms: NOW - 60.0 * H, to_ms: NOW };
+        let path = h.view(NOW, utc).1.band_path;
+        let sc = h.inner.scale();
+        assert_eq!(path.matches('Z').count(), 1, "{path}");
+        assert!(path.starts_with(&format!("M {:.2} ", sc.x(NOW - 48.0 * H))), "{path}");
     }
 
     #[test]
     fn switching_window_empties_until_the_reload_lands() {
         let mut h = hist(0);
         h.switch_window(1);
-        let (v, x) = h.view(0.0);
+        let (v, x) = h.view(NOW, utc);
         assert!(v.empty && v.loading && x.cycles.is_empty() && x.limit_points.is_empty());
         assert_eq!(h.inner.window, 1);
     }

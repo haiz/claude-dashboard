@@ -1,7 +1,7 @@
 # Reset-aware deadlines (macOS)
 
 Date: 2026-12-23
-Status: approved 2026-12-23, implemented on macOS
+Status: approved 2026-12-23, implemented on macOS, and on Windows since 2026-12-25
 Builds on: `2026-10-13-auto-switch-design.md`, `2026-10-16-critical-accounts-design.md`,
 `2026-11-12-limit-reset-badges-design.md`.
 
@@ -129,7 +129,7 @@ Account page        Full reset · 1 — Expires Dec 25, 14:59 (in 2 days)
 
 ## Calls made by the designer
 
-1. macOS only for now.
+1. macOS first; Windows followed on 2026-12-25 (`contract/windows.md`, "Reset plan").
 2. A system notification, since a forgotten press is the biggest loss. Easy to drop.
 3. Two usable hours of lead time, fixed.
 4. `100 / X * 5` assumes every 5h window is filled: the latest start that still works.

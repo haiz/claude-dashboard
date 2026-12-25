@@ -126,19 +126,25 @@ fn derive_fable(root: &Value) -> Option<UsageLimit> {
             Some(Value::String(s)) => Some(parse_iso8601_to_unix_trunc(s)?),
             Some(_) => return None,
         };
-        let is_fable = obj
-            .get("scope")
-            .and_then(|s| s.get("model"))
-            .and_then(|m| m.get("display_name"))
-            .and_then(Value::as_str)
-            == Some("Fable");
-        parsed.push(ParsedLimitEntry { is_fable, utilization, resets_at });
+        parsed.push(ParsedLimitEntry { is_fable: is_fable(obj)?, utilization, resets_at });
     }
 
     parsed
         .into_iter()
         .find(|p| p.is_fable)
         .map(|p| UsageLimit { utilization: p.utilization, resets_at: p.resets_at })
+}
+
+/// Whether `scope.model.display_name` is "Fable". Each level may be absent or null; `None` when
+/// one has the wrong type, which fails Swift's decode of the whole array.
+fn is_fable(entry: &serde_json::Map<String, Value>) -> Option<bool> {
+    fn member<'a>(v: &'a serde_json::Map<String, Value>, key: &str) -> Option<&'a Value> {
+        v.get(key).filter(|v| !v.is_null())
+    }
+    let Some(scope) = member(entry, "scope") else { return Some(false) };
+    let Some(model) = member(scope.as_object()?, "model") else { return Some(false) };
+    let Some(name) = member(model.as_object()?, "display_name") else { return Some(false) };
+    Some(name.as_str()? == "Fable")
 }
 
 /// Parses both `...:59.661633+00:00` (fractional) and `...:59+00:00`
@@ -246,6 +252,25 @@ mod tests {
         );
         let d = UsageData::decode(&json).unwrap();
         assert_eq!(d.fable, None);
+    }
+
+    #[test]
+    fn a_malformed_scope_on_any_entry_swallows_whole_limits() {
+        let fable = |other: &str| {
+            let json = minimal(&format!(
+                r#","limits":[
+                    {{"percent":100,"resets_at":null,"scope":{{"model":{{"display_name":"Fable"}}}}}},
+                    {{"percent":9,"resets_at":null,"scope":{other}}}
+                ]"#
+            ));
+            UsageData::decode(&json).unwrap().fable.is_some()
+        };
+        for fine in ["null", "{}", r#"{"model":null}"#, r#"{"model":{"display_name":null}}"#, r#"{"model":{}}"#] {
+            assert!(fable(fine), "{fine}");
+        }
+        for bad in ["\"weekly\"", "[]", r#"{"model":"opus"}"#, r#"{"model":{"display_name":7}}"#] {
+            assert!(!fable(bad), "{bad}");
+        }
     }
 
     #[test]

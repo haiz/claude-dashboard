@@ -2,13 +2,16 @@
 //! (`docs/superpowers/specs/2026-10-16-critical-accounts-design.md`, "Assessment").
 //!
 //! ```text
-//! let a = assess(row.seven_day.as_ref(), &parameters_from(&settings, 16.3), now);
+//! let params = parameters_from(&settings, 16.3);
+//! let plan = reset_plan::plan_for_row(&row, &params, now);
+//! let a = assess(row.seven_day.as_ref(), plan.deadline, &params, now);
 //! a.level   // CriticalLevel::Critical
 //! ```
 
 use chrono::{Duration, NaiveDate, TimeZone};
 use chrono_tz::Tz;
 
+use crate::reset_plan::ResetPlan;
 use crate::rows::WindowView;
 use crate::settings::Settings;
 
@@ -42,7 +45,7 @@ impl CriticalLevel {
     }
 }
 
-/// `waste`: the 7d percent still unused at the reset under the level's own pace.
+/// `waste`: the 7d percent still unused at the deadline under the level's own pace.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CriticalAssessment {
     pub level: CriticalLevel,
@@ -93,6 +96,12 @@ fn local_hour(tz: Tz, day: NaiveDate, hour: u32) -> f64 {
     chrono::Utc.from_utc_datetime(&naive).timestamp() as f64
 }
 
+/// The quiet block that starts on `day`; it may end the next day.
+fn quiet_block(day: NaiveDate, q: &QuietHours) -> (f64, f64) {
+    let end_day = if q.end_hour > q.start_hour { day } else { day + Duration::days(1) };
+    (local_hour(q.tz, day, q.start_hour), local_hour(q.tz, end_day, q.end_hour))
+}
+
 /// Hours in `[start, end)` outside the quiet hours.
 pub fn active_hours(start_unix: f64, end_unix: f64, quiet: Option<&QuietHours>) -> f64 {
     if end_unix <= start_unix {
@@ -104,9 +113,7 @@ pub fn active_hours(start_unix: f64, end_unix: f64, quiet: Option<&QuietHours>) 
     // Start a day early: a block that began yesterday evening may still run.
     let mut day = start.with_timezone(&q.tz).date_naive() - Duration::days(1);
     while local_hour(q.tz, day, 0) < end_unix {
-        let block_start = local_hour(q.tz, day, q.start_hour);
-        let end_day = if q.end_hour > q.start_hour { day } else { day + Duration::days(1) };
-        let block_end = local_hour(q.tz, end_day, q.end_hour);
+        let (block_start, block_end) = quiet_block(day, q);
         let overlap = block_end.min(end_unix) - block_start.max(start_unix);
         if overlap > 0.0 {
             seconds -= overlap;
@@ -116,23 +123,55 @@ pub fn active_hours(start_unix: f64, end_unix: f64, quiet: Option<&QuietHours>) 
     seconds.max(0.0) / 3600.0
 }
 
-/// 7d at the reset if each 5h window from now uses `pace`% of its limit.
+/// The latest time that still has `hours` usable hours before `end`: the inverse of `active_hours`.
+///
+/// ```text
+/// // Quiet 00:00 to 07:00: 6 usable hours before 12:00 start at 23:00 the evening before.
+/// ```
+pub fn latest_start(end_unix: f64, hours: f64, quiet: Option<&QuietHours>) -> f64 {
+    let mut left = hours.max(0.0) * 3600.0;
+    let Some(q) = quiet.filter(|q| left > 0.0 && q.start_hour != q.end_hour) else { return end_unix - left };
+    let Some(end) = chrono::DateTime::from_timestamp(end_unix.floor() as i64, 0) else { return end_unix - left };
+    let mut cursor = end_unix;
+    let mut day = end.with_timezone(&q.tz).date_naive();
+    // Walk back one quiet block at a time. Every day has usable time, so this ends.
+    loop {
+        let (block_start, block_end) = quiet_block(day, q);
+        let usable = cursor - block_end;
+        if usable >= left {
+            return cursor - left;
+        }
+        if usable > 0.0 {
+            left -= usable;
+        }
+        cursor = cursor.min(block_start);
+        day -= Duration::days(1);
+    }
+}
+
+/// 7d at the deadline if each 5h window from now uses `pace`% of its limit.
 pub fn projected(seven_day: f64, active_hours: f64, pace: f64, x: f64) -> f64 {
     seven_day + active_hours / WINDOW_HOURS * pace / 100.0 * x
 }
 
-pub fn assess(seven_day: Option<&WindowView>, params: &CriticalParameters, now_unix: f64) -> CriticalAssessment {
-    let Some(w) = seven_day else { return CriticalAssessment::NONE };
-    let Some(resets) = w.resets_at_unix else { return CriticalAssessment::NONE };
-    if resets <= now_unix || params.x <= 0.0 || w.utilization >= SEVEN_DAY_LIMIT {
+/// `deadline`: when the 7d quota left now should be burnt by (`ResetPlan::deadline`): the weekly
+/// reset, unless a free reset has to be used first.
+pub fn assess(
+    seven_day: Option<&WindowView>,
+    deadline: Option<f64>,
+    params: &CriticalParameters,
+    now_unix: f64,
+) -> CriticalAssessment {
+    let (Some(w), Some(deadline)) = (seven_day, deadline) else { return CriticalAssessment::NONE };
+    if deadline <= now_unix || params.x <= 0.0 || w.utilization >= SEVEN_DAY_LIMIT {
         return CriticalAssessment::NONE;
     }
     let seven = w.utilization;
-    let high = projected(seven, active_hours(now_unix, resets, None), params.high_pace, params.x);
+    let high = projected(seven, active_hours(now_unix, deadline, None), params.high_pace, params.x);
     if high <= 100.0 {
         return CriticalAssessment { level: CriticalLevel::High, waste: 100.0 - high };
     }
-    let normal = projected(seven, active_hours(now_unix, resets, params.quiet.as_ref()), params.pace, params.x);
+    let normal = projected(seven, active_hours(now_unix, deadline, params.quiet.as_ref()), params.pace, params.x);
     if normal <= 100.0 {
         return CriticalAssessment { level: CriticalLevel::Critical, waste: 100.0 - normal };
     }
@@ -140,13 +179,14 @@ pub fn assess(seven_day: Option<&WindowView>, params: &CriticalParameters, now_u
 }
 
 /// The flame's tooltip; `None` when not critical.
-pub fn badge(a: &CriticalAssessment, params: &CriticalParameters) -> Option<String> {
+pub fn badge(a: &CriticalAssessment, params: &CriticalParameters, plan: &ResetPlan) -> Option<String> {
+    let when = if plan.is_due_by_reset() { "before its free reset should be used" } else { "by its reset" };
     let reach = (100.0 - a.waste).round() as i64;
     let unused = a.waste.round() as i64;
     match a.level {
         CriticalLevel::None => None,
         CriticalLevel::High => Some(format!(
-            "High critical: at {}% of 5h per window around the clock, 7d reaches {reach}% by its reset ({unused}% unused)",
+            "High critical: at {}% of 5h per window around the clock, 7d reaches {reach}% {when} ({unused}% unused)",
             params.high_pace as i64
         )),
         CriticalLevel::Critical => {
@@ -154,7 +194,7 @@ pub fn badge(a: &CriticalAssessment, params: &CriticalParameters) -> Option<Stri
                 format!(" outside quiet hours ({:02}:00 to {:02}:00)", q.start_hour, q.end_hour)
             });
             Some(format!(
-                "Critical: at {}% of 5h per window{quiet}, 7d reaches {reach}% by its reset ({unused}% unused)",
+                "Critical: at {}% of 5h per window{quiet}, 7d reaches {reach}% {when} ({unused}% unused)",
                 params.pace as i64
             ))
         }
@@ -189,6 +229,11 @@ mod tests {
 
     fn close(a: f64, b: f64) {
         assert!((a - b).abs() < 1e-9, "{a} != {b}");
+    }
+
+    /// Assessed against the weekly reset, as without a free reset.
+    fn by_week(w: Option<&WindowView>, params: &CriticalParameters, now: f64) -> CriticalAssessment {
+        assess(w, w.and_then(|w| w.resets_at_unix), params, now)
     }
 
     #[test]
@@ -238,7 +283,7 @@ mod tests {
     #[test]
     fn spec_example_is_critical() {
         let now = at(2026, 10, 16, 8, VN);
-        let a = assess(Some(&week(55.0, Some(now + 25.0 * H))), &params(None), now);
+        let a = by_week(Some(&week(55.0, Some(now + 25.0 * H))), &params(None), now);
         assert_eq!(a.level, CriticalLevel::Critical);
         close(a.waste, 5.0);
     }
@@ -246,7 +291,7 @@ mod tests {
     #[test]
     fn high_when_even_the_high_pace_around_the_clock_cannot_finish() {
         let now = at(2026, 10, 16, 8, VN);
-        let a = assess(Some(&week(60.0, Some(now + 10.0 * H))), &params(Some(quiet_vn())), now);
+        let a = by_week(Some(&week(60.0, Some(now + 10.0 * H))), &params(Some(quiet_vn())), now);
         assert_eq!(a.level, CriticalLevel::High);
         close(a.waste, 14.4);
     }
@@ -255,16 +300,16 @@ mod tests {
     fn quiet_hours_can_make_an_account_critical() {
         let now = at(2026, 10, 16, 10, VN);
         let reset = Some(now + 48.0 * H);
-        assert_eq!(assess(Some(&week(60.0, reset)), &params(None), now).level, CriticalLevel::None);
-        assert_eq!(assess(Some(&week(60.0, reset)), &params(Some(quiet_vn())), now).level, CriticalLevel::None);
-        assert_eq!(assess(Some(&week(50.0, reset)), &params(Some(quiet_vn())), now).level, CriticalLevel::None);
-        assert_eq!(assess(Some(&week(40.0, reset)), &params(Some(quiet_vn())), now).level, CriticalLevel::Critical);
+        assert_eq!(by_week(Some(&week(60.0, reset)), &params(None), now).level, CriticalLevel::None);
+        assert_eq!(by_week(Some(&week(60.0, reset)), &params(Some(quiet_vn())), now).level, CriticalLevel::None);
+        assert_eq!(by_week(Some(&week(50.0, reset)), &params(Some(quiet_vn())), now).level, CriticalLevel::None);
+        assert_eq!(by_week(Some(&week(40.0, reset)), &params(Some(quiet_vn())), now).level, CriticalLevel::Critical);
     }
 
     #[test]
     fn exactly_one_hundred_counts() {
         let now = at(2026, 10, 16, 8, VN);
-        let a = assess(Some(&week(60.0, Some(now + 25.0 * H))), &params(None), now);
+        let a = by_week(Some(&week(60.0, Some(now + 25.0 * H))), &params(None), now);
         assert_eq!(a.level, CriticalLevel::Critical);
         close(a.waste, 0.0);
     }
@@ -272,31 +317,73 @@ mod tests {
     #[test]
     fn week_not_started_missing_or_exhausted_is_not_critical() {
         let now = at(2026, 10, 16, 8, VN);
-        assert_eq!(assess(Some(&week(0.0, None)), &params(None), now), CriticalAssessment::NONE);
-        assert_eq!(assess(None, &params(None), now), CriticalAssessment::NONE);
-        assert_eq!(assess(Some(&week(100.0, Some(now + H))), &params(None), now), CriticalAssessment::NONE);
-        assert_eq!(assess(Some(&week(99.5, Some(now + H))), &params(None), now), CriticalAssessment::NONE);
-        assert_eq!(assess(Some(&week(10.0, Some(now - H))), &params(None), now), CriticalAssessment::NONE, "reset passed");
+        assert_eq!(by_week(Some(&week(0.0, None)), &params(None), now), CriticalAssessment::NONE);
+        assert_eq!(by_week(None, &params(None), now), CriticalAssessment::NONE);
+        assert_eq!(by_week(Some(&week(100.0, Some(now + H))), &params(None), now), CriticalAssessment::NONE);
+        assert_eq!(by_week(Some(&week(99.5, Some(now + H))), &params(None), now), CriticalAssessment::NONE);
+        assert_eq!(by_week(Some(&week(10.0, Some(now - H))), &params(None), now), CriticalAssessment::NONE, "reset passed");
         let zero_x = CriticalParameters { x: 0.0, ..params(None) };
-        assert_eq!(assess(Some(&week(10.0, Some(now + H))), &zero_x, now), CriticalAssessment::NONE);
+        assert_eq!(by_week(Some(&week(10.0, Some(now + H))), &zero_x, now), CriticalAssessment::NONE);
     }
 
     #[test]
     fn badge_text() {
         let p = params(Some(quiet_vn()));
-        assert_eq!(badge(&CriticalAssessment::NONE, &p), None);
+        assert_eq!(badge(&CriticalAssessment::NONE, &p, &ResetPlan::week(None)), None);
         assert_eq!(
-            badge(&CriticalAssessment { level: CriticalLevel::High, waste: 12.4 }, &p).as_deref(),
+            badge(&CriticalAssessment { level: CriticalLevel::High, waste: 12.4 }, &p, &ResetPlan::week(None)).as_deref(),
             Some("High critical: at 80% of 5h per window around the clock, 7d reaches 88% by its reset (12% unused)")
         );
         assert_eq!(
-            badge(&CriticalAssessment { level: CriticalLevel::Critical, waste: 5.0 }, &p).as_deref(),
+            badge(&CriticalAssessment { level: CriticalLevel::Critical, waste: 5.0 }, &p, &ResetPlan::week(None)).as_deref(),
             Some("Critical: at 50% of 5h per window outside quiet hours (00:00 to 07:00), 7d reaches 95% by its reset (5% unused)")
         );
         assert_eq!(
-            badge(&CriticalAssessment { level: CriticalLevel::Critical, waste: 5.0 }, &params(None)).as_deref(),
+            badge(&CriticalAssessment { level: CriticalLevel::Critical, waste: 5.0 }, &params(None), &ResetPlan::week(None)).as_deref(),
             Some("Critical: at 50% of 5h per window around the clock, 7d reaches 95% by its reset (5% unused)")
         );
+    }
+
+    #[test]
+    fn badge_text_names_a_free_reset_deadline() {
+        let due = ResetPlan { deadline: None, advice: Some(crate::reset_plan::ResetAdvice::BurnFirst { by: None }) };
+        assert_eq!(
+            badge(&CriticalAssessment { level: CriticalLevel::High, waste: 12.4 }, &params(None), &due).as_deref(),
+            Some("High critical: at 80% of 5h per window around the clock, 7d reaches 88% before its free reset should be used (12% unused)")
+        );
+        assert_eq!(
+            badge(&CriticalAssessment { level: CriticalLevel::Critical, waste: 5.0 }, &params(Some(quiet_vn())), &due).as_deref(),
+            Some("Critical: at 50% of 5h per window outside quiet hours (00:00 to 07:00), 7d reaches 95% before its free reset should be used (5% unused)")
+        );
+    }
+
+    #[test]
+    fn the_deadline_replaces_the_weekly_reset() {
+        let now = at(2026, 10, 16, 8, VN);
+        let w = week(60.0, Some(now + 100.0 * H));
+        assert_eq!(by_week(Some(&w), &params(None), now).level, CriticalLevel::None);
+        assert_eq!(assess(Some(&w), Some(now + 10.0 * H), &params(None), now).level, CriticalLevel::High);
+        // A week that has not started, with a free reset to use first.
+        assert_eq!(assess(Some(&week(0.0, None)), Some(now + 10.0 * H), &params(None), now).level, CriticalLevel::High);
+        assert_eq!(assess(Some(&w), None, &params(None), now), CriticalAssessment::NONE);
+    }
+
+    #[test]
+    fn latest_start_is_the_inverse_of_active_hours() {
+        let q = quiet_vn();
+        let end = at(2026, 10, 16, 12, VN);
+        close(latest_start(end, 6.0, None), end - 6.0 * H);
+        close(latest_start(end, 0.0, Some(&q)), end);
+        close(latest_start(end, 5.0, Some(&q)), at(2026, 10, 16, 7, VN));
+        close(latest_start(end, 6.0, Some(&q)), at(2026, 10, 15, 23, VN));
+        // An end inside the quiet hours: the hours before midnight count.
+        close(latest_start(at(2026, 10, 16, 3, VN), 2.0, Some(&q)), at(2026, 10, 15, 22, VN));
+        let crossing = QuietHours { start_hour: 22, end_hour: 6, tz: VN };
+        close(latest_start(at(2026, 10, 16, 7, VN), 3.0, Some(&crossing)), at(2026, 10, 15, 20, VN));
+        for (hours, q) in [(31.25, q), (100.0, crossing), (40.0, QuietHours { start_hour: 0, end_hour: 7, tz: NY })] {
+            let end = at(2026, 11, 2, 12, NY);
+            close(active_hours(latest_start(end, hours, Some(&q)), end, Some(&q)), hours);
+        }
     }
 
     #[test]

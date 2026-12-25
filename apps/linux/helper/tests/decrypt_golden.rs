@@ -13,6 +13,8 @@ fn run_in(dir: &std::path::Path, args: &[&str]) -> (String, String, i32) {
         .args(args)
         .env("XDG_CONFIG_HOME", dir)
         .env("XDG_DATA_HOME", dir)
+        .env("APPDATA", dir)
+        .env("LOCALAPPDATA", dir)
         .output()
         .unwrap();
     (

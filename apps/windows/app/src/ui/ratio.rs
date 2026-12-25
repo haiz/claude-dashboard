@@ -1,12 +1,13 @@
 //! The X button's history popover (macOS `UsageRatioChart`).
 
+use claude_dashboard_core::format::local_offset_at;
 use gpui::{canvas, div, prelude::*, px, AnyElement, Bounds, FontWeight, MouseMoveEvent, Pixels};
 
 use super::chart::{segmented, unit_line};
 use super::kit::shadow;
 use super::theme::th;
 use crate::app::{load_ratio, with, Dash};
-use crate::{model, ratio};
+use crate::ratio;
 
 thread_local! {
     static PLOT: std::cell::Cell<Bounds<Pixels>> = std::cell::Cell::new(Bounds::default());
@@ -36,7 +37,7 @@ pub fn layer(d: &Dash) -> Option<AnyElement> {
             .hover
             .and_then(|f| ratio::nearest(&r.points, m.t_from + f * (m.t_to - m.t_from)))
             .map(|i| &r.points[i]);
-        let text = hovered.map_or(" ".to_string(), |p| ratio::readout(p, model::local_offset_s()));
+        let text = hovered.map_or(" ".to_string(), |p| ratio::readout(p, local_offset_at(p.t_unix)));
         let spot = hovered.map(|p| {
             let x = (p.t_unix - m.t_from) / (m.t_to - m.t_from).max(1.);
             let y = 1. - p.x / m.y_max.max(1e-9);
@@ -67,7 +68,7 @@ pub fn layer(d: &Dash) -> Option<AnyElement> {
                                 .absolute()
                                 .left_0()
                                 .right_0()
-                                .top(gpui::relative(*y as f32))
+                                .top(gpui::relative(1. - *y as f32))
                                 .h(px(1.))
                                 .bg(t.primary.opacity(0.12))
                                 .child(tick(s).left(gpui::relative(1.)).ml(px(4.)).top(px(-6.)))

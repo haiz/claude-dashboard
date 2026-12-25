@@ -6,10 +6,12 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
-use std::sync::{Arc, LazyLock, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use claude_dashboard_core::account_kind::AccountKind;
 use claude_dashboard_core::cc_switch::model::VaultEntry;
+use claude_dashboard_core::format::local_offset_at;
+use claude_dashboard_core::model::AccountStatus;
 use claude_dashboard_core::profiles::view::OverviewScope;
 use claude_dashboard_core::profiles::warning::LoginPrompt;
 use claude_dashboard_core::profiles::DEFAULT_PROFILE_ID;
@@ -19,6 +21,7 @@ use gpui::{App, AppContext, Context, Entity};
 
 use crate::login_place::Place;
 use crate::refresh::Nudge;
+use crate::reset_reminder;
 use crate::ui::post::post;
 use crate::ui::shell;
 use crate::{
@@ -82,7 +85,7 @@ pub struct CcFlow {
     pub ticked: bool,
     pub was_running: bool,
     /// Dismissing the message scrolls the cards to the top, where the account now is.
-    scroll_top: bool,
+    pub scroll_top: bool,
 }
 
 impl CcFlow {
@@ -121,8 +124,11 @@ pub struct Dash {
     pub last_changes: HashMap<String, f64>,
     /// Failed refreshes in a row, per account (macOS `consecutiveFailures`).
     pub failures: HashMap<String, u32>,
-    /// Error lines set by a re-sync or pin, until the refresh that replaces the rows.
+    /// Error lines set by a re-sync or pin, until the account is fetched again.
     pub errors: HashMap<String, String>,
+    /// Accounts whose key a re-sync just replaced, with the error to show if the refresh that
+    /// follows finds claude.ai rejects it (macOS `reportRejectedKeys`).
+    resynced: HashMap<String, String>,
     pub refreshing: bool,
     /// "Re-syncing… (n/total)" while Re-sync All runs.
     pub resync_progress: Option<String>,
@@ -131,6 +137,8 @@ pub struct Dash {
     pub window: i64,
     pub show_animals: bool,
     pub general: General,
+    /// Why Open at login could not be changed; cleared by the next change that works.
+    pub launch_error: Option<String>,
     pub settings: settings::Settings,
     pub flow: CcFlow,
     pub desktop_switching: bool,
@@ -182,10 +190,6 @@ pub fn nudge(n: Nudge) {
     }
 }
 
-/// Per-account Re-sync All failure texts waiting for the refresh that follows, which
-/// would otherwise drop them. Drained by `apply_output`.
-static RESYNC_FAILURES: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Default::default);
-
 pub(crate) fn unix_now() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
 }
@@ -217,14 +221,22 @@ impl Dash {
             ui.error = e.clone();
         }
         (ui.pinging, ui.ping_caption, ui.ping_failed) =
-            ping::controller().ui_fields(&r.account_id, model::local_offset_s());
-        let params = claude_dashboard_core::critical::parameters_from(&self.settings, ratio::current().x);
-        (ui.critical_level, ui.critical_help) = model::critical_fields(r, &params, now);
+            ping::controller().ui_fields(&r.account_id, local_offset_at);
+        model::set_plan(&mut ui, r, &self.critical_params(), now);
         ui
     }
 
-    pub fn ui_rows(&self) -> Vec<model::UiRow> {
-        self.rows.iter().map(|r| self.ui_row(r)).collect()
+    fn critical_params(&self) -> claude_dashboard_core::critical::CriticalParameters {
+        claude_dashboard_core::critical::parameters_from(&self.settings, ratio::current().x)
+    }
+
+    /// The rows in the order the accounts are stored, for the lists and menus that keep it
+    /// (macOS `accountStore.accounts`).
+    pub fn stored_rows(&self) -> Vec<&DisplayRow> {
+        let accounts = profiles::get().accounts();
+        let mut rows: Vec<_> = self.rows.iter().collect();
+        rows.sort_by_key(|r| accounts.iter().position(|a| a.id == r.account_id).unwrap_or(usize::MAX));
+        rows
     }
 
     /// The accounts of the profile picked on Overview; `None` = all.
@@ -250,7 +262,17 @@ impl Dash {
         let r = self.tray_row()?;
         let expired = r.status == claude_dashboard_core::model::AccountStatus::Expired;
         let failing = expired || self.failures.get(&r.account_id).is_some_and(|n| *n >= 3);
-        failing.then(|| sync_error_text(&profiles::shown(&r.name), r.last_synced_unix, unix_now(), model::local_offset_s()))
+        failing.then(|| sync_error_text(&profiles::shown(&r.name), r.last_synced_unix, unix_now(), local_offset_at))
+    }
+
+    /// Whether the account page's Ping can run (macOS `canPing`): an active account with an
+    /// organization and a saved key, while no ping for it runs.
+    pub fn can_ping(&self, r: &DisplayRow) -> bool {
+        let id = &r.account_id;
+        r.status == AccountStatus::Active
+            && !ping::controller().is_in_flight(id)
+            && (dev_run()
+                || profiles::get().accounts().iter().any(|a| a.id == *id && a.org_id.is_some() && a.session_key.is_some()))
     }
 
     pub fn update_busy(&self) -> bool {
@@ -260,14 +282,14 @@ impl Dash {
 }
 
 /// The date is added when the last success was not today; no clause when it never synced.
-fn sync_error_text(name: &str, last: Option<f64>, now: f64, offset_s: f64) -> String {
+fn sync_error_text(name: &str, last: Option<f64>, now: f64, offset_at: fn(f64) -> f64) -> String {
     let head = format!("Sync failing for {name}");
     let Some(t) = last else { return head };
-    let day = |t: f64| ((t + offset_s) / 86_400.0).floor();
+    let day = |t: f64| ((t + offset_at(t)) / 86_400.0).floor();
     let when = if day(t) == day(now) {
-        ping::clock(t, offset_s)
+        ping::clock(t, offset_at(t))
     } else {
-        ping_log_view::abbreviated_date_time(t + offset_s)
+        ping_log_view::abbreviated_date_time(t + offset_at(t))
     };
     format!("{head} \u{b7} last success {when}")
 }
@@ -285,12 +307,14 @@ pub fn install(cx: &mut App, tx: Sender<Nudge>) {
         last_changes: HashMap::new(),
         failures: HashMap::new(),
         errors: HashMap::new(),
+        resynced: HashMap::new(),
         refreshing: false,
         resync_progress: None,
         pane: Pane::Dashboard,
         window: 0,
         show_animals: settings_general::show_burn_animals(),
         general: General { auto_refresh: true, minutes: 5, auto_update: true, ..General::default() },
+        launch_error: None,
         overview_speed: settings.overview_chart_mode == settings::OVERVIEW_MODE_SPEED,
         overview_step: settings.overview_speed_step_minutes,
         overview_scope: OverviewScope::from_stored(&settings.overview_scope, &profiles::get().store().profiles()),
@@ -355,6 +379,11 @@ pub fn go(cx: &mut App, pane: Pane) {
     match old {
         Pane::Account(_) => history::close(cx),
         Pane::Overview => overview::close(cx),
+        // Help opens unfiltered next time.
+        Pane::Help => {
+            let input = with(cx, |d, _| d.ui.help_input.clone());
+            input.update(cx, |i, cx| i.set_text("", cx));
+        }
         _ => {}
     }
     match &pane {
@@ -371,8 +400,18 @@ pub fn go(cx: &mut App, pane: Pane) {
         Pane::PingLog => load_ping_log(cx),
         Pane::SwitchLog => load_switch_log(),
         Pane::Profiles => profile_actions::load_folders(),
+        Pane::General => reload_launch(),
         _ => {}
     }
+}
+
+/// A sidebar click: another account's page starts on its 5h chart, not on the window last picked
+/// elsewhere (macOS `selectFromSidebar`).
+pub fn go_from_sidebar(cx: &mut App, pane: Pane) {
+    if dash().read(cx).pane != pane {
+        with(cx, |d, _| d.window = 0);
+    }
+    go(cx, pane);
 }
 
 /// Opens an account's page on a usage window (macOS `openAccount(_:window:)`); a gauge click
@@ -391,11 +430,16 @@ pub fn open_account(cx: &mut App, id: &str, window: i64) {
 /// The single fan-out for one refresh result: the rows, the tray ring and the open charts.
 pub fn apply_output(cx: &mut App, out: refresh::RefreshOutput) {
     eprintln!("refresh: {} rows, peak {:.0}%", out.rows.len(), out.peak);
-    let failures = std::mem::take(&mut *RESYNC_FAILURES.lock().unwrap_or_else(|e| e.into_inner()));
     let gone = with(cx, |d, _| {
-        // Re-sync All failures ride this refresh into the cards' error lines.
-        d.errors = failures;
         d.rows = out.rows;
+        // Only a fetched account gets a new error line; the others keep theirs.
+        for id in &out.fetched {
+            d.errors.remove(id);
+            let expired = d.rows.iter().any(|r| r.account_id == *id && r.status == AccountStatus::Expired);
+            if let Some(rejected) = d.resynced.remove(id).filter(|_| expired) {
+                d.errors.insert(id.clone(), rejected);
+            }
+        }
         d.last_changes = out.last_changes;
         d.refreshing = false;
         d.candidates_seen = true;
@@ -411,24 +455,35 @@ pub fn apply_output(cx: &mut App, out: refresh::RefreshOutput) {
     overview::on_refresh(cx);
     update_tray(cx);
     animal_clock::sync(cx);
+    remind_free_resets(cx);
 }
 
-/// The tray ring and tooltip: the macOS menu-bar row.
+/// Notifies about the free Full resets that should be pressed now (macOS `remindFreeResets`).
+fn remind_free_resets(cx: &App) {
+    if !dev_run() {
+        let d = dash().read(cx);
+        reset_reminder::check(&d.rows, &d.critical_params(), unix_now());
+    }
+}
+
+/// The tray ring and tooltip: the macOS menu-bar row. While its refreshes fail, a red sync mark
+/// and the flyout banner's text instead.
 pub fn update_tray(cx: &App) {
     let d = dash().read(cx);
     let bar = d.tray_row();
+    let failing = d.sync_banner();
     tray::update_label(
         bar.as_ref().and_then(|r| r.five_hour.as_ref()).map(|w| w.utilization),
-        &model::tray_tooltip(bar.as_ref(), unix_now()),
+        failing.as_ref().unwrap_or(&model::tray_tooltip(bar.as_ref(), unix_now())),
+        failing.is_some(),
     );
 }
 
-/// Every second: redraws the countdowns and the tray tooltip. Every 5 s: once an active
-/// window's reset passed more than 10 s ago, refreshes everything, once per reset (macOS
-/// `checkResetTriggers`).
+/// Every second: redraws the countdowns and the tray tooltip. Every 5 s: reminds about free
+/// resets that became due, and refreshes everything while an active window's reset passed more
+/// than 10 s ago, so a failed fetch is tried again (macOS `checkResetTriggers`).
 pub fn start_clock(cx: &mut App) {
     cx.spawn(async move |cx| {
-        let mut fired = HashSet::new();
         let mut ticks = 0u32;
         loop {
             cx.background_executor().timer(std::time::Duration::from_secs(1)).await;
@@ -439,11 +494,11 @@ pub fn start_clock(cx: &mut App) {
                 }
                 update_tray(cx);
                 if ticks.is_multiple_of(5) && !dev_run() {
-                    let rows = &dash().read(cx).rows;
-                    let new = refresh::passed_resets(rows, unix_now()).into_iter().filter(|k| fired.insert(k.clone())).count();
-                    if new > 0 {
+                    let d = dash().read(cx);
+                    if !d.refreshing && refresh::any_reset_passed(&d.rows, unix_now()) {
                         nudge(Nudge::All);
                     }
+                    remind_free_resets(cx);
                 }
             });
         }
@@ -472,6 +527,12 @@ pub fn spawn_refresh_loop(
         let mut burn_poll = refresh::FastPoll::default();
         let mut burn_targets: Vec<String> = Vec::new();
         let mut fails: HashMap<String, u32> = HashMap::new();
+        // The stored accounts show at once; their usage follows with the first refresh.
+        if let Ok(accounts) = claude_dashboard_core::store::load_accounts() {
+            let out = refresh::relabel(&prev, &accounts, unix_now());
+            prev = out.rows.clone();
+            post(move |cx| apply_output(cx, out));
+        }
         let mut jobs = vec![Nudge::All];
         loop {
             // `coalesce` drops `Reschedule`: an empty batch just waits again below,
@@ -481,12 +542,12 @@ pub fn spawn_refresh_loop(
                     continue;
                 }
                 let now = unix_now();
-                if job != Nudge::Local {
+                if job.fetches() {
                     // The header Refresh buttons stay disabled until apply_output.
                     post(|cx| with(cx, |d, _| d.refreshing = true));
                 }
                 let mut out = match &job {
-                    Nudge::Local => match claude_dashboard_core::store::load_accounts() {
+                    Nudge::Local | Nudge::Evaluate => match claude_dashboard_core::store::load_accounts() {
                         Ok(accounts) => refresh::relabel(&prev, &accounts, now),
                         Err(e) => refresh::merge_errors(&prev, Err(e.to_string()), now),
                     },
@@ -519,7 +580,7 @@ pub fn spawn_refresh_loop(
                         out
                     }
                 };
-                count_failures(&mut fails, &out.rows, &job);
+                count_failures(&mut fails, &out.rows, &out.fetched);
                 out.peak = claude_dashboard_core::rows::peak_utilization(&out.rows);
                 // Claude Code: each profile copies its active login into its vault and recomputes
                 // what Switch can do (macOS `refreshClaudeCodeSwitchState`, part of every refresh).
@@ -533,7 +594,7 @@ pub fn spawn_refresh_loop(
                 }
                 // Auto Switch after every refresh (macOS `refreshAll` -> `runAutoSwitch`), then the
                 // 60 s poll of each profile's active account while it is near a limit.
-                poll_targets = run_auto_switch(&mut out, now);
+                poll_targets = run_auto_switch(&mut out, now, job != Nudge::Local);
                 poll.update(!poll_targets.is_empty(), std::time::Instant::now());
                 burn_targets = refresh::burn_fast_ids(&out.rows, claude_dashboard_core::settings::load().auto_refresh_enabled);
                 burn_poll.update(!burn_targets.is_empty(), std::time::Instant::now());
@@ -596,18 +657,12 @@ pub fn spawn_refresh_loop(
 }
 
 
-/// Counts failed fetches in a row for the accounts `job` fetched.
-fn count_failures(fails: &mut HashMap<String, u32>, rows: &[DisplayRow], job: &Nudge) {
-    for r in rows {
-        let fetched = match job {
-            Nudge::Local | Nudge::Reschedule => false,
-            Nudge::All => true,
-            Nudge::One(id) => *id == r.account_id,
-            Nudge::Some(ids) => ids.contains(&r.account_id),
-        };
-        if fetched && r.error.is_some() {
+/// Counts failed fetches in a row; a rejected session is one, a skipped account keeps its count.
+fn count_failures(fails: &mut HashMap<String, u32>, rows: &[DisplayRow], fetched: &[String]) {
+    for r in rows.iter().filter(|r| fetched.contains(&r.account_id)) {
+        if r.error.is_some() || r.status == AccountStatus::Expired {
             *fails.entry(r.account_id.clone()).or_default() += 1;
-        } else if fetched {
+        } else {
             fails.remove(&r.account_id);
         }
     }
@@ -621,34 +676,37 @@ fn pending(first: Nudge, rx: &std::sync::mpsc::Receiver<Nudge>) -> Vec<Nudge> {
     all
 }
 
-/// Refresh thread: every profile's auto switch on this refresh's rows (macOS `runAutoSwitch`),
-/// Default first. A switch in Default moves the badge in `out`. Returns the accounts the 60 s
-/// poll should fetch: each profile's active account while it is near a limit.
-fn run_auto_switch(out: &mut refresh::RefreshOutput, now: f64) -> Vec<String> {
+/// Refresh thread: with `evaluate`, every profile's auto switch on this refresh's rows (macOS
+/// `runAutoSwitch`), Default first; a switch in Default moves the badge in `out`. Returns the
+/// accounts the 60 s poll should fetch: each profile's active account while it is near a limit.
+fn run_auto_switch(out: &mut refresh::RefreshOutput, now: f64, evaluate: bool) -> Vec<String> {
     let c = profiles::get();
     let params = claude_dashboard_core::critical::parameters_from(&settings::load(), ratio::current().x);
     let logs = profiles::five_hour_logs(now);
     let switched = std::cell::Cell::new(false);
     let perform = |profile_id: &str, account_id: &str| {
+        if profile_id != DEFAULT_PROFILE_ID {
+            return c.perform_auto_switch(profile_id, account_id);
+        }
         // The Switch buttons are disabled meanwhile (macOS `isSwitchingClaudeCode`).
         post(|cx| cc_set_switching(cx, true));
         let result = c.perform_auto_switch(profile_id, account_id);
-        if result.is_ok() && profile_id == DEFAULT_PROFILE_ID {
+        if result.is_ok() {
             switched.set(true);
             cd_run::look_ahead(account_id, &c.accounts(), now);
         }
         post(|cx| cc_set_switching(cx, false));
         result
     };
-    c.evaluate_all(
-        &|p| c.planner_accounts(p, &out.rows, &params, now, &logs),
-        &mut |n| (uuid::Uuid::new_v4().as_u128() % n.max(1) as u128) as usize,
-        &perform,
-    );
+    if evaluate {
+        c.evaluate_all(
+            &|p| c.planner_accounts(p, &out.rows, &params, now, &logs),
+            &mut |n| (uuid::Uuid::new_v4().as_u128() % n.max(1) as u128) as usize,
+            &perform,
+        );
+    }
     if switched.get() {
-        let candidates = std::mem::take(&mut out.candidates);
-        *out = refresh::relabel(&out.rows, &c.accounts(), now);
-        out.candidates = candidates;
+        out.rows = refresh::relabel(&out.rows, &c.accounts(), now).rows;
     }
     c.auto_switch_poll_ids(&|p| c.planner_accounts(p, &out.rows, &params, now, &logs)).into_iter().collect()
 }
@@ -681,8 +739,7 @@ pub fn load_ping_log(cx: &App) {
     let names = row_names(cx);
     std::thread::spawn(move || {
         let entries = read_pings(claude_dashboard_core::ping_log::MAX_ENTRIES);
-        let offset = model::local_offset_s();
-        post(move |cx| with(cx, |d, _| d.ping_log = ping_log_view::rows(&entries, &names, offset)));
+        post(move |cx| with(cx, |d, _| d.ping_log = ping_log_view::rows(&entries, &names, local_offset_at)));
     });
 }
 
@@ -706,11 +763,10 @@ pub fn load_recent_pings(cx: &App) {
         let mut entries = read_pings(claude_dashboard_core::ping_log::MAX_ENTRIES);
         entries.retain(|e| e.account_id == id);
         entries.truncate(COUNT);
-        let offset = model::local_offset_s();
         post(move |cx| {
             with(cx, |d, _| {
                 if d.pane == Pane::Account(id) {
-                    d.recent_pings = ping_log_view::rows(&entries, &names, offset);
+                    d.recent_pings = ping_log_view::rows(&entries, &names, local_offset_at);
                 }
             })
         });
@@ -761,7 +817,7 @@ pub fn load_ratio(cx: &App) {
         let points = if dev_run() { Vec::new() } else { ratio::history(range, unix_now()) };
         post(move |cx| {
             with(cx, |d, _| {
-                d.ratio.chart = ratio::chart(&points, model::local_offset_s());
+                d.ratio.chart = ratio::chart(&points, crate::chart::local_offset);
                 d.ratio.points = points;
                 d.ratio.hover = None;
             })
@@ -771,7 +827,7 @@ pub fn load_ratio(cx: &App) {
 
 // ---- auto switch settings ----
 
-/// Saves a settings change and redraws; auto switch runs on the current rows.
+/// Saves a settings change and redraws.
 fn edit_settings(cx: &mut App, f: impl FnOnce(&mut settings::Settings)) {
     let _ = settings::update(f);
     with(cx, |d, _| d.settings = settings::load());
@@ -1269,7 +1325,14 @@ pub fn resync_account(id: String) {
     }
     std::thread::spawn(move || {
         let message = match resync::resync(&id, &resync::RealResyncEnv) {
-            resync::ResyncOutcome::Updated | resync::ResyncOutcome::Refreshed => {
+            resync::ResyncOutcome::Updated => {
+                expect_accepted(std::slice::from_ref(&id));
+                // The card is active again before its usage arrives.
+                nudge(Nudge::Local);
+                nudge(Nudge::One(id));
+                return;
+            }
+            resync::ResyncOutcome::Refreshed => {
                 nudge(Nudge::One(id));
                 return;
             }
@@ -1285,13 +1348,22 @@ pub fn resync_account(id: String) {
             }
         };
         post(move |cx| set_error(cx, id, message));
+        // An incomplete re-sync saved the key, so the account is active again.
+        nudge(Nudge::Local);
     });
+}
+
+/// Worker: the re-synced `ids` say so on their card if the refresh finds the key rejected.
+fn expect_accepted(ids: &[String]) {
+    let texts: Vec<(String, String)> =
+        ids.iter().filter_map(|id| Some((id.clone(), resync::rejected_after_refresh(id)?))).collect();
+    post(move |cx| with(cx, |d, _| d.resynced.extend(texts)));
 }
 
 /// Settings > Accounts "Re-sync All": every account is re-read on a worker with
 /// "Re-syncing… (n/total)" progress, then the ones that worked refresh in one pass.
 pub fn resync_all(cx: &mut App) {
-    let ids: Vec<String> = dash().read(cx).rows.iter().map(|r| r.account_id.clone()).collect();
+    let ids: Vec<String> = dash().read(cx).stored_rows().iter().map(|r| r.account_id.clone()).collect();
     if ids.is_empty() || dash().read(cx).resync_progress.is_some() {
         return;
     }
@@ -1310,20 +1382,19 @@ pub fn resync_all(cx: &mut App) {
         let results = resync::resync_all(&ids, &resync::RealResyncEnv, &|done, total| {
             show(Some(settings_accounts::progress_text(done, total)));
         });
-        {
-            let mut f = RESYNC_FAILURES.lock().unwrap_or_else(|e| e.into_inner());
-            for (id, outcome) in &results {
-                // NeedsLogin and NeedsKey included, but no browser or sheet opens: one window per expired
-                // account would be a flood (macOS `resyncAll` opens none either).
-                if let Some(msg) = outcome.failure_message() {
-                    f.insert(id.clone(), msg.to_string());
-                }
-            }
-        }
-        show(None);
+        // NeedsLogin and NeedsKey included, but no browser or sheet opens: one window per expired
+        // account would be a flood (macOS `resyncAll` opens none either).
+        let failed: Vec<(String, String)> =
+            results.iter().filter_map(|(id, o)| Some((id.clone(), o.failure_message()?.to_string()))).collect();
         let ok: Vec<String> =
             results.into_iter().filter(|(_, o)| o.failure_message().is_none()).map(|(id, _)| id).collect();
-        nudge(if ok.is_empty() { Nudge::Local } else { Nudge::Some(ok) });
+        post(move |cx| with(cx, |d, _| d.errors.extend(failed)));
+        expect_accepted(&ok);
+        show(None);
+        nudge(Nudge::Local);
+        if !ok.is_empty() {
+            nudge(Nudge::Some(ok));
+        }
     });
 }
 
@@ -1334,30 +1405,37 @@ fn reload_muted() {
     });
 }
 
-/// Settings > Accounts and the account page's "Remove Account…" share this path.
+/// The account's row goes at once, and its page closes.
+fn drop_row(cx: &mut App, id: &str) {
+    let gone = with(cx, |d, _| {
+        d.rows.retain(|r| r.account_id != id);
+        d.errors.remove(id);
+        matches!(&d.pane, Pane::Account(open) if open == id)
+    });
+    if gone {
+        go(cx, Pane::Dashboard);
+    }
+    update_tray(cx);
+}
+
+/// Settings > Accounts and the account page's "Remove Account…" share this path. No fetch.
 pub fn delete_account(cx: &mut App, id: String) {
     if dev_run() {
-        // Fake rows: drop the row locally; the real store is left alone.
-        let gone = with(cx, |d, _| {
-            d.rows.retain(|r| r.account_id != id);
-            d.pane == Pane::Account(id)
-        });
-        if gone {
-            go(cx, Pane::Dashboard);
-        }
-        return;
+        // Fake rows: the real store is left alone.
+        return drop_row(cx, &id);
     }
     std::thread::spawn(move || {
         match settings_accounts::delete_account(&id) {
             Ok(_) => {
-                // No refresh token outlives its account (macOS `forgetClaudeCodeLogins`). Before
+                // No refresh token outlives its account (macOS `forgetLogins`). Before
                 // the coordinator re-reads the accounts: an empty list there deletes nothing.
                 profiles::get().forget_account(&id);
                 profiles::get().accounts_changed();
                 if let Some(s) = cd_state::switcher() {
                     s.forget(&id);
                 }
-                nudge(Nudge::All);
+                post(move |cx| drop_row(cx, &id));
+                nudge(Nudge::Local);
             }
             Err(e) => eprintln!("delete account failed: {e}"),
         }
@@ -1417,8 +1495,10 @@ pub fn set_desktop_auto(cx: &mut App, on: bool) {
     save_general(cx, |g| g.desktop_auto = on, move || settings_general::set_auto_switch_desktop(on), None);
 }
 
+/// Turning it on checks now when the last daily check is a day old (macOS `restartBackgroundChecks`).
 pub fn set_auto_update(cx: &mut App, on: bool) {
-    save_general(cx, |g| g.auto_update = on, move || settings_general::set_auto_update(on), None);
+    let save = move || settings_general::set_auto_update(on).inspect(|()| wake_updater());
+    save_general(cx, |g| g.auto_update = on, save, None);
 }
 
 pub fn set_launch(cx: &mut App, on: bool) {
@@ -1427,10 +1507,29 @@ pub fn set_launch(cx: &mut App, on: bool) {
         return; // the real registry
     }
     settings_general::writer().submit(move || {
-        if let Err(e) = settings_general::set_launch_at_startup(on) {
-            eprintln!("open at login failed: {e}");
-        }
+        let error = launch_error(settings_general::set_launch_at_startup(on));
         // Re-read the real state so the toggle reflects what stuck.
+        let actual = settings_general::launch_is_enabled();
+        post(move |cx| {
+            with(cx, |d, _| {
+                d.general.launch = actual;
+                d.launch_error = error;
+            })
+        });
+    });
+}
+
+fn launch_error(result: Result<(), String>) -> Option<String> {
+    result.err().map(|e| format!("Could not change Open at login: {e}"))
+}
+
+/// Re-reads Open at login: Task Manager can change it too (macOS `LaunchAtLoginController.refresh`,
+/// run when Settings > General opens and when the window becomes active).
+pub fn reload_launch() {
+    if dev_run() {
+        return;
+    }
+    settings_general::writer().submit(|| {
         let actual = settings_general::launch_is_enabled();
         post(move |cx| with(cx, |d, _| d.general.launch = actual));
     });
@@ -1453,11 +1552,7 @@ pub fn reset_all_settings() {
             // Only Default's auto switch, as on macOS: the other profiles keep theirs.
             profiles::get().store().update_auto_switch(DEFAULT_PROFILE_ID, |s| s.reset_to_defaults());
             // macOS turns Open at login off too. Never in dev runs: it is the real registry.
-            if !dev_run() {
-                if let Err(e) = settings_general::set_launch_at_startup(false) {
-                    eprintln!("open at login failed: {e}");
-                }
-            }
+            let error = if dev_run() { None } else { launch_error(settings_general::set_launch_at_startup(false)) };
             let launch = !dev_run() && settings_general::launch_is_enabled();
             post(move |cx| {
                 with(cx, |d, _| {
@@ -1470,14 +1565,16 @@ pub fn reset_all_settings() {
                         desktop_auto: state.auto_switch_desktop,
                         auto_update: state.auto_update,
                     };
+                    d.launch_error = error;
                     d.show_animals = state.show_burn_animals;
                     d.settings = settings::load();
                 });
                 animal_clock::sync(cx);
             });
             nudge(Nudge::Reschedule);
-            // macOS `resetSettingsToDefaults` runs auto switch right away.
-            nudge(Nudge::Local);
+            // macOS `resetSettingsToDefaults` runs auto switch right away, and Auto-update is on again.
+            nudge(Nudge::Evaluate);
+            wake_updater();
         }
         Err(e) => eprintln!("reset settings failed: {e}"),
     });
@@ -1489,6 +1586,15 @@ pub fn reset_all_settings() {
 /// button and the background auto-update must never run two at once (two
 /// concurrent msiexec would fail with error 1618).
 static UPDATE_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+
+static UPDATE_WAKE: OnceLock<Mutex<Sender<()>>> = OnceLock::new();
+
+/// The daily check looks at once whether it is due, instead of at its next hourly look.
+fn wake_updater() {
+    if let Some(tx) = UPDATE_WAKE.get() {
+        let _ = tx.lock().unwrap_or_else(|e| e.into_inner()).send(());
+    }
+}
 
 fn post_update_state(state: updater::UpdateState) {
     post(move |cx| {
@@ -1529,7 +1635,6 @@ fn download_and_apply(info: &claude_dashboard_core::update::UpdateInfo, exe: &st
     }
 }
 
-
 /// Check for Updates checks and, when a newer release exists, installs it in one go (macOS
 /// `checkNow(autoInstall: true)`).
 pub fn check_updates(cx: &mut App) {
@@ -1538,14 +1643,31 @@ pub fn check_updates(cx: &mut App) {
         return;
     }
     with(cx, |d, _| d.update = S::Checking);
-    std::thread::spawn(|| match updater::check(settings_general::APP_VERSION) {
-        Ok(Some(info)) => {
-            post_update_state(S::Available(info.clone()));
-            download_and_apply(&info, &std::env::current_exe().unwrap_or_default());
+    std::thread::spawn(|| check_and_install(&std::env::current_exe().unwrap_or_default()));
+}
+
+/// Worker: one check, shown as it goes, and the install of a newer release. The error of a
+/// failed check. A running download keeps its own state on show.
+fn check_and_install(exe: &std::path::Path) -> Result<(), String> {
+    use updater::UpdateState as S;
+    let show = |s: S| {
+        if !UPDATE_IN_FLIGHT.load(Ordering::Acquire) {
+            post_update_state(s);
         }
-        Ok(None) => post_update_state(S::UpToDate),
-        Err(m) => post_update_state(S::Failed(m)),
-    });
+    };
+    show(S::Checking);
+    match updater::check(settings_general::APP_VERSION) {
+        Ok(Some(info)) => {
+            show(S::Available(info.clone()));
+            download_and_apply(&info, exe);
+        }
+        Ok(None) => show(S::UpToDate),
+        Err(m) => {
+            show(S::Failed(m.clone()));
+            return Err(m);
+        }
+    }
+    Ok(())
 }
 
 /// The update state at launch plus the daily background auto-update.
@@ -1563,6 +1685,8 @@ pub fn install_updates(cx: &mut App) {
     if dev_run() {
         return;
     }
+    let (tx, wake) = std::sync::mpsc::channel();
+    let _ = UPDATE_WAKE.set(Mutex::new(tx));
     std::thread::spawn(move || loop {
         let current = settings::load();
         let disable = std::env::var("DISABLE_AUTOUPDATER").ok();
@@ -1577,26 +1701,17 @@ pub fn install_updates(cx: &mut App) {
             if let Err(e) = settings::update(|s| s.last_auto_update_check_unix = Some(now)) {
                 eprintln!("stamp update check failed: {e}");
             }
-            match updater::check(settings_general::APP_VERSION) {
-                Ok(Some(i)) => download_and_apply(&i, &exe),
-                Ok(None) => {
-                    // Never overwrite a Downloading/Installing state.
-                    if !UPDATE_IN_FLIGHT.load(Ordering::Acquire) {
-                        post_update_state(S::UpToDate);
-                    }
-                }
-                Err(e) => {
-                    eprintln!("auto update check failed: {e}");
-                    // The release exists but its MSI isn't uploaded yet: retry hourly.
-                    if let Some(t) = updater::restamp_after(&e, now) {
-                        if let Err(e) = settings::update(|s| s.last_auto_update_check_unix = Some(t)) {
-                            eprintln!("restamp update check failed: {e}");
-                        }
+            if let Err(e) = check_and_install(&exe) {
+                eprintln!("auto update check failed: {e}");
+                // The release exists but its MSI isn't uploaded yet: retry hourly.
+                if let Some(t) = updater::restamp_after(&e, now) {
+                    if let Err(e) = settings::update(|s| s.last_auto_update_check_unix = Some(t)) {
+                        eprintln!("restamp update check failed: {e}");
                     }
                 }
             }
         }
-        std::thread::sleep(std::time::Duration::from_secs(3600));
+        let _ = wake.recv_timeout(std::time::Duration::from_secs(3600));
     });
 }
 
@@ -1648,7 +1763,7 @@ pub fn fake_rows(now: f64) -> refresh::RefreshOutput {
     bob.is_extension_sourced = true;
     bob.kind_label = AccountKind::Extension { browser: Browser::Edge }.settings_label();
     // carol burns at 10 %/min: the rocket.
-    let mut carol = mk("f3", "carol", AccountPlan::Max20x, 100.0, 91.0, Some(BurnRateResult::from_rate(10.0, 0.0, 100.0)));
+    let mut carol = mk("f3", "carol", AccountPlan::Max20x, 100.0, 100.0, Some(BurnRateResult::from_rate(10.0, 0.0, 100.0)));
     if let Some(w) = carol.five_hour.as_mut() {
         w.is_limited = true;
     }
@@ -1657,10 +1772,11 @@ pub fn fake_rows(now: f64) -> refresh::RefreshOutput {
     alice.seven_day = Some(win(60.0, 10.0 * 3600.0));
     bob.seven_day = Some(win(55.0, 25.0 * 3600.0));
     // Limit resets: bob has both kinds (blue 7d and F badges), alice a Full reset expiring in
-    // 2 days (red 7d badge, red expiry on her page).
+    // 2 days (red 7d badge, red expiry, "Keep it for now"), carol one to use now.
     let grant = |kind, resets_left, days: f64| ResetGrant { kind, resets_left, ends_at: (now + days * 86400.0) as i64 };
     bob.reset_grants = vec![grant(ResetKind::Full, 1, 20.0), grant(ResetKind::Fable, 2, 60.0)];
     alice.reset_grants = vec![grant(ResetKind::Full, 1, 2.0)];
+    carol.reset_grants = vec![grant(ResetKind::Full, 1, 1.0)];
     let rows = vec![
         alice,
         bob,
@@ -1668,7 +1784,7 @@ pub fn fake_rows(now: f64) -> refresh::RefreshOutput {
         expired("f4", "dave", AccountKind::PastedKey),
         expired("f5", "erin", AccountKind::Scanned { browser: Browser::Edge, profile: "Work".into(), dir: "Profile 2".into() }),
     ];
-    refresh::RefreshOutput { peak: 100.0, rows, candidates: Vec::new(), last_changes: Default::default() }
+    refresh::RefreshOutput { peak: 100.0, rows, candidates: Vec::new(), last_changes: Default::default(), fetched: Vec::new() }
 }
 
 
@@ -1676,28 +1792,26 @@ pub fn fake_rows(now: f64) -> refresh::RefreshOutput {
 mod tests {
     #[test]
     fn failures_count_only_fetched_accounts_and_reset_on_success() {
-        use crate::refresh::Nudge;
         let mut rows = super::fake_rows(1e9).rows;
         rows[0].error = Some("x".into());
-        let id = rows[0].account_id.clone();
+        let (id, expired) = (rows[0].account_id.clone(), rows[4].account_id.clone());
         let mut f = std::collections::HashMap::new();
-        super::count_failures(&mut f, &rows, &Nudge::All);
-        super::count_failures(&mut f, &rows, &Nudge::Local);
-        super::count_failures(&mut f, &rows, &Nudge::One("other".into()));
-        super::count_failures(&mut f, &rows, &Nudge::One(id.clone()));
-        assert_eq!(f.get(&id), Some(&2));
+        super::count_failures(&mut f, &rows, &[id.clone(), expired.clone()]);
+        super::count_failures(&mut f, &rows, &[]);
+        super::count_failures(&mut f, &rows, &["other".into(), id.clone()]);
+        assert_eq!((f.get(&id), f.get(&expired)), (Some(&2), Some(&1)), "a rejected session counts, a skipped account keeps its count");
         rows[0].error = None;
-        super::count_failures(&mut f, &rows, &Nudge::All);
-        assert!(f.is_empty());
+        super::count_failures(&mut f, &rows, std::slice::from_ref(&id));
+        assert_eq!(f.get(&id), None);
     }
 
     #[test]
     fn sync_error_text_adds_a_date_only_for_another_day() {
         let t = super::sync_error_text;
-        assert_eq!(t("a", None, 1e9, 0.0), "Sync failing for a");
-        let today = t("a", Some(1e9 - 60.0), 1e9, 0.0);
+        assert_eq!(t("a", None, 1e9, |_| 0.0), "Sync failing for a");
+        let today = t("a", Some(1e9 - 60.0), 1e9, |_| 0.0);
         assert!(today.starts_with("Sync failing for a \u{b7} last success ") && !today.contains(','), "{today}");
-        assert!(t("a", Some(1e9 - 3.0 * 86_400.0), 1e9, 0.0).contains(','));
+        assert!(t("a", Some(1e9 - 3.0 * 86_400.0), 1e9, |_| 0.0).contains(','));
     }
 
     #[test]
@@ -1707,7 +1821,13 @@ mod tests {
         assert_eq!(out.rows.len(), 5);
         assert_eq!(out.rows.iter().filter(|r| r.status == claude_dashboard_core::model::AccountStatus::Expired).count(), 2);
         let params = claude_dashboard_core::critical::parameters_from(&claude_dashboard_core::settings::Settings::default(), 16.0);
-        let level = |i: usize| crate::model::critical_fields(&out.rows[i], &params, 1_000_000.0).0;
-        assert_eq!((level(0), level(1)), (2, 1), "alice high critical, bob critical");
+        let ui = |i: usize| {
+            let mut ui = crate::model::to_ui_row(&out.rows[i], 1_000_000.0, false);
+            crate::model::set_plan(&mut ui, &out.rows[i], &params, 1_000_000.0);
+            ui
+        };
+        assert_eq!((ui(0).critical_level, ui(1).critical_level), (2, 1), "alice high critical, bob critical");
+        assert!(ui(0).reset_advice.starts_with("Keep it for now"), "{}", ui(0).reset_advice);
+        assert!(ui(1).reset_advice.is_empty() && ui(2).seven_day.badge_use_now);
     }
 }

@@ -22,6 +22,16 @@ pub struct RefreshOutput {
     /// the refresh loop's own `AnimalActivityTracker`; the UI stamps the burn-animal expiry
     /// from it (`model::set_animal_activity`). Empty until the loop fills it.
     pub last_changes: HashMap<String, f64>,
+    /// The accounts this refresh asked claude.ai about. Only their error lines and failure
+    /// counts change (macOS `refreshAll` writes no state of an account it skips).
+    pub fetched: Vec<String>,
+}
+
+impl RefreshOutput {
+    /// Rows no fetch produced.
+    fn unfetched(rows: Vec<DisplayRow>) -> RefreshOutput {
+        RefreshOutput { peak: peak_utilization(&rows), rows, candidates: Vec::new(), last_changes: HashMap::new(), fetched: Vec::new() }
+    }
 }
 
 /// An account this refresh fetched successfully, with what a ping for it needs.
@@ -62,8 +72,11 @@ pub fn candidates_from(fetches: &[Fetch]) -> Vec<PingCandidate> {
 /// `Reschedule`: the Auto Refresh setting changed, so restart the wait with the new
 /// interval without fetching anything (macOS only reschedules its timer).
 /// `Some`: just these accounts, in one pass (Re-sync All refreshes the accounts it re-synced).
-/// `Local`: an account field the rows show changed in the store (a pin), so re-read it and
-/// re-sort without fetching (macOS `togglePin` only writes the store).
+/// `Local`: something the rows show changed in the store or in Claude Code (a pin, a removed
+/// account, a manual switch), so re-read it and re-sort without fetching. Auto Switch does not
+/// run: right after a manual Switch it could move Claude Code away again.
+/// `Evaluate`: `Local`, then Auto Switch on the current rows. Only for the changes macOS runs it
+/// on (Auto Switch turned on, Exclude, a home tick, Reset All Settings).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Nudge {
     All,
@@ -71,6 +84,14 @@ pub enum Nudge {
     Some(Vec<String>),
     Reschedule,
     Local,
+    Evaluate,
+}
+
+impl Nudge {
+    /// Whether the cycle asks claude.ai anything.
+    pub fn fetches(&self) -> bool {
+        matches!(self, Nudge::All | Nudge::One(_) | Nudge::Some(_))
+    }
 }
 
 /// The Auto Refresh timer, kept apart from manual and nudged refreshes as macOS
@@ -186,53 +207,63 @@ pub fn poll_nudge(cc: &[String], burn: &[String]) -> Option<Nudge> {
     (!ids.is_empty()).then_some(Nudge::Some(ids))
 }
 
-/// Windows whose reset time passed more than 10 s ago on an active row, as
-/// `(account, window, resets_at)`; macOS `checkResetTriggers` refreshes for these so the
-/// gauges move on as soon as a window resets. The caller fires once per triple.
-pub fn passed_resets(rows: &[DisplayRow], now_unix_s: f64) -> Vec<(String, i64, i64)> {
+/// Whether an active row's 5h or 7d reset time passed more than 10 s ago: its next fetch shows
+/// the new window (macOS `checkResetTriggers`). It stays true until a fetch succeeds.
+pub fn any_reset_passed(rows: &[DisplayRow], now_unix_s: f64) -> bool {
     let threshold = now_unix_s - 10.0;
-    let mut out = Vec::new();
-    for r in rows.iter().filter(|r| r.status == AccountStatus::Active) {
-        for (w, view) in [(WINDOW_FIVE_HOUR, &r.five_hour), (WINDOW_SEVEN_DAY, &r.seven_day)] {
-            if let Some(at) = view.as_ref().and_then(|v| v.resets_at_unix).filter(|&at| at <= threshold) {
-                out.push((r.account_id.clone(), w, at as i64));
-            }
-        }
-    }
-    out
+    rows.iter()
+        .filter(|r| r.status == AccountStatus::Active)
+        .flat_map(|r| [&r.five_hour, &r.seven_day])
+        .filter_map(|w| w.as_ref()?.resets_at_unix)
+        .any(|at| at <= threshold)
 }
 
-/// `Nudge::Local`: copies the pin flags from `accounts` and the Claude Code badge from
-/// `.claude.json` onto `prev`, and re-sorts. No fetch.
+/// `Nudge::Local`: a row per account of `accounts` as it is stored now, with the usage, the burn
+/// results and the error `prev` has for it, and the Claude Code badge from `.claude.json`. No
+/// fetch. An added account appears and a removed one goes at once (macOS `syncStates`).
 pub fn relabel(prev: &[DisplayRow], accounts: &[Account], now_unix_s: f64) -> RefreshOutput {
     let active = claude_dashboard_core::claude_code::active_email();
-    relabel_with(prev, accounts, active.as_deref(), now_unix_s)
+    relabel_with(prev, accounts, &load_sources(), active.as_deref(), now_unix_s)
 }
 
-pub fn relabel_with(prev: &[DisplayRow], accounts: &[Account], active_email: Option<&str>, now_unix_s: f64) -> RefreshOutput {
-    let mut rows = prev.to_vec();
-    for r in rows.iter_mut() {
-        if let Some(a) = accounts.iter().find(|a| a.id == r.account_id) {
-            r.is_pinned = a.is_pinned;
-            r.is_active_claude_code = active_email.is_some_and(|e| a.email.as_deref().is_some_and(|m| m.eq_ignore_ascii_case(e)));
+fn relabel_with(
+    prev: &[DisplayRow],
+    accounts: &[Account],
+    sources: &extension_sources::ExtensionSources,
+    active_email: Option<&str>,
+    now_unix_s: f64,
+) -> RefreshOutput {
+    let mut rows = build_rows(BuildInput {
+        accounts,
+        usage_by_account: &HashMap::new(),
+        errors: &HashMap::new(),
+        sources,
+        now_unix_s,
+        active_claude_code_email: active_email,
+    });
+    for row in rows.iter_mut() {
+        if let Some(p) = prev.iter().find(|p| p.account_id == row.account_id) {
+            row.error = p.error.clone();
+            keep_usage(row, p);
         }
     }
     sort_rows(&mut rows, now_unix_s);
-    let peak = peak_utilization(&rows);
-    RefreshOutput { rows, peak, candidates: Vec::new(), last_changes: HashMap::new() }
+    RefreshOutput::unfetched(rows)
 }
 
 /// Folds the nudges that piled up while a cycle ran: any `All` covers everything, otherwise
 /// each distinct account once, in arrival order. `Reschedule` is never a cycle: it is
 /// dropped, so a batch of only `Reschedule`s yields nothing to run and the loop simply
-/// waits again with a freshly read interval.
+/// waits again with a freshly read interval. `Evaluate` does all `Local` does.
 pub fn coalesce(nudges: Vec<Nudge>) -> Vec<Nudge> {
     if nudges.contains(&Nudge::All) {
         return vec![Nudge::All];
     }
+    let evaluate = nudges.contains(&Nudge::Evaluate);
     let mut out: Vec<Nudge> = Vec::new();
     for n in nudges {
-        if n != Nudge::Reschedule && !out.contains(&n) {
+        let covered = n == Nudge::Reschedule || (evaluate && n == Nudge::Local);
+        if !covered && !out.contains(&n) {
             out.push(n);
         }
     }
@@ -264,11 +295,11 @@ pub fn refresh_some(ids: &[String], prev: &[DisplayRow], now_unix_s: f64) -> Ref
         })
         .map(|some| fetch_and_build(&some, now_unix_s));
     match fresh {
-        Ok((mut rows, candidates)) => {
-            backfill_errored_rows(prev, &mut rows);
-            let merged = rows.into_iter().fold(prev.to_vec(), |acc, row| merge_one(&acc, row, now_unix_s));
-            let peak = peak_utilization(&merged);
-            RefreshOutput { rows: merged, peak, candidates, last_changes: HashMap::new() }
+        Ok(mut out) => {
+            backfill_errored_rows(prev, &mut out.rows);
+            out.rows = out.rows.into_iter().fold(prev.to_vec(), |acc, row| merge_one(&acc, row, now_unix_s));
+            out.peak = peak_utilization(&out.rows);
+            out
         }
         Err(e) => merge_errors(prev, Err(e), now_unix_s),
     }
@@ -286,7 +317,7 @@ pub fn merge_errors(prev: &[DisplayRow], fresh: Result<RefreshOutput, String>, n
         }
         Err(e) => {
             eprintln!("refresh failed, keeping previous rows: {e}");
-            RefreshOutput { rows: prev.to_vec(), peak: peak_utilization(prev), candidates: Vec::new(), last_changes: HashMap::new() }
+            RefreshOutput::unfetched(prev.to_vec())
         }
     }
 }
@@ -294,13 +325,10 @@ pub fn merge_errors(prev: &[DisplayRow], fresh: Result<RefreshOutput, String>, n
 /// Feeds each healthy row's windows to the tracker and stores the burn-rate result
 /// (level, animal, projected seconds-to-limit) on the row, as macOS does after each fetch
 /// (`DashboardViewModel.refresh`: 5h and 7d always, Fable when present; a
-/// missing reset time falls back to now + the window length). Expired or
-/// errored rows get no projection.
+/// missing reset time falls back to now + the window length). A row this refresh did not
+/// fetch fine keeps the results it has.
 pub fn apply_projections(tracker: &mut BurnRateTracker, rows: &mut [DisplayRow], now_unix_s: f64) {
     for row in rows.iter_mut() {
-        row.burn = None;
-        row.burn_7d = None;
-        row.burn_fable = None;
         if row.error.is_some() || row.status != AccountStatus::Active {
             continue;
         }
@@ -316,8 +344,8 @@ pub fn apply_projections(tracker: &mut BurnRateTracker, rows: &mut [DisplayRow],
 }
 
 /// A row that was not fetched fine this time (errored, or expired and so skipped) and has
-/// no window data of its own keeps the previous row's last-good windows and limit resets, as macOS keeps
-/// `usage` across a failed fetch, so its gauges do not blank.
+/// no window data of its own keeps the previous row's, as macOS keeps `usage` and `burnRates`
+/// across a failed fetch, so its gauges do not blank.
 fn backfill_errored_rows(prev: &[DisplayRow], fresh: &mut [DisplayRow]) {
     for row in fresh.iter_mut() {
         let unfetched = row.error.is_some() || row.status != AccountStatus::Active;
@@ -325,15 +353,24 @@ fn backfill_errored_rows(prev: &[DisplayRow], fresh: &mut [DisplayRow]) {
             continue;
         }
         if let Some(p) = prev.iter().find(|p| p.account_id == row.account_id) {
-            row.five_hour = p.five_hour.clone();
-            row.seven_day = p.seven_day.clone();
-            row.fable = p.fable.clone();
-            row.reset_grants = p.reset_grants.clone();
-            row.peak_utilization = p.peak_utilization;
-            if row.last_synced_unix.is_none() {
-                row.last_synced_unix = p.last_synced_unix;
-            }
+            keep_usage(row, p);
         }
+    }
+}
+
+/// Copies onto `row` what the last good fetch left on `from`: windows, limit resets and burn
+/// results.
+fn keep_usage(row: &mut DisplayRow, from: &DisplayRow) {
+    row.five_hour = from.five_hour.clone();
+    row.seven_day = from.seven_day.clone();
+    row.fable = from.fable.clone();
+    row.reset_grants = from.reset_grants.clone();
+    row.burn = from.burn.clone();
+    row.burn_7d = from.burn_7d.clone();
+    row.burn_fable = from.burn_fable.clone();
+    row.peak_utilization = from.peak_utilization;
+    if row.last_synced_unix.is_none() {
+        row.last_synced_unix = from.last_synced_unix;
     }
 }
 
@@ -352,10 +389,15 @@ pub enum FetchError {
 }
 
 /// `core::api` keeps 401/403 as plain HTTP errors (the helper prints them); the app
-/// reads them as an expired session.
+/// reads them as an expired session. A network failure's own text holds the request URL, which
+/// is no use on a card, so it gets a sentence.
 pub fn classify(e: &api::ApiError) -> FetchError {
     match e {
         api::ApiError::HttpError(401 | 403) => FetchError::Auth,
+        api::ApiError::Network(_) => {
+            FetchError::Other("Could not reach claude.ai. Check the internet connection.".into())
+        }
+        api::ApiError::Timeout => FetchError::Other("The request timed out.".into()),
         other => FetchError::Other(other.to_string()),
     }
 }
@@ -381,14 +423,16 @@ pub fn with_retry<T>(
     Err(last)
 }
 
+/// macOS shows an unreadable (or empty) body as a transient read error.
+const READ_ERROR: &str = "Temporary read error. Try refreshing.";
+
 fn fetch_one(org_id: &str, session_key: &str) -> Result<Fetched, FetchError> {
     let resp = api::usage_raw(org_id, session_key).map_err(|e| classify(&e))?;
     if resp.body.is_empty() {
-        return Err(FetchError::Other("Empty response.".into()));
+        return Err(FetchError::Other(READ_ERROR.into()));
     }
-    // macOS shows a decoding failure as a transient read error.
     let usage = UsageData::decode(&resp.body)
-        .map_err(|_| FetchError::Other("Temporary read error. Try refreshing.".into()))?;
+        .map_err(|_| FetchError::Other(READ_ERROR.into()))?;
     Ok((usage, resp.new_session_key))
 }
 
@@ -493,9 +537,7 @@ pub fn refresh_once(now_unix_s: f64) -> Result<RefreshOutput, String> {
         Ok(a) => a,
         Err(e) => return Err(e.to_string()),
     };
-    let (rows, candidates) = fetch_and_build(&accounts, now_unix_s);
-    let peak = peak_utilization(&rows);
-    Ok(RefreshOutput { rows, peak, candidates, last_changes: HashMap::new() })
+    Ok(fetch_and_build(&accounts, now_unix_s))
 }
 
 /// The `rat` a reading is logged under: its reset time, or now + the window length when
@@ -507,7 +549,7 @@ pub fn log_resets_at(l: &UsageLimit, total_s: f64, now_unix_s: f64) -> f64 {
 /// Fetches usage for `accounts` (one thread each), writes back what it learned, logs the
 /// readings and builds their sorted rows. Like macOS `refreshAll`, expired accounts and
 /// accounts with no key or org are not fetched (their rows carry no fresh usage).
-fn fetch_and_build(accounts: &[Account], now_unix_s: f64) -> (Vec<DisplayRow>, Vec<PingCandidate>) {
+fn fetch_and_build(accounts: &[Account], now_unix_s: f64) -> RefreshOutput {
     let results: Vec<Fetch> = std::thread::scope(|s| {
         let handles: Vec<_> = accounts
             .iter()
@@ -525,6 +567,7 @@ fn fetch_and_build(accounts: &[Account], now_unix_s: f64) -> (Vec<DisplayRow>, V
     });
 
     let candidates = candidates_from(&results);
+    let fetched = results.iter().map(|f| f.id.clone()).collect();
     let mut usage_by_account: HashMap<String, UsageData> = HashMap::new();
     let mut errors: HashMap<String, String> = HashMap::new();
     let mut updates: HashMap<String, AccountUpdate> = HashMap::new();
@@ -577,7 +620,7 @@ fn fetch_and_build(accounts: &[Account], now_unix_s: f64) -> (Vec<DisplayRow>, V
         now_unix_s,
         active_claude_code_email: active_email.as_deref(),
     });
-    (rows, candidates)
+    RefreshOutput { candidates, fetched, ..RefreshOutput::unfetched(rows) }
 }
 
 /// How long the refresh loop waits between cycles: the user's Auto Refresh
@@ -772,7 +815,7 @@ mod tests {
 
     fn out(rows: Vec<DisplayRow>) -> RefreshOutput {
         let peak = peak_utilization(&rows);
-        RefreshOutput { rows, peak, candidates: Vec::new(), last_changes: HashMap::new() }
+        RefreshOutput { peak, ..RefreshOutput::unfetched(rows) }
     }
 
     #[test]
@@ -820,6 +863,8 @@ mod tests {
             vec![One("a".into()), One("b".into())]
         );
         assert!(coalesce(vec![]).is_empty());
+        assert_eq!(coalesce(vec![Local, One("a".into()), Evaluate]), vec![One("a".into()), Evaluate], "Evaluate covers Local");
+        assert_eq!(coalesce(vec![Evaluate, All]), vec![All]);
     }
 
     #[test]
@@ -859,7 +904,10 @@ mod tests {
             resets_left: 1,
             ends_at: NOW as i64 + 86_400,
         };
-        prev.iter_mut().find(|r| r.account_id == "b").unwrap().reset_grants = vec![grant.clone()];
+        let burn = Some(BurnRateResult::from_projected_time(600.0));
+        let b = prev.iter_mut().find(|r| r.account_id == "b").unwrap();
+        b.reset_grants = vec![grant.clone()];
+        b.burn = burn.clone();
         let mut fresh = rows(&[("b", "HTTP 500")]);
         let b = fresh.iter_mut().find(|r| r.account_id == "b").unwrap();
         b.five_hour = None;
@@ -872,6 +920,10 @@ mod tests {
         assert_eq!(b.five_hour.as_ref().map(|w| w.utilization), Some(70.0));
         assert!(b.seven_day.is_some());
         assert_eq!(b.reset_grants, vec![grant], "a failed refresh keeps the last known resets");
+        assert_eq!(b.burn, burn, "and the burn result");
+        let mut after = merged.rows.clone();
+        apply_projections(&mut BurnRateTracker::default(), &mut after, NOW);
+        assert_eq!(after.iter().find(|r| r.account_id == "b").unwrap().burn, burn, "a failed fetch is no measurement");
         assert_eq!(merged.peak, 70.0);
         assert_eq!(merged.rows.len(), 3);
     }
@@ -922,16 +974,19 @@ mod tests {
     }
 
     #[test]
-    fn passed_resets_lists_active_windows_past_the_grace() {
-        let mut rs = rows(&[]);
-        for r in rs.iter_mut() {
-            r.five_hour.as_mut().unwrap().resets_at_unix = Some(NOW - 11.0);
-            r.seven_day.as_mut().unwrap().resets_at_unix = Some(NOW - 5.0);
-        }
-        rs.iter_mut().find(|r| r.account_id == "c").unwrap().status = AccountStatus::Expired;
-        let mut got = passed_resets(&rs, NOW);
-        got.sort();
-        assert_eq!(got, vec![("a".into(), 0, (NOW - 11.0) as i64), ("b".into(), 0, (NOW - 11.0) as i64)]);
+    fn a_reset_counts_as_passed_ten_seconds_later_on_an_active_row() {
+        let with = |five: f64, seven: f64, status: AccountStatus| {
+            let mut rs = rows(&[]);
+            assert!(!any_reset_passed(&rs, NOW), "no reset times");
+            rs[0].five_hour.as_mut().unwrap().resets_at_unix = Some(NOW + five);
+            rs[0].seven_day.as_mut().unwrap().resets_at_unix = Some(NOW + seven);
+            rs[0].status = status;
+            any_reset_passed(&rs, NOW)
+        };
+        assert!(with(-11.0, 60.0, AccountStatus::Active));
+        assert!(with(60.0, -11.0, AccountStatus::Active));
+        assert!(!with(-5.0, 60.0, AccountStatus::Active), "within the grace");
+        assert!(!with(-11.0, -11.0, AccountStatus::Expired));
     }
 
     #[test]
@@ -939,9 +994,27 @@ mod tests {
         let prev = rows(&[]);
         let mut accts = vec![acct("a"), acct("b"), acct("c")];
         accts[1].email = Some("b@x.com".into());
-        let out = relabel_with(&prev, &accts, Some("B@X.com"), NOW);
+        let out = relabel_with(&prev, &accts, &Default::default(), Some("B@X.com"), NOW);
         assert!(out.rows.iter().find(|r| r.account_id == "b").unwrap().is_active_claude_code);
         assert_eq!(out.rows.iter().filter(|r| r.is_active_claude_code).count(), 1);
+    }
+
+    #[test]
+    fn relabel_follows_the_store_and_keeps_usage() {
+        let mut prev = rows(&[("b", "HTTP 500")]);
+        prev.iter_mut().find(|r| r.account_id == "a").unwrap().burn = Some(BurnRateResult::from_projected_time(1234.0));
+        // c was removed, d added, and b's session expired.
+        let mut accts = vec![acct("a"), acct("b"), acct("d")];
+        accts[1].status = AccountStatus::Expired;
+        let out = relabel_with(&prev, &accts, &Default::default(), None, NOW);
+        let row = |id: &str| out.rows.iter().find(|r| r.account_id == id);
+        assert!(row("c").is_none() && out.rows.len() == 3);
+        assert_eq!(row("a").unwrap(), prev.iter().find(|r| r.account_id == "a").unwrap());
+        assert!(row("d").unwrap().five_hour.is_none());
+        let b = row("b").unwrap();
+        assert_eq!((b.status.clone(), b.error.as_deref()), (AccountStatus::Expired, Some("HTTP 500")));
+        assert_eq!(b.five_hour.as_ref().unwrap().utilization, 70.0);
+        assert!(out.fetched.is_empty());
     }
 
     #[test]
@@ -961,7 +1034,9 @@ mod tests {
         assert_eq!(classify(&ApiError::HttpError(401)), FetchError::Auth);
         assert_eq!(classify(&ApiError::HttpError(403)), FetchError::Auth);
         assert_eq!(classify(&ApiError::HttpError(500)), FetchError::Other("HTTP 500".into()));
-        assert_eq!(classify(&ApiError::Timeout), FetchError::Other("request timed out".into()));
+        assert_eq!(classify(&ApiError::Timeout), FetchError::Other("The request timed out.".into()));
+        let network = classify(&ApiError::Network("https://claude.ai/api/organizations/o/usage?x=1: Dns Failed".into()));
+        assert_eq!(network, FetchError::Other("Could not reach claude.ai. Check the internet connection.".into()), "no URL");
     }
 
     #[test]

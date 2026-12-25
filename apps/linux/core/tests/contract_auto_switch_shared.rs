@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use claude_dashboard_core::auto_switch::{decide_shared, Account, Decision, Priority, Reason, Snapshot, Thresholds, Usage, Window};
 use claude_dashboard_core::cc_switch::switcher::Availability;
 use claude_dashboard_core::critical::{CriticalAssessment, CriticalLevel};
+use claude_dashboard_core::reset_plan::ResetPlan;
 use serde_json::Value;
 
 const NOW: f64 = 1_800_000_000.0;
@@ -64,6 +65,7 @@ fn shared_account_cases() {
                         resets_at: a["sevenResetsInDays"].as_f64().map(|d| NOW + d * 86_400.0),
                     },
                 }),
+                reset_plan: ResetPlan::week(a["sevenResetsInDays"].as_f64().map(|d| NOW + d * 86_400.0)),
                 availability: Some(if flag("active") { Availability::Active } else { Availability::Ready }),
                 is_usable: true,
                 is_active: flag("active"),

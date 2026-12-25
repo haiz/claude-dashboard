@@ -149,5 +149,6 @@ drop to a different `u`, or a new `rat`) from ever being compressed away.
 (inclusive), and returned in ascending `t` order.
 
 The chart math is shared via `core::chart`, ported from `apps/linux/lib/chart.js` with the
-same values: line segments split on a RESET (a 0 after a non-zero value), and zoom clamps to
-[60s, 90d].
+same values: `segments` splits lines on a RESET (a 0 after a non-zero value), and zoom clamps to
+[60s, 90d]. The Windows app does not use `segments`: like macOS, it draws one continuous line per
+account, which drops to the 0% reset point and climbs from it.

@@ -10,7 +10,7 @@ use gpui::{
 use super::kit::{icon, shadow, tip, vline, Btn};
 use super::theme::th;
 use crate::app::{dash, with, Dash};
-use crate::chart::{now_ms, Interaction, Mode, Tip, View};
+use crate::chart::{local_offset, now_ms, Interaction, Mode, Tip, View};
 use crate::{history, overview};
 
 /// Which chart the pointer works on.
@@ -32,6 +32,19 @@ impl Host {
         match self {
             Host::History => d.history.as_ref().map(|h| &h.inner),
             Host::Overview => d.overview.as_ref().map(|o| &o.inner),
+        }
+    }
+
+    /// Ends the pointer drag at `x` (`None`: its release was missed) and runs the refresh that
+    /// came meanwhile.
+    fn end_drag(self, x: Option<f32>, cx: &mut App) {
+        with(cx, |d, _| d.ui.drag = None);
+        let mut missed = false;
+        self.edit(cx, |i| missed = i.release(x.map(f64::from)));
+        match self {
+            _ if !missed => {}
+            Host::History => history::on_refresh(cx),
+            Host::Overview => overview::on_refresh(cx),
         }
     }
 }
@@ -292,7 +305,7 @@ pub fn plot(d: &Dash, host: Host, v: View, l: Layers, height: f32) -> AnyElement
     root.on_mouse_down(MouseButton::Left, move |e: &MouseDownEvent, _, cx| {
         let (x, y) = l1(e.position);
         if e.click_count == 2 {
-            host.edit(cx, |i| i.reset());
+            host.edit(cx, |i| i.reset(now_ms()));
             return;
         }
         let ruler = host.read(dash().read(cx)).is_some_and(|i| i.ruler);
@@ -300,37 +313,32 @@ pub fn plot(d: &Dash, host: Host, v: View, l: Layers, height: f32) -> AnyElement
             host.edit(cx, |i| i.measure_click(x as f64, y as f64));
         } else {
             with(cx, |d, _| d.ui.drag = Some((x, x)));
+            host.edit(cx, |i| i.press(x as f64, y as f64));
         }
     })
     .on_mouse_move(move |e: &MouseMoveEvent, _, cx| {
         let (x, y) = l2(e.position);
         let drag = dash().read(cx).ui.drag;
         match drag.filter(|_| e.pressed_button == Some(MouseButton::Left)) {
-            Some((x0, last)) => {
-                let pan = host.read(dash().read(cx)).is_some_and(|i| i.mode == Mode::Pan);
-                with(cx, |d, _| d.ui.drag = Some((x0, x)));
-                if pan {
-                    host.edit(cx, |i| i.pan_by_px((x - last) as f64));
-                } else {
-                    host.edit(cx, |i| i.hover_off());
+            Some((x0, _)) => {
+                let mut dragging = false;
+                host.edit(cx, |i| dragging = i.drag_to(x as f64, y as f64, now_ms()));
+                if dragging {
+                    with(cx, |d, _| d.ui.drag = Some((x0, x)));
                 }
             }
             None => {
                 if drag.is_some() {
-                    with(cx, |d, _| d.ui.drag = None);
+                    host.end_drag(None, cx);
                 }
                 host.edit(cx, |i| i.hover_at(x as f64, y as f64));
             }
         }
     })
     .capture_any_mouse_up(move |e: &MouseUpEvent, _, cx| {
-        let Some((x0, _)) = with(cx, |d, _| d.ui.drag.take()) else { return };
-        let (x, _) = l3(e.position);
-        host.edit(cx, |i| {
-            if i.mode == Mode::Zoom {
-                i.select(x0 as f64, x as f64);
-            }
-        });
+        if dash().read(cx).ui.drag.is_some() {
+            host.end_drag(Some(l3(e.position).0), cx);
+        }
     })
     .on_hover(move |over, _, cx| {
         if !over {
@@ -360,24 +368,33 @@ fn floating() -> Div {
         .whitespace_nowrap()
 }
 
+/// The rate beside a hover card's value, as macOS prints it.
+fn rate_text(rate: Option<f64>) -> String {
+    rate.map_or("--".into(), |r| format!("{r:+.1}%/h"))
+}
+
 fn tip_card(x: &Tip, speed: bool) -> Div {
     let t = th();
     let mut c = floating().child(div().text_color(t.secondary).child(x.time.clone()));
     for r in &x.rows {
-        let value = match (r.value, speed) {
-            (None, _) => "--".to_string(),
-            (Some(v), true) => format!("{v:.1}%/h"),
-            (Some(v), false) => format!("{v:.0}%"),
-        };
         let mut row = div().flex().items_center().gap(px(5.));
         if !r.name.is_empty() {
             row = row
                 .child(div().size(px(6.)).rounded_full().bg(slot_color(r.slot)))
                 .child(div().max_w(px(180.)).truncate().child(r.name.clone()));
         }
-        row = row.child(div().font_weight(FontWeight::SEMIBOLD).child(value));
-        if let Some(rate) = r.rate {
-            row = row.child(div().text_color(t.orange).child(format!("{rate:.1}%/h")));
+        if let Some(v) = r.value {
+            let value = if speed { format!("{v:.1}") } else { format!("{v:.0}%") };
+            row = row.child(div().font_weight(FontWeight::SEMIBOLD).child(value));
+        }
+        // Speed has no rate: only its missing values print "--".
+        if !speed || r.value.is_none() {
+            let color = match r.rate {
+                Some(rate) if rate > 0.0 => t.orange,
+                Some(_) => t.green,
+                None => t.tertiary,
+            };
+            row = row.child(div().text_color(color).child(rate_text(r.rate)));
         }
         c = c.child(row);
     }
@@ -414,10 +431,29 @@ fn pill(text: AnyElement, color: Hsla) -> Div {
         .child(text)
 }
 
-/// A segmented picker (macOS `.segmented` / `UsageWindowPicker`).
+/// A segmented picker (macOS `.segmented`).
 pub fn segmented(
     id: &'static str,
     items: &[SharedString],
+    on: usize,
+    width: Option<f32>,
+    prominent: bool,
+    f: impl Fn(usize, &mut Window, &mut App) + Clone + 'static,
+) -> Div {
+    segmented_with_tips(id, items, &[], on, width, prominent, f)
+}
+
+/// The 5h / 7d / F picker (macOS `UsageWindowPicker`); `window` is the shown one's code.
+pub fn window_picker(window: i64, f: impl Fn(usize, &mut Window, &mut App) + Clone + 'static) -> AnyElement {
+    let on = WINDOWS.iter().position(|w| w.1 == window).unwrap_or(0);
+    let tips = ["5-hour", "7-day", "Fable"].map(|w| format!("Show the {w} usage window").into());
+    segmented_with_tips("win", &WINDOWS.map(|w| w.0.into()), &tips, on, Some(180.), false, f).into_any_element()
+}
+
+fn segmented_with_tips(
+    id: &'static str,
+    items: &[SharedString],
+    tips: &[SharedString],
     on: usize,
     width: Option<f32>,
     prominent: bool,
@@ -454,21 +490,22 @@ pub fn segmented(
                     d.child(div().absolute().left_0().top(px(5.)).w(px(1.)).h(px(14.)).bg(t.primary.opacity(0.2)))
                 })
                 .child(s.clone())
+                .when_some(tips.get(i).cloned(), |d, s| d.tooltip(tip(s)))
                 .on_click(move |_, w, cx| f(i, w, cx))
         }))
 }
 
 const PRESETS: [&str; 5] = ["5h", "24h", "3d", "7d", "30d"];
-pub const WINDOWS: [(&str, i64); 3] = [("5h", 0), ("7d", 1), ("F", 3)];
+const WINDOWS: [(&str, i64); 3] = [("5h", 0), ("7d", 1), ("F", 3)];
 
 /// Mode button, presets, "Custom", range label and Avg, then `extra`.
 pub fn toolbar(host: Host, v: &View, extra: Vec<AnyElement>) -> Div {
     let t = th();
     let locked = v.ruler;
     let (name, help) = if v.pan_mode {
-        ("hand", "Drag moves through time. Click to zoom with a drag instead")
+        ("hand", "Switch to zoom mode")
     } else {
-        ("search", "Drag zooms into a time range. Click to pan with a drag instead")
+        ("search", "Switch to pan mode")
     };
     let pan = v.pan_mode;
     let mut bar = div()
@@ -516,12 +553,8 @@ pub fn toolbar(host: Host, v: &View, extra: Vec<AnyElement>) -> Div {
         ));
     }
     if !v.avg_text.is_empty() {
-        bar = bar.child(
-            div()
-                .id("avg")
-                .child(pill(v.avg_text.clone().into_any_element(), if v.avg_hot { t.orange } else { t.secondary }))
-                .tooltip(tip("Average burn rate over the visible range")),
-        );
+        let color = v.avg_hot.map_or(t.secondary, |hot| if hot { t.orange } else { t.green });
+        bar = bar.child(pill(v.avg_text.clone().into_any_element(), color));
     }
     bar.child(div().flex_1()).children(extra)
 }
@@ -541,20 +574,22 @@ pub fn no_data(title: &'static str, detail: Option<&'static str>, height: f32) -
         .children(detail.map(|d| div().text_size(px(10.)).text_color(t.tertiary).child(d)))
 }
 
+/// A Reset Cycles row's peak and point count, as macOS prints them (the peak is cut, not rounded).
+fn cycle_texts(peak: f64, points: usize) -> (String, String) {
+    (format!("peak: {}%", peak as i64), format!("{points} pts"))
+}
+
 /// The per-account History chart: toolbar, plot and the Reset Cycles list.
 pub fn history_box(d: &Dash, h: &history::History) -> Div {
     let t = th();
-    let (v, x) = h.view(crate::chart::offset_ms());
+    let (v, x) = h.view(now_ms(), local_offset);
     if v.empty {
         return if v.loading { div().h(px(200.)) } else { no_data("No data yet", Some("Data will appear after the next refresh."), 200.) };
     }
     let (ruler, id) = (v.ruler, h.id.clone());
-    let on = WINDOWS.iter().position(|w| w.1 == h.inner.window).unwrap_or(0);
-    let names: Vec<SharedString> = WINDOWS.iter().map(|w| w.0.into()).collect();
-    let mut extra = vec![segmented("win", &names, on, Some(180.), false, move |i, _, cx| {
+    let mut extra = vec![window_picker(h.inner.window, move |i, _, cx| {
         crate::app::open_account(cx, &id, WINDOWS[i].1)
-    })
-    .into_any_element()];
+    })];
     if x.has_cycle {
         extra.push(
             Btn::new("show-all", "Show All")
@@ -562,7 +597,7 @@ pub fn history_box(d: &Dash, h: &history::History) -> Div {
                 .pad(10., 3.)
                 .text_size(10.)
                 .tip("Show every reset cycle on the chart")
-                .click(|_, cx| history::update(cx, |h| h.inner.select_cycle(None)))
+                .click(|_, cx| history::update(cx, |h| h.inner.select_cycle(None, now_ms())))
                 .into_any_element(),
         );
     }
@@ -604,11 +639,13 @@ pub fn history_box(d: &Dash, h: &history::History) -> Div {
                 .text_color(t.secondary)
                 .child("Reset Cycles")
                 .child(icon(if open { "chev-down" } else { "chev-right" }, 12., t.secondary))
+                .tooltip(tip(if open { "Hide the reset cycles" } else { "Show the reset cycles" }))
                 .on_click(|_, _, cx| with(cx, |d, _| d.ui.cycles_open = !d.ui.cycles_open)),
         );
         if open {
             body = body.child(div().id("cycle-list").max_h(px(180.)).overflow_y_scroll().children(x.cycles.into_iter().enumerate().map(
                 |(i, (label, peak, points, on))| {
+                    let (peak_text, points_text) = cycle_texts(peak, points);
                     div()
                         .id(("cycle", i))
                         .px(px(16.))
@@ -620,12 +657,12 @@ pub fn history_box(d: &Dash, h: &history::History) -> Div {
                         .text_size(px(11.))
                         .when(on, |d| d.bg(t.accent.opacity(0.2)))
                         .hover(|s| s.bg(th().primary.opacity(0.08)))
+                        .child(div().size(px(8.)).rounded_full().bg(super::theme::usage(peak)))
                         .child(div().flex_1().child(label))
-                        .child(div().text_color(t.secondary).child(format!("{points} points")))
-                        .child(div().w(px(70.)).flex().justify_end().text_color(super::theme::usage(peak)).child(format!("Peak {peak:.0}%")))
-                        .on_click(move |_, _, cx| {
-                            history::update(cx, |h| if on { h.inner.select_cycle(None) } else { h.select_cycle_at(i) })
-                        })
+                        .child(div().text_color(t.secondary).child(peak_text))
+                        .child(div().text_size(px(10.)).text_color(t.tertiary).child(points_text))
+                        .tooltip(tip("Show only this cycle on the chart"))
+                        .on_click(move |_, _, cx| history::update(cx, |h| h.select_cycle_at(i)))
                 },
             )));
         }
@@ -647,5 +684,11 @@ mod tests {
         assert!(add_path(&mut p, "M0 0 L10 0 L10 10 L0 10 Z", at));
         assert!(p.build().is_ok());
         assert!(!add_path(&mut PathBuilder::fill(), "", at));
+    }
+
+    #[test]
+    fn hover_and_cycle_texts_match_macos() {
+        assert_eq!([Some(15.0), Some(-3.24), Some(0.0), None].map(rate_text), ["+15.0%/h", "-3.2%/h", "+0.0%/h", "--"]);
+        assert_eq!(cycle_texts(45.9, 12), ("peak: 45%".to_string(), "12 pts".to_string()));
     }
 }

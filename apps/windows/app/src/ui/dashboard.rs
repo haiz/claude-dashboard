@@ -2,6 +2,7 @@
 
 use std::rc::Rc;
 
+use claude_dashboard_core::format::local_offset_at;
 use claude_dashboard_core::profiles::DEFAULT_PROFILE_ID;
 use claude_dashboard_core::rows::DisplayRow;
 use gpui::{div, prelude::*, px, AnyElement, Div, FontWeight, Stateful, Window};
@@ -11,7 +12,7 @@ use super::kit::{act, icon, Btn, MenuItem};
 use super::root::{pane_header, refresh_button, scroller};
 use super::theme::th;
 use crate::app::{self, with, Dash};
-use crate::{model, profile_actions as actions, profiles, ratio, wizard};
+use crate::{profile_actions as actions, profiles, ratio, wizard};
 
 /// Where a card is drawn: the general dashboard shows every profile, the others one.
 #[derive(Clone, Copy)]
@@ -133,11 +134,12 @@ fn x_button(d: &Dash) -> AnyElement {
     let _ = d;
     Btn::new("ratio", ratio::label(&v))
         .color(if default { th().secondary } else { th().text })
-        .tip(ratio::help(&v, model::local_offset_s()))
+        .tip(ratio::help(&v, v.updated_unix.map_or(0., local_offset_at)))
         .click(|w, cx| {
             let at = w.mouse_position();
             with(cx, |d, _| {
                 d.ratio.open = !d.ratio.open;
+                d.ratio.range = 0;
                 d.ui.ratio_at = at;
             });
             app::load_ratio(cx);

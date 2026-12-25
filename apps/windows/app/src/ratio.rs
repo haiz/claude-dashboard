@@ -4,6 +4,7 @@
 
 use std::sync::Mutex;
 
+use claude_dashboard_core::chart::{format_tick, instant_at, time_ticks, Offset};
 use claude_dashboard_core::store::UsageLogStore;
 use claude_dashboard_core::usage_ratio::{self, LogRow, RatioPoint, RatioStore, RatioValue};
 
@@ -81,6 +82,9 @@ pub fn help(v: &RatioValue, local_offset_s: f64) -> String {
 /// The chart range picker: 7 days, 30 days, All (90 days kept).
 pub const RANGES: [(&str, Option<f64>); 3] = [("7 days", Some(7.0 * 86_400.0)), ("30 days", Some(30.0 * 86_400.0)), ("All", None)];
 
+/// How many x labels fit side by side.
+const X_LABELS: usize = 5;
+
 /// The chart in a 1000 x 1000 view box: the line, gridlines and labels as fractions of the
 /// plot (0 = left/bottom).
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -93,7 +97,8 @@ pub struct ChartModel {
     pub y_max: f64,
 }
 
-pub fn chart(points: &[RatioPoint], local_offset_s: f64) -> ChartModel {
+/// `offset`: the local UTC offset, for the x labels.
+pub fn chart(points: &[RatioPoint], offset: Offset) -> ChartModel {
     let (Some(first), Some(last)) = (points.first(), points.last()) else { return ChartModel::default() };
     let t_from = first.t_unix;
     // A single point still gets an hour of span, so it sits at the left edge, not on a zero width.
@@ -115,12 +120,28 @@ pub fn chart(points: &[RatioPoint], local_offset_s: f64) -> ChartModel {
         y_ticks.push((v / y_max, fmt(v)));
         v += step;
     }
-    let (from_ms, to_ms) = ((t_from + local_offset_s) * 1000.0, (t_to + local_offset_s) * 1000.0);
-    let x_ticks = claude_dashboard_core::chart::time_ticks(from_ms, to_ms, 5)
+    let (from_ms, to_ms) = (t_from * 1000.0, t_to * 1000.0);
+    let x_ticks = x_marks(from_ms + offset(from_ms), to_ms + offset(to_ms))
         .into_iter()
-        .map(|ms| ((ms - from_ms) / (to_ms - from_ms), claude_dashboard_core::chart::format_tick(ms, to_ms - from_ms)))
+        .map(|(wall, s)| ((instant_at(wall, offset) - from_ms) / (to_ms - from_ms), s))
         .collect();
     ChartModel { path, y_ticks, x_ticks, t_from, t_to, y_max }
+}
+
+/// The x labels, local clock ms: "Dec 10" every few days over 7 days, else core's time ticks.
+fn x_marks(from_ms: f64, to_ms: f64) -> Vec<(f64, String)> {
+    const DAY_MS: f64 = 86_400_000.0;
+    let span = to_ms - from_ms;
+    if span <= 7.0 * DAY_MS {
+        return time_ticks(from_ms, to_ms, X_LABELS).into_iter().map(|ms| (ms, format_tick(ms, span))).collect();
+    }
+    let step = (span / DAY_MS / X_LABELS as f64).ceil() * DAY_MS;
+    let first = (from_ms / step).ceil() * step;
+    (0..)
+        .map(|i| first + step * f64::from(i))
+        .take_while(|ms| *ms <= to_ms)
+        .map(|ms| (ms, crate::chart_model::axis_label(ms, span)))
+        .collect()
 }
 
 /// The smallest of 1, 2, 2.5, 5 x 10^k at or above `raw`.
@@ -186,16 +207,30 @@ mod tests {
 
     #[test]
     fn chart_scales_from_zero_and_draws_the_line() {
-        let m = chart(&[p(0.0, 15.0), p(3600.0, 17.0)], 0.0);
+        let m = chart(&[p(0.0, 15.0), p(3600.0, 17.0)], |_| 0.0);
         assert_eq!((m.t_from, m.t_to), (T0, T0 + 3600.0));
         assert_eq!(m.y_max, 20.0, "a nice maximum above 17");
         assert_eq!(m.path, "M 0 1000 L 1000 1000".replace("1000 L", "250 L").replace("L 1000 1000", "L 1000 150"));
         assert_eq!(m.y_ticks.first(), Some(&(0.0, "0".to_string())));
         assert_eq!(m.y_ticks.last(), Some(&(1.0, "20".to_string())));
         assert!(!m.x_ticks.is_empty());
-        let one = chart(&[p(0.0, 16.0)], 0.0);
+        let one = chart(&[p(0.0, 16.0)], |_| 0.0);
         assert!(one.t_to > one.t_from, "a single point still gets a time span");
-        assert_eq!(chart(&[], 0.0), ChartModel::default());
+        assert_eq!(chart(&[], |_| 0.0), ChartModel::default());
+    }
+
+    #[test]
+    fn over_seven_days_the_x_labels_are_a_few_dates() {
+        let labels = |days: f64| -> Vec<(f64, String)> { chart(&[p(0.0, 15.0), p(days * 86_400.0, 17.0)], |_| 0.0).x_ticks };
+        for days in [7.1, 30.0, 90.0] {
+            let ticks = labels(days);
+            assert!((4..=6).contains(&ticks.len()), "{days}: {ticks:?}");
+            // At least a sixth of the plot apart: about 65 px for a 35 px label.
+            assert!(ticks.windows(2).all(|w| w[1].0 - w[0].0 > 0.16), "{days}: {ticks:?}");
+        }
+        // T0 is 2027-01-15 08:00 UTC.
+        assert_eq!(labels(7.1)[0].1, "Jan 16");
+        assert!(labels(7.0)[0].1.ends_with(":00"), "a week keeps the time of day");
     }
 
     #[test]

@@ -76,7 +76,7 @@ fn extension(z: &Wizard) -> Div {
         .flex_col()
         .gap(px(10.))
         .child(note(
-            "Recommended. Install the extension in each browser profile you use Claude in. It keeps that profile's session key in sync, including profiles the scan cannot read.",
+            "Recommended. Install the extension in each Browser profile you use Claude in. It keeps that profile's session key in sync, including profiles the scan cannot read.",
         ))
         .child(list)
         .when(!z.unpacked_path.is_empty(), |d| {
@@ -173,7 +173,7 @@ fn scan(z: &Wizard) -> Div {
             centered()
                 .child(icon("warn-outline", 26., t.orange))
                 .child(div().max_w(px(420.)).text_color(t.secondary).children(text.lines().map(|l| div().child(l.to_string()))))
-                .child(div().pt(px(8.)).child(Btn::new("retry", "Retry Scan").tip("Scan the browser profiles again").click(|_, cx| w::scan(cx)))),
+                .child(div().pt(px(8.)).child(Btn::new("retry", "Retry Scan").tip("Scan the Browser profiles again").click(|_, cx| w::scan(cx)))),
         );
     }
     col.child(

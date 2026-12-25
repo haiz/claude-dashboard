@@ -6,14 +6,14 @@
 use std::collections::{BTreeMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use claude_dashboard_core::chart::{limit_points, rate_at, weighted_average_rate, with_reset_transitions, Entry};
+use claude_dashboard_core::chart::{limit_points, rate_at, weighted_average_rate, with_reset_transitions, Entry, Offset};
 use claude_dashboard_core::speed_series::{account_speed, total_speed, AccountSpeed, SpeedPoint};
 use claude_dashboard_core::store::UsageLogStore;
 use gpui::App;
 
 use crate::app::{dash, with};
 use crate::chart::{frame_top, now_ms, vis_with_context, Interaction, Tip, TipRow, View};
-use crate::chart_model::{format_stamp, interpolate, palette_slot, points_to_entries, series_path, x_to_ms};
+use crate::chart_model::{interpolate, local_day, local_stamp, palette_slot, points_to_entries, series_path, x_to_ms};
 use crate::ui::post::post;
 
 /// One drawn line.
@@ -113,11 +113,10 @@ impl Overview {
         &mut self,
         series: BTreeMap<String, Vec<Entry>>,
         limited: BTreeMap<String, Vec<Entry>>,
-        now: f64,
     ) {
         self.series = series;
         self.limited = limited;
-        self.inner.loaded(Vec::new(), now);
+        self.inner.loaded(Vec::new());
         self.has_loaded = true;
     }
 
@@ -130,12 +129,30 @@ impl Overview {
         self.scope.as_ref().is_none_or(|s| s.contains(id))
     }
 
-    /// A new scope shows all of its accounts (macOS `onChange(of: scopedIds)`).
     pub fn set_scope(&mut self, scope: Option<HashSet<String>>) {
-        if self.scope != scope {
-            self.scope = scope;
-            self.hidden.clear();
+        self.rescope(|o| o.scope = scope);
+    }
+
+    /// Changes the accounts or the scope. When that changes which accounts are in scope, all of
+    /// them show (macOS `onChange(of: Set(scopedIds))`); from or to none, the chart starts over
+    /// on 5h, as macOS builds its container again.
+    fn rescope(&mut self, change: impl FnOnce(&mut Self)) {
+        let before = self.scoped_ids();
+        change(self);
+        let ids = self.scoped_ids();
+        if ids == before {
+            return;
         }
+        self.hidden.clear();
+        if ids.is_empty() || before.is_empty() {
+            let (w, h) = self.inner.size();
+            self.inner = Interaction::new(DEFAULT_PRESET, now_ms());
+            self.inner.set_size(w, h);
+        }
+    }
+
+    fn scoped_ids(&self) -> HashSet<String> {
+        self.accounts.iter().filter(|a| self.in_scope(&a.id)).map(|a| a.id.clone()).collect()
     }
 
     /// The picked profile has no account the app lists.
@@ -143,8 +160,14 @@ impl Overview {
         self.scope.is_some() && !self.accounts.iter().any(|a| self.in_scope(&a.id))
     }
 
-    /// Shown accounts with data, with their palette slot (by list position).
-    fn selected(&self) -> impl Iterator<Item = (i32, &Account, &Vec<Entry>)> {
+    /// No account in scope has data.
+    fn no_data(&self) -> bool {
+        !self.accounts.iter().any(|a| self.in_scope(&a.id) && self.series.get(&a.id).is_some_and(|s| !s.is_empty()))
+    }
+
+    /// Shown accounts with data, with their palette slot (by list position) and the points
+    /// macOS loads for the range.
+    fn selected(&self) -> impl Iterator<Item = (i32, &Account, &[Entry])> {
         self.accounts.iter().enumerate().filter_map(move |(i, a)| {
             if !self.shown(&a.id) {
                 return None;
@@ -152,31 +175,31 @@ impl Overview {
             self.series
                 .get(&a.id)
                 .filter(|v| !v.is_empty())
-                .map(|v| (palette_slot(i), a, v))
+                .map(|v| (palette_slot(i), a, vis_with_context(v, self.inner.range)))
         })
     }
 
+    /// A legend click; hiding the last shown account shows them all again.
     pub fn toggle(&mut self, id: &str) {
         if !self.hidden.remove(id) {
             self.hidden.insert(id.to_string());
         }
+        if !self.accounts.iter().any(|a| self.shown(&a.id)) {
+            self.hidden.clear();
+        }
     }
 
-    pub fn view(&self, local_offset_ms: f64) -> OverviewView {
+    pub fn view(&self, now_ms: f64, offset: Offset) -> OverviewView {
         if self.speed {
-            return self.speed_view(local_offset_ms);
+            return self.speed_view(now_ms, offset);
         }
-        let mut v = self.inner.view(local_offset_ms);
+        let mut v = self.inner.view(now_ms, offset);
         let sc = self.inner.scale();
         let range = self.inner.range;
 
         let mut lines = Vec::new();
         let mut limits = Vec::new();
         for (slot, a, entries) in self.selected() {
-            let path = series_path(&vis_with_context(entries, range), &sc);
-            if path.is_empty() {
-                continue; // nothing in the zoomed range: absent, not zero
-            }
             if let Some(l) = self.limited.get(&a.id) {
                 limits.extend(
                     l.iter()
@@ -184,7 +207,7 @@ impl Overview {
                         .map(|e| (sc.x(e.ms), sc.y(e.value))),
                 );
             }
-            lines.push(ChartLine { path, slot });
+            lines.push(ChartLine { path: series_path(entries, &sc), slot });
         }
 
         // As macOS: the dashed rule follows the pointer; the card lists every
@@ -207,23 +230,20 @@ impl Overview {
                 })
                 .collect();
             Tip {
-                time: format_stamp(ms + local_offset_ms),
+                time: local_stamp(ms, offset),
                 rows,
             }
         });
         v.line_path.clear();
         v.range_time.clear();
         v.range_usage.clear();
-        v.empty = self.series.values().all(|s| s.is_empty());
+        v.empty = self.no_data();
 
         // Plan-weighted Avg over the visible range (macOS `weightedAverageRate`).
-        let pairs: Vec<(&[Entry], f64)> = self
-            .selected()
-            .map(|(_, a, e)| (e.as_slice(), a.weight))
-            .collect();
+        let pairs: Vec<(&[Entry], f64)> = self.selected().map(|(_, a, e)| (e, a.weight)).collect();
         (v.avg_text, v.avg_hot) = match weighted_average_rate(&pairs, range.from_ms, range.to_ms) {
-            Some(r) => (format!("Avg: {r:.1}%/h"), r > 0.1),
-            None => ("Avg: --".to_string(), false),
+            Some(r) => (format!("Avg: {r:.1}%/h"), Some(r > 0.1)),
+            None => ("Avg: --".to_string(), None),
         };
 
         (v, lines, self.legend(), limits)
@@ -247,21 +267,23 @@ impl Overview {
 
     /// Speed: Max-equivalent %/h per account and their Total, straight lines between bucket
     /// ends (rules in `contract/README.md`, "Speed series").
-    fn speed_view(&self, local_offset_ms: f64) -> OverviewView {
-        let mut v = self.inner.view(local_offset_ms);
+    fn speed_view(&self, now_ms: f64, offset: Offset) -> OverviewView {
+        let mut v = self.inner.view(now_ms, offset);
         let sc = self.inner.scale();
         let range = self.inner.range;
         let step_ms = self.step_min as f64 * 60_000.0;
+        // As macOS: every bucket is aligned with the range end's offset.
+        let bucket_offset = offset(range.to_ms);
         let accounts: Vec<(i32, &Account, Vec<SpeedPoint>, f64)> = self
             .selected()
             .map(|(slot, a, e)| {
-                let p = account_speed(e, step_ms, local_offset_ms, range.from_ms, range.to_ms, a.weight / 10.0);
+                let p = account_speed(e, step_ms, bucket_offset, range.from_ms, range.to_ms, a.weight / 10.0);
                 (slot, a, p, e.last().map_or(0.0, |x| x.ms))
             })
             .collect();
         let inputs: Vec<AccountSpeed> =
             accounts.iter().map(|(_, _, p, last)| AccountSpeed { points: p, last_entry_ms: *last }).collect();
-        let total = total_speed(&inputs, now_ms());
+        let total = total_speed(&inputs, now_ms);
         let top = speed_top(accounts.iter().flat_map(|a| a.2.iter()).chain(&total).map(|p| p.value));
 
         let (y0, y1) = (sc.bottom, frame_top(&sc));
@@ -289,21 +311,21 @@ impl Overview {
         // The hovered bucket is the one with end - step < hover <= end, on the local clock.
         v.tip = v.cross.map(|(hx, _)| {
             let ms = x_to_ms(hx, &sc);
-            let end = ((ms + local_offset_ms) / step_ms).ceil() * step_ms - local_offset_ms;
+            let end = ((ms + bucket_offset) / step_ms).ceil() * step_ms - bucket_offset;
             let at = |p: &[SpeedPoint]| p.iter().find(|p| (p.end_ms - end).abs() < 1.0).map(|p| p.value);
             let mut rows: Vec<TipRow> = accounts
                 .iter()
                 .map(|(slot, a, p, _)| TipRow { name: a.name.clone(), slot: *slot, value: at(p), rate: None })
                 .collect();
             rows.push(TipRow { name: "Total".into(), slot: TOTAL_SLOT, value: at(&total), rate: None });
-            Tip { time: bucket_label(end, step_ms, now_ms(), local_offset_ms), rows }
+            Tip { time: bucket_label(end, step_ms, now_ms, offset), rows }
         });
         v.line_path.clear();
         v.range_time.clear();
         v.range_usage.clear();
         // macOS `showsAverageRate: !isSpeed`.
         v.avg_text.clear();
-        v.empty = self.series.values().all(|s| s.is_empty());
+        v.empty = self.no_data();
         (v, lines, self.legend(), Vec::new())
     }
 }
@@ -315,13 +337,11 @@ fn speed_top(values: impl Iterator<Item = f64>) -> f64 {
 }
 
 /// "14:00–14:06", with the day in front unless the bucket ends today.
-fn bucket_label(end_ms: f64, step_ms: f64, now_ms: f64, local_offset_ms: f64) -> String {
-    let stamp = |ms: f64| format_stamp(ms + local_offset_ms);
-    let (from, to) = (stamp(end_ms - step_ms), stamp(end_ms));
+fn bucket_label(end_ms: f64, step_ms: f64, now_ms: f64, offset: Offset) -> String {
+    let (from, to) = (local_stamp(end_ms - step_ms, offset), local_stamp(end_ms, offset));
     let clock = |s: &str| s.rsplit(' ').next().unwrap_or(s).to_string();
-    let day = |ms: f64| ((ms + local_offset_ms) / 86_400_000.0).floor();
     let label = format!("{}\u{2013}{}", clock(&from), clock(&to));
-    if day(end_ms) == day(now_ms) {
+    if local_day(end_ms, offset) == local_day(now_ms, offset) {
         return label;
     }
     match to.rsplit_once(' ') {
@@ -378,11 +398,10 @@ fn load(cx: &App) {
     let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     let Some(code) = dash().read(cx).overview.as_ref().map(|o| window_code(&o.window)) else { return };
     std::thread::spawn(move || {
-        let now = now_ms();
-        let (series, limited) = read_all(code, now);
+        let (series, limited) = read_all(code, now_ms());
         post(move |cx| {
             if GENERATION.load(Ordering::SeqCst) == generation {
-                update(cx, |o| o.loaded(series, limited, now));
+                update(cx, |o| o.loaded(series, limited));
             }
         });
     });
@@ -428,19 +447,25 @@ pub fn set_window(cx: &mut App, window: &str) {
 }
 
 /// A refresh finished: refresh the legend accounts, slide a following range to
-/// "now" and reload so fresh points show. No-op when the pane is not open.
+/// "now" and reload so fresh points show (after the drag, when one is in progress). No-op when
+/// the pane is not open.
 pub fn on_refresh(cx: &mut App) {
     if dash().read(cx).overview.is_none() {
         return;
     }
     let accounts = accounts_of(cx);
     let scope = dash().read(cx).overview_scope_ids();
+    let mut held = false;
     update(cx, |o| {
-        o.accounts = accounts;
-        o.set_scope(scope);
-        o.inner.live_tick(now_ms());
+        o.rescope(|o| (o.accounts, o.scope) = (accounts, scope));
+        held = o.inner.hold_refresh();
+        if !held {
+            o.inner.live_tick(now_ms());
+        }
     });
-    load(cx);
+    if !held {
+        load(cx);
+    }
 }
 
 /// The space between the speed axis' labels: the first of 1, 2, 5, 10, ... that leaves at most
@@ -454,12 +479,13 @@ fn tick_step(top: f64) -> f64 {
 mod tests {
     use super::*;
     use crate::chart::Mode;
+    use crate::chart_model::utc;
 
     #[test]
     fn speed_shows_accounts_then_a_total_and_no_average() {
         let mut o = ov();
         o.speed = true;
-        let (v, lines, _, limits) = o.view(0.0);
+        let (v, lines, _, limits) = o.view(NOW, utc);
         // Only a covers whole buckets; the Total follows it.
         assert_eq!(lines.iter().map(|l| l.slot).collect::<Vec<_>>(), [0, TOTAL_SLOT]);
         assert!(v.avg_text.is_empty() && limits.is_empty());
@@ -480,8 +506,8 @@ mod tests {
     #[test]
     fn bucket_labels_name_the_day_unless_today() {
         let end = NOW + 6.0 * 60_000.0;
-        assert_eq!(bucket_label(end, 360_000.0, NOW + H, 0.0), "00:00\u{2013}00:06");
-        assert!(bucket_label(end, 360_000.0, NOW + 30.0 * H, 0.0).ends_with(" 00:00\u{2013}00:06"));
+        assert_eq!(bucket_label(end, 360_000.0, NOW + H, utc), "00:00\u{2013}00:06");
+        assert!(bucket_label(end, 360_000.0, NOW + 30.0 * H, utc).ends_with(" 00:00\u{2013}00:06"));
     }
 
     #[test]
@@ -489,11 +515,72 @@ mod tests {
         let mut o = ov();
         o.toggle("a");
         o.set_scope(Some(HashSet::from(["a".to_string()])));
-        let (_, lines, legend, _) = o.view(0.0);
+        let (_, lines, legend, _) = o.view(NOW, utc);
         assert_eq!((lines.len(), legend.len(), legend[0].on), (1, 1, true));
         assert!(!o.scope_is_empty());
         o.set_scope(Some(HashSet::new()));
         assert!(o.scope_is_empty());
+    }
+
+    #[test]
+    fn the_toggles_reset_only_when_the_accounts_in_scope_change() {
+        let mut o = ov();
+        let on = |o: &Overview| o.view(NOW, utc).2.iter().map(|l| l.on).collect::<Vec<_>>();
+        o.toggle("a");
+        // The same accounts, picked as a profile and listed in another order.
+        o.set_scope(Some(HashSet::from(["a", "b", "c", "gone"].map(String::from))));
+        o.rescope(|o| o.accounts.reverse());
+        assert_eq!(on(&o), [true, true, false]);
+        // A refresh that lists one more account in scope shows them all.
+        o.rescope(|o| o.accounts.push(acct("gone")));
+        assert_eq!(on(&o), [true; 4]);
+    }
+
+    #[test]
+    fn hiding_the_last_shown_account_shows_them_all() {
+        let mut o = ov();
+        o.set_scope(Some(HashSet::from(["a", "b"].map(String::from))));
+        o.toggle("a");
+        o.toggle("b");
+        assert!(o.view(NOW, utc).2.iter().all(|l| l.on));
+    }
+
+    #[test]
+    fn only_the_accounts_in_scope_count_as_data() {
+        let mut o = ov();
+        o.set_scope(Some(HashSet::from(["c".to_string()])));
+        assert!(o.view(NOW, utc).0.empty);
+        o.speed = true;
+        assert!(o.view(NOW, utc).0.empty);
+    }
+
+    #[test]
+    fn an_empty_scope_starts_the_chart_over() {
+        let mut o = ov();
+        o.inner.set_preset("7d", NOW);
+        o.inner.set_mode(Mode::Zoom);
+        o.set_scope(Some(HashSet::from(["a".to_string()])));
+        assert_eq!(o.inner.preset, "7d", "a scope with accounts keeps the range");
+        o.set_scope(Some(HashSet::new()));
+        assert_eq!((o.inner.preset.as_str(), o.inner.mode, o.inner.custom), ("5h", Mode::Pan, false));
+        assert!((o.inner.range.to_ms - now_ms()).abs() < 60_000.0);
+        assert_eq!(o.inner.size(), (536.0, 336.0));
+    }
+
+    #[test]
+    fn speed_gets_the_range_and_two_samples_each_side() {
+        // A poll every 2 minutes for an hour before NOW, then more after the range.
+        let mut o = ov();
+        o.speed = true;
+        o.step_min = 30;
+        let polls = (0..60).map(|k| Entry { ms: NOW - H + f64::from(k) * 120_000.0, value: f64::from(k) }).collect();
+        o.loaded(BTreeMap::from([("a".to_string(), polls)]), BTreeMap::new());
+        o.inner.range = claude_dashboard_core::chart::Range { from_ms: NOW - 0.75 * H, to_ms: NOW };
+        // The bucket that starts 15 minutes before the range is not covered by the two samples
+        // before it, so the first point ends at NOW.
+        let path = o.view(NOW, utc).1[0].path.clone();
+        assert_eq!(path.matches(['M', 'L']).count(), 1, "{path}");
+        assert!(path.starts_with(&format!("M {:.2} ", o.inner.scale().x(NOW))), "{path}");
     }
 
     const H: f64 = 3_600_000.0;
@@ -532,7 +619,7 @@ mod tests {
                 value: 50.0,
             }],
         );
-        o.loaded(m, BTreeMap::new(), NOW);
+        o.loaded(m, BTreeMap::new());
         o
     }
 
@@ -554,7 +641,7 @@ mod tests {
     #[test]
     fn account_without_data_is_absent_not_zero() {
         let o = ov();
-        let (v, lines, legend, _) = o.view(0.0);
+        let (v, lines, legend, _) = o.view(NOW, utc);
         assert_eq!(lines.len(), 2, "c has no data -> no line");
         assert!(!v.empty);
         // c still has its legend row (macOS lists every account).
@@ -566,23 +653,23 @@ mod tests {
         let mut o = ov();
         o.toggle("a");
         // b keeps slot 1 (cyan) with a hidden; the legend keeps every slot.
-        let (_, lines, legend, _) = o.view(0.0);
+        let (_, lines, legend, _) = o.view(NOW, utc);
         assert_eq!(lines.iter().map(|l| l.slot).collect::<Vec<_>>(), [1]);
         assert_eq!(legend.iter().map(|l| l.slot).collect::<Vec<_>>(), [0, 1, 2]);
         assert_eq!(legend[0].email.as_str(), "a@x.dev");
         // The email is left out when it is the name.
         o.accounts[1].email = o.accounts[1].name.clone();
-        assert_eq!(o.view(0.0).2[1].email.as_str(), "");
+        assert_eq!(o.view(NOW, utc).2[1].email.as_str(), "");
     }
 
     #[test]
     fn toggle_hides_and_shows_line() {
         let mut o = ov();
         o.toggle("a");
-        assert_eq!(o.view(0.0).1.len(), 1);
-        assert!(!o.view(0.0).2[0].on);
+        assert_eq!(o.view(NOW, utc).1.len(), 1);
+        assert!(!o.view(NOW, utc).2[0].on);
         o.toggle("a");
-        assert_eq!(o.view(0.0).1.len(), 2);
+        assert_eq!(o.view(NOW, utc).1.len(), 2);
     }
 
     #[test]
@@ -590,14 +677,14 @@ mod tests {
         let mut o = ov();
         let sc = o.inner.scale();
         o.inner.hover_at(sc.x(NOW - 2.0 * H), sc.top + 5.0);
-        let (v, _lines, _, _) = o.view(0.0);
+        let (v, _lines, _, _) = o.view(NOW, utc);
         assert!(v.cross.is_some());
         let tip = v.tip.expect("card");
         let names: Vec<&str> = tip.rows.iter().map(|r| r.name.as_str()).collect();
         assert_eq!(names, ["A", "B", "C"]);
         assert_eq!(tip.rows[1].value, Some(50.0));
         o.toggle("b");
-        let tip = o.view(0.0).0.tip.expect("card");
+        let tip = o.view(NOW, utc).0.tip.expect("card");
         assert_eq!(tip.rows.len(), 2);
         assert_eq!(tip.rows[1].slot, 2, "c keeps its own colour");
     }
@@ -608,7 +695,7 @@ mod tests {
         let sc = o.inner.scale();
         // a: 10% at -3h, 30% at -1h -> 20% at -2h, +10%/h. b has one sample: 50%, no rate.
         o.inner.hover_at(sc.x(NOW - 2.0 * H), sc.top + 5.0);
-        let tip = o.view(0.0).0.tip.expect("card");
+        let tip = o.view(NOW, utc).0.tip.expect("card");
         let a = &tip.rows[0];
         assert!((a.value.unwrap() - 20.0).abs() < 1e-9 && a.rate == Some(10.0));
         assert_eq!((tip.rows[1].value, tip.rows[1].rate), (Some(50.0), None));
@@ -617,13 +704,13 @@ mod tests {
         // The rule follows the pointer exactly (no snapping to a sample).
         let hx = sc.x(NOW - 2.2 * H);
         o.inner.hover_at(hx, sc.top + 5.0);
-        assert_eq!(o.view(0.0).0.cross.map(|c| c.0), Some(hx));
+        assert_eq!(o.view(NOW, utc).0.cross.map(|c| c.0), Some(hx));
     }
 
     #[test]
     fn avg_rate_text_uses_weighted_rate() {
-        // Task 3's literal: a (w1) climbs 10 -> 30 (+20) and 20 -> 50 (+30);
-        // b (w5) +10; c (w20) has one point. Sum = (50*1 + 10*5 + 0*20) / 26 per 10h.
+        // a (w1) climbs 10 -> 30 (+20) and 20 -> 50 (+30); b (w5) +10; c (w20) has one point
+        // and does not count. Sum = (50*1 + 10*5) / 6 per 10h.
         let mut o = Overview::new("5h", "5h", vec![acct("a"), acct("b"), acct("c")], NOW);
         o.accounts[1].weight = 5.0;
         o.accounts[2].weight = 20.0;
@@ -642,21 +729,21 @@ mod tests {
         );
         m.insert("b".to_string(), vec![e(1.0, 0.0), e(2.0, 10.0)]);
         m.insert("c".to_string(), vec![e(5.0, 70.0)]);
-        o.inner.custom = true; // keep the range
-        o.loaded(m, BTreeMap::new(), NOW);
-        let (v, ..) = o.view(0.0);
-        let want = format!("Avg: {:.1}%/h", 100.0 / 26.0 / 10.0);
-        assert_eq!(v.avg_text, want);
-        assert!(v.avg_hot, "0.38%/h is above 0.1");
+        o.loaded(m, BTreeMap::new());
+        let (v, ..) = o.view(NOW, utc);
+        assert_eq!(v.avg_text, "Avg: 1.7%/h");
+        assert_eq!(v.avg_hot, Some(true), "1.7%/h is above 0.1");
         // toggling b off drops its weight from the mean
         o.toggle("b");
         o.toggle("c");
         assert_eq!(
-            o.view(0.0).0.avg_text,
+            o.view(NOW, utc).0.avg_text,
             format!("Avg: {:.1}%/h", 50.0 / 10.0)
         );
+        // only c, with its one point, left
+        o.toggle("c");
         o.toggle("a");
-        assert_eq!(o.view(0.0).0.avg_text, "Avg: --");
+        assert_eq!(o.view(NOW, utc).0.avg_text, "Avg: --");
     }
 
     #[test]
@@ -681,39 +768,44 @@ mod tests {
             }],
         );
         let series = o.series.clone();
-        o.loaded(series, lim, NOW);
-        let (v, _, _, limits) = o.view(0.0);
+        o.loaded(series, lim);
+        let (v, _, _, limits) = o.view(NOW, utc);
         assert!(!v.noon_path.is_empty());
         assert_eq!(limits.len(), 1);
         // hiding the account hides its limit marker
         o.toggle("a");
-        assert!(o.view(0.0).3.is_empty());
+        assert!(o.view(NOW, utc).3.is_empty());
     }
 
     #[test]
     fn overview_defaults_to_pan_and_toggles_to_zoom() {
         let mut o = ov();
-        assert!(o.view(0.0).0.pan_mode);
+        assert!(o.view(NOW, utc).0.pan_mode);
         o.inner.set_mode(Mode::Zoom);
-        assert!(!o.view(0.0).0.pan_mode);
+        assert!(!o.view(NOW, utc).0.pan_mode);
     }
 
     #[test]
     fn pan_sets_custom_and_keeps_series() {
         let mut o = ov();
-        o.inner.pan_by_px(40.0);
-        let (v, lines, ..) = o.view(0.0);
+        o.inner.press(100.0, 100.0);
+        o.inner.drag_to(140.0, 100.0, NOW);
+        let (v, lines, ..) = o.view(NOW, utc);
         assert!(v.custom);
         assert!(lines.len() <= 2);
         assert!(!o.series.is_empty());
     }
 
     #[test]
-    fn zoomed_out_of_range_account_disappears() {
+    fn a_line_crosses_a_range_without_samples() {
         let mut o = ov();
         let sc = o.inner.scale();
-        // zoom onto 1.5h..0.5h ago: a keeps its 1h-ago sample, b (2h ago) leaves.
-        o.inner.select(sc.x(NOW - 1.5 * H), sc.x(NOW - 0.5 * H));
-        assert_eq!(o.view(0.0).1.len(), 1);
+        // Between a's samples, 3h and 1h ago; b's only one stays left of the plot.
+        o.inner.select(sc.x(NOW - 1.8 * H), sc.x(NOW - 1.2 * H));
+        let sc = o.inner.scale();
+        let (_, lines, ..) = o.view(NOW, utc);
+        assert!(lines[0].path.starts_with(&format!("M {:.2} ", sc.x(NOW - 3.0 * H))), "{}", lines[0].path);
+        assert!(lines[0].path.ends_with(&format!("{:.2} {:.2}", sc.x(NOW - H), sc.y(30.0))), "{}", lines[0].path);
+        assert_eq!(lines[1].path, format!("M {:.2} {:.2}", sc.x(NOW - 2.0 * H), sc.y(50.0)));
     }
 }

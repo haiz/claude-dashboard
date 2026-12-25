@@ -10,6 +10,8 @@ final class AccountDetailViewModel: ObservableObject {
     @Published var logs: [UsageLogEntry] = []
     @Published var resetCycles: [ResetCycle] = []
     @Published var selectedCycle: ResetCycle?
+    /// The last order to the chart to move its window: a picked cycle's range, or back to the preset.
+    @Published private(set) var rangeRequest: ChartRangeRequest?
     @Published var fiveHourResetMarkers: [Date] = []
     @Published var visibleRange: ClosedRange<Date> = {
         let now = Date()
@@ -25,6 +27,11 @@ final class AccountDetailViewModel: ObservableObject {
     func loadData(keepRange: Bool = false) async {
         let cycles = await logStore.resetCycles(accountId: accountId, window: selectedWindow)
         resetCycles = cycles
+        // The newest cycle still grows and its reset time moves: it is known by its first sample.
+        if let picked = selectedCycle,
+           let current = cycles.first(where: { $0.firstRecordedAt == picked.firstRecordedAt }) {
+            selectedCycle = current
+        }
 
         if let cycle = selectedCycle {
             let cycleLogs = await logStore.logs(
@@ -72,8 +79,10 @@ final class AccountDetailViewModel: ObservableObject {
         Task { await loadData(keepRange: true) }
     }
 
+    /// Shows one cycle and moves the chart to it; nil shows them all, back on the last preset.
     func selectCycle(_ cycle: ResetCycle?) {
         selectedCycle = cycle
-        Task { await loadData() }
+        rangeRequest = ChartRangeRequest(range: cycle?.chartRange)
+        Task { await loadData(keepRange: true) }
     }
 }

@@ -859,6 +859,25 @@ final class DashboardViewModelTests: XCTestCase {
                        "backfill must never overwrite an email the record already has")
     }
 
+    /// Without a usable cookie org the stored one stays, not the first chat org of the list.
+    func testResyncKeepsTheStoredOrgWhenTheCookieNamesNoUsableOne() async throws {
+        var cookieOrg: String?
+        let (vm, store) = try makeViewModelWithStore(
+            cookieProvider: { _, _ in ChromeCookieResult(sessionKey: "sk-new", orgId: cookieOrg) })
+        let account = makeAccount(orgId: "org-good", email: "person@example.com", accountUuid: "acct-1")
+        store.addAccount(account)
+
+        respond(accountBody: #"{"uuid":"acct-1","email_address":"person@example.com","memberships":[{"organization":{"uuid":"org-personal","name":"P","capabilities":["chat"]}},{"organization":{"uuid":"org-good","name":"Example Co","capabilities":["chat"]}}]}"#)
+        await Task.yield()
+
+        for unusable in [nil, "", "org-the-account-left"] as [String?] {
+            cookieOrg = unusable
+            await vm.resyncAccount(account.id)
+            XCTAssertEqual(store.accounts.first?.orgId, "org-good", "cookie org: \(unusable ?? "none")")
+        }
+        XCTAssertEqual(store.loadSessionKey(for: account.id), "sk-new", "the re-sync itself went through")
+    }
+
     /// Regression guard: an unreachable `/api/account` must not cost the user the
     /// recovery path. `refreshAll` skips `.expired`, so resync has to save the key
     /// and mark the account active for a retry to happen at all.

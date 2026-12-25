@@ -34,6 +34,13 @@ struct ResetCycle: Identifiable, Equatable {
     let lastRecordedAt: Date
     let peakUtilization: Double
     let dataPointCount: Int
+
+    /// What a chart shows for this cycle alone: its samples, at least 5 minutes, and 2% on each side.
+    var chartRange: ClosedRange<Date> {
+        let span = max(lastRecordedAt.timeIntervalSince(firstRecordedAt), 5 * 60)
+        let margin = span * 0.02
+        return firstRecordedAt.addingTimeInterval(-margin)...firstRecordedAt.addingTimeInterval(span + margin)
+    }
 }
 
 struct BurnRateResult: Equatable {

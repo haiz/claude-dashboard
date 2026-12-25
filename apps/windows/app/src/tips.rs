@@ -14,7 +14,7 @@ pub const TIPS: &[Tip] = &[
     Tip {
         id: "launch-at-login",
         summary: "Open Claude Dashboard when you log in to your PC.",
-        detail: "Off by default. When on, Windows starts the app in the tray after you log in. You can also change it in Task Manager > Startup apps.",
+        detail: "Off by default. When on, Windows starts the app in the tray after you log in. You can also change it in Task Manager > Startup apps; this switch follows that list.",
         example: "Turn it on, restart your PC: the tray shows your usage without opening the app.",
         help_topic: "refresh-updates",
     },
@@ -35,7 +35,7 @@ pub const TIPS: &[Tip] = &[
     Tip {
         id: "switch-desktop",
         summary: "Also move Claude Desktop when you press Switch.",
-        detail: "When on, Switch also signs Claude Desktop in to the same account as Claude Code. A running Desktop is closed only after you agree; a closed one is switched straight away. The first switch to an account opens its browser profile so you can authorize Desktop.",
+        detail: "When on, Switch also signs Claude Desktop in to the same account as Claude Code. A running Desktop is closed only after you agree; a closed one is switched straight away. The first switch to an account opens its Browser profile so you can authorize Desktop.",
         example: "Switching to B moves Claude Code and Claude Desktop to B; with this off only Claude Code moves.",
         help_topic: "switch-claude-desktop",
     },
@@ -83,9 +83,9 @@ pub const TIPS: &[Tip] = &[
     },
     Tip {
         id: "menu-bar-toggle",
-        summary: "Show the auto switch toggle in the tray flyout near a limit.",
-        detail: "When auto switch is off, the flyout footer shows its toggle once the active account comes close to a threshold, so you can turn it on in time.",
-        example: "Auto switch off, thresholds 95/99: at 5h 80% the toggle appears in the flyout footer.",
+        summary: "Show the auto switch toggle in the tray flyout footer.",
+        detail: "When on, the flyout footer always shows the auto switch toggle, dimmed while the active account is not near a threshold, so you can turn auto switch back on without opening Settings. When off, the toggle shows only while auto switch is on.",
+        example: "Auto switch off: the toggle stays in the flyout footer, dimmed until 5h nears 95%.",
         help_topic: "auto-switch",
     },
     Tip {
@@ -173,7 +173,7 @@ mod tests {
         assert_eq!(tip("auto-switch").help_topic, "auto-switch");
         assert_eq!(tip("five-hour-threshold").example, "At 95%, an account at 5h 94% stays; at 95% Claude Code moves.");
         assert_eq!(tip("seven-day-threshold").summary, "7d usage at which auto switch moves Claude Code.");
-        assert_eq!(tip("menu-bar-toggle").summary, "Show the auto switch toggle in the tray flyout near a limit.");
+        assert_eq!(tip("menu-bar-toggle").summary, "Show the auto switch toggle in the tray flyout footer.");
         assert!(tip("critical-pace").example.starts_with("X 16%, pace 50%: each window costs 8% of 7d."));
         assert_eq!(tip("high-critical-pace").help_topic, "critical-accounts");
         assert!(tip("quiet-hours").detail.ends_with("High critical ignores quiet hours."));
@@ -188,7 +188,7 @@ mod tests {
         let a = tip("switch-desktop");
         assert_eq!(a.summary, "Also move Claude Desktop when you press Switch.");
         assert!(a.detail.starts_with("When on, Switch also signs Claude Desktop in to the same account as Claude Code."));
-        assert!(a.detail.ends_with("opens its browser profile so you can authorize Desktop."));
+        assert!(a.detail.ends_with("opens its Browser profile so you can authorize Desktop."));
         assert_eq!(a.example, "Switching to B moves Claude Code and Claude Desktop to B; with this off only Claude Code moves.");
         assert_eq!(a.help_topic, "switch-claude-desktop");
         let b = tip("auto-switch-desktop");

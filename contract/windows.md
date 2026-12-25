@@ -7,6 +7,9 @@ burn rate, the Fable window — are unchanged and stay governed by the other
 crate's tests execute under `cargo test` on `windows-latest`). This file covers
 only what is Windows-specific.
 
+Where nothing below says otherwise, the Windows app computes and decides exactly what the macOS app
+does. A difference that is meant is written down here; one that is not is a bug.
+
 ## Data paths
 
 | File | Location |
@@ -155,6 +158,11 @@ Settings restores them all and keeps the home account and the excluded accounts.
 
 Enabled by writing value `ClaudeDashboard` = the quoted exe path under
 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`; removing the value disables it.
+Task Manager > Startup apps switches an entry off without removing it, in
+`HKCU\...\CurrentVersion\Explorer\StartupApproved\Run` (a binary value whose first byte is odd). Such an
+entry reads as off, and turning Open at login on deletes that record. As on macOS the system's list is the
+truth: the switch is read again when Settings > General opens and when the window is activated, and a
+failed change shows a red line under it.
 
 ## Scan behaviour
 
@@ -222,15 +230,15 @@ and hints come from `core::account_kind`:
 
 | Kind | How to tell | Settings > Accounts label | Expired-card hint | Re-sync |
 |---|---|---|---|---|
-| Scanned | `source` is a browser and `chromeProfilePath` is set | `<browser> profile "<profile folder>"` | `Open <browser> Browser profile "<profile name, else folder>" and login to claude.ai, then re-sync.` | re-reads the key from that `v10` profile with the macOS `resyncCore` rules: stop if the profile now holds a different account (by `account_uuid`), else save the key, set `active` and re-resolve the org (the `lastActiveOrg` cookie, ignored when empty, else the stored org, as the org-selection preference) |
+| Scanned | `source` is a browser and `chromeProfilePath` is set | `<browser> profile "<profile folder>"` | `Open <browser> Browser profile "<profile name, else folder>" and login to claude.ai, then re-sync.` | re-reads the key from that `v10` profile with the macOS `resyncCore` rules: stop if the profile now holds a different account (by `account_uuid`), else save the key, set `active` and re-resolve the org (`README.md`, "Org selection", with its Re-sync preference for the stored org) |
 | Extension | `source: manual` with a binding in `extension-sources.json` | `Browser extension (<browser>)` | `Open <browser> and sign in to claude.ai; the extension sends the new key.` | reads nothing; refreshes usage |
 | Pasted key | `source: manual`, no binding | `Pasted key` | `This key was pasted by hand, so it can't be read again. Press Re-sync to paste a new one.` | reads nothing; a single Re-sync opens the Add Account sheet on "Paste a key" in the main window (from the flyout too); Re-sync All shows "This account's session key was pasted by hand. Paste a new one to re-sync it." |
 
 **Re-sync All** re-syncs every account by its kind, then refreshes the accounts
 that re-synced in a single pass (macOS `refreshAll(only:)`); a single card's
 Re-sync refreshes that account only. Its "Re-syncing… (n/total)" progress counts
-every account, as on macOS; per-account failures show in that card's error line after
-the refresh, expired cards included. A profile with no live session (no cookie, or a
+every account, as on macOS; per-account failures show after the refresh, where errors
+show (see "Refresh"). A profile with no live session (no cookie, or a
 key `/api/account` rejects with `401`/`403`) follows macOS: nothing is written, and a
 single card's Re-sync opens that profile at `https://claude.ai/login`
 (`resync::login_command`; no default-browser fallback, Arc opens nothing); Re-sync All
@@ -240,13 +248,20 @@ opens none (see `contract/README.md`, the re-sync outcomes).
 
 The app's refresh follows macOS `refreshAll`: an HTTP `401`/`403` marks the
 account `expired` (stored, and expired accounts are no longer polled until a
-re-sync); other failures retry 3 times 1 s apart and show on the card while it
-keeps its last-good usage and sort position; a successful fetch sets `active`,
+re-sync); other failures retry 3 times 1 s apart while the card keeps its last-good
+usage and sort position, and the error shows on the account page (on the card too when it
+is expired or has no usage to show); a successful fetch sets `active`,
 `lastSynced`, the plan from `/api/organizations` and a missing `accountUuid` /
 `email` from `/api/account`. The Auto Refresh tick keeps its own schedule (only a
 settings change restarts it); pinning re-sorts without a fetch; countdowns and the
 tray tooltip move every second; a 5h/7d reset that passed more than 10 s ago
-triggers one refresh. Usage history older than 90 days is pruned at launch.
+triggers a refresh, tried again every 5 s until the account shows a new window. At launch the
+stored accounts show at once, before the first fetch. Removing an account fetches nothing.
+Usage history older than 90 days is pruned at launch.
+After 3 failed refreshes in a row of the account the tray icon follows, or once it is expired, the
+icon becomes the red sync mark, its tooltip says so, and the flyout shows the "Sync failing" banner.
+Local times use the UTC offset of their own date, not today's, so they stay right across a
+daylight-saving change.
 
 ## Ping
 
@@ -346,8 +361,10 @@ Follows macOS (`docs/superpowers/specs/2026-10-16-critical-accounts-design.md` a
 `docs/superpowers/specs/2026-10-17-windows-auto-switch-critical-design.md`). The planner, the
 critical assessment, the X estimate and both logs are pure `core` modules (`auto_switch`,
 `auto_switch_log`, `critical`, `usage_ratio`); the app's controller (`app/src/auto_switch.rs`)
-runs on the refresh thread after every refresh, then a switch re-captures Claude Code's login
-and moves the badge. Only `ready` accounts are used, through `Switcher::switch_to`: never a
+runs on the refresh thread after every refresh, and without a fetch when Auto Switch is turned on, an
+account is excluded, a home account is ticked or the settings are reset (`Nudge::Evaluate`); any other
+change in place (`Nudge::Local`, a manual Switch say) never runs it. Then a switch re-captures Claude
+Code's login and moves the badge. Only `ready` accounts are used, through `Switcher::switch_to`: never a
 browser, never a prompt. An account with **Exclude from Auto Switch** on (its page's Actions) is
 never a target, at any tier (high critical, home, critical, thresholds); it may still be the
 active account and be left. Excluding the home account unticks it, an excluded account cannot
@@ -365,6 +382,16 @@ Claude Code poll and the burn poll; on a poll timeout only the polls that are du
 accounts unioned into one `Nudge::Some` (`poll_nudge`), so an account in both is fetched once. A
 full `Nudge::All` refresh re-arms both polls 60 s on. Turning Auto Refresh off stops the burn poll
 at once (`stop_burn_poll_if_off`, on the `Reschedule` the settings change sends).
+
+## Reset plan
+
+The rules are `README.md`'s "Reset plan" (`core::reset_plan`); badges, account page texts and the "↻ now"
+mark follow macOS. The reminder is a Windows notification (`app/src/toast.rs`, `app/src/reset_reminder.rs`),
+posted once while a Full reset should be pressed now and taken back once it should not; a click opens the
+usage page. Quitting removes the notifications, since nothing would handle their click. They are posted under
+the app id `ClaudeDashboard`, whose name is the value `DisplayName` of
+`HKCU\Software\Classes\AppUserModelId\ClaudeDashboard`: the app writes it before each notification, the
+installer writes it too and removes it on uninstall. The app never presses a reset. Dev runs post nothing.
 
 ## App reload pipe
 
@@ -385,6 +412,15 @@ pipe means the app is not running and is not an error.
 - **Reload pipe consumer:** the app is the *reader* of `\\.\pipe\claude-dashboard`
   and refreshes on each `reload` line; the bridge (sub-project 1) is the writer.
 
+## Charts
+
+The History and Overview charts follow macOS: the drawn points are the range plus two on each side, a drag
+starts after 2 px, a refresh during a drag waits for its end, and each time uses the UTC offset of its own
+date. Picking a reset cycle shows that cycle alone and moves the chart to it (its samples, at least 5
+minutes, plus 2% on each side); a preset clicked after that keeps the cycle picked, and Show All
+returns to the last preset, ending now.
+Windows only: a double-click on the chart returns to the picked cycle, or else to the preset.
+
 ## Launch cleanup
 
 Run Command and the Command Log were removed (as on macOS). At startup the app
@@ -398,7 +434,7 @@ and `%APPDATA%\claude-dashboard\run-commands.json`
 
 **Active Claude Code account.** `%USERPROFILE%\.claude.json` ->
 `oauthAccount.emailAddress` (trimmed; missing, unparseable or blank is none) is
-matched exactly against each account's email. A match shows the green dot
+matched against each account's email, ignoring case. A match shows the green dot
 (Claude Code badge). It adds a sort tier after pinned accounts and before burn
 rate, applied only when no account is pinned; the badge shows regardless.
 
@@ -414,21 +450,22 @@ Cargo workspace version, which `scripts/sync-version.sh` keeps equal to `/VERSIO
 - **Install dir:** `%LOCALAPPDATA%\Programs\ClaudeDashboard\`, holding
   `claude-dashboard.exe`, `claude-dashboard-bridge.exe` and
   `com.claude_dashboard.bridge.json`.
-- **Registry:** the two native-messaging keys from "Registration", plus the
-  marker values `HKCU\Software\ClaudeDashboard` `Installed` and `StartMenuShortcut`.
+- **Registry:** the two native-messaging keys from "Registration", the notification
+  name from "Reset plan", plus the marker values `HKCU\Software\ClaudeDashboard`
+  `Installed` and `StartMenuShortcut`.
 - **Start Menu:** a per-user shortcut "Claude Dashboard" targeting the installed exe.
 - **Icon:** `app/ui/assets/app-icon.ico` is linked into `claude-dashboard.exe` as
   resource id 1 (gpui loads the window icon by that id; Explorer and the shortcut use it
   too) and set as `ARPPRODUCTICON` for Settings > Apps. `scripts/make-icon.ps1` rebuilds
   it from the macOS AppIcon PNGs.
-- **UpgradeCode** `173B2BBC-0CBB-472C-B3BF-E88EE21C4D58`, fixed forever. The two
-  component GUIDs (`AppFiles`, `NativeMessagingHost`) are fixed too and must
+- **UpgradeCode** `173B2BBC-0CBB-472C-B3BF-E88EE21C4D58`, fixed forever. The three
+  component GUIDs (`AppFiles`, `NativeMessagingHost`, `ToastAppId`) are fixed too and must
   never change, or upgrades orphan files and keys.
 - **Upgrade:** `MajorUpgrade` (scheduled after `InstallInitialize`) replaces the
   old version in place. A downgrade is refused with "A newer version of Claude
   Dashboard is already installed."
 - **Uninstall:** removes the files, the install and Programs directories (when
-  empty), the Start Menu shortcut, both native-messaging keys and the
+  empty), the Start Menu shortcut, both native-messaging keys, the notification name and the
   `ClaudeDashboard` value under `HKCU\...\CurrentVersion\Run` (the app's Launch at
   startup). The `Run` value is dropped by a deferred `reg.exe delete` custom
   action, conditioned on `REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE` so an upgrade
@@ -484,9 +521,10 @@ download and install live in the app (`apps/windows/app/src/updater.rs`).
   `msiexec`. Auto-update also requires `autoUpdate` on and `DISABLE_AUTOUPDATER`
   not equal to `1`. The loop does not run under `CLAUDE_DASHBOARD_SMOKE` or
   `CLAUDE_DASHBOARD_FAKE_ROWS`.
-- **Auto vs manual:** when the daily check finds a newer release the app
-  downloads it, starts the relauncher and quits. Settings > General > Updates
-  "Check for Updates" only reports the result and offers an Install button.
+- **Auto vs manual:** both do the same, as on macOS: a newer release is downloaded,
+  the relauncher started and the app quits. The daily check shows its state in Settings >
+  General > Updates like "Check for Updates" does, and turning Auto-update on checks at
+  once when a check is due.
 - **Download checks:** the version in the release must match `[0-9A-Za-z.-]+`
   (it names a temp file). The MSI is streamed to
   `%TEMP%\ClaudeDashboard-update-<version>-<uuid>.msi` with a 300 s timeout and

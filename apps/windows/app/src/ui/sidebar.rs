@@ -5,7 +5,7 @@ use gpui::{div, prelude::*, px, Div, FontWeight, Hsla, SharedString, Stateful, W
 use super::kit::{avatar, icon, tile, tip, Btn};
 use super::profile::default_badge;
 use super::theme::{avatar_tint, col, th};
-use crate::app::{go, with, Dash, Pane};
+use crate::app::{go_from_sidebar, with, Dash, Pane};
 use crate::{profile_actions, profiles, wizard};
 
 pub fn toggle_button() -> Btn {
@@ -45,7 +45,7 @@ fn item(id: impl Into<SharedString>, on: bool, active: bool, pane: Pane) -> Stat
         .when(on && active, |d| d.bg(t.accent).text_color(gpui::white()))
         .when(on && !active, |d| d.bg(t.primary.opacity(0.13)))
         .when(on, |d| d.font_weight(FontWeight::SEMIBOLD))
-        .on_click(move |_, _, cx| go(cx, pane.clone()))
+        .on_click(move |_, _, cx| go_from_sidebar(cx, pane.clone()))
 }
 
 pub fn sidebar(d: &Dash, window: &Window) -> Div {

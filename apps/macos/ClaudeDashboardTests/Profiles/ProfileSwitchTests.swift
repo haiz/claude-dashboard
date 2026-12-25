@@ -167,6 +167,7 @@ final class ProfileSwitchTests: XCTestCase {
             fiveHour: UsageLimit(utilization: five, resetsAt: Date().addingTimeInterval(3600)),
             sevenDay: UsageLimit(utilization: seven, resetsAt: Date().addingTimeInterval(86_400)))
         vm.accountStates[index].error = nil
+        vm.accountStates[index].consecutiveFailures = 0
     }
 
     private func pRuntime() throws -> ProfileRuntime {

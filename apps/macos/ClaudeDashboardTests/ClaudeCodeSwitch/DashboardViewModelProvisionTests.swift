@@ -144,6 +144,14 @@ final class DashboardViewModelProvisionTests: XCTestCase {
         XCTAssertFalse(vm.isSwitchingClaudeCode, "the switch claim is released")
     }
 
+    func testACancelledExchangeShowsNoAlert() throws {
+        let (_, _, backend) = try makeStore()
+        for error in [CancellationError(), URLError(.cancelled), OAuthCallbackError.cancelled] as [Error] {
+            XCTAssertNil(DashboardViewModel.provisionMessage(for: error, target: backend))
+        }
+        XCTAssertNotNil(DashboardViewModel.provisionMessage(for: URLError(.timedOut), target: backend))
+    }
+
     func testRenewEmailMismatchLeavesVault() async throws {
         let kc = InMemoryKeychain()
         let (store, frontend, backend) = try makeStore()

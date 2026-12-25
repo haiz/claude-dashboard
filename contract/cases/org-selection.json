@@ -64,5 +64,56 @@
     "last_active_org": "org-company",
     "memberships": [],
     "expect_org_id": null
+  },
+  {
+    "name": "re-sync, no cookie: the stored org is kept over the first chat org",
+    "last_active_org": null,
+    "stored_org": "org-company",
+    "memberships": [
+      { "uuid": "org-personal", "name": "person@example.com's Organization", "capabilities": ["chat"] },
+      { "uuid": "org-company", "name": "Example Co", "capabilities": ["chat", "raven"] }
+    ],
+    "expect_org_id": "org-company"
+  },
+  {
+    "name": "re-sync, an unusable cookie org: the stored org is kept over the first chat org",
+    "last_active_org": "org-api",
+    "stored_org": "org-company",
+    "memberships": [
+      { "uuid": "org-api", "name": "Example API", "capabilities": ["api", "api_individual"] },
+      { "uuid": "org-personal", "name": "person@example.com's Organization", "capabilities": ["chat"] },
+      { "uuid": "org-company", "name": "Example Co", "capabilities": ["chat", "raven"] }
+    ],
+    "expect_org_id": "org-company"
+  },
+  {
+    "name": "re-sync, a usable cookie org wins over the stored org",
+    "last_active_org": "org-personal",
+    "stored_org": "org-company",
+    "memberships": [
+      { "uuid": "org-company", "name": "Example Co", "capabilities": ["chat", "raven"] },
+      { "uuid": "org-personal", "name": "person@example.com's Organization", "capabilities": ["chat"] }
+    ],
+    "expect_org_id": "org-personal"
+  },
+  {
+    "name": "re-sync, a stored org the account has left falls through to the first chat org",
+    "last_active_org": null,
+    "stored_org": "org-left",
+    "memberships": [
+      { "uuid": "org-personal", "name": "person@example.com's Organization", "capabilities": ["chat"] },
+      { "uuid": "org-company", "name": "Example Co", "capabilities": ["chat", "raven"] }
+    ],
+    "expect_org_id": "org-personal"
+  },
+  {
+    "name": "re-sync, a stored org without chat falls through to the first chat org",
+    "last_active_org": null,
+    "stored_org": "org-api",
+    "memberships": [
+      { "uuid": "org-api", "name": "Example API", "capabilities": ["api", "api_individual"] },
+      { "uuid": "org-personal", "name": "person@example.com's Organization", "capabilities": ["chat"] }
+    ],
+    "expect_org_id": "org-personal"
   }
 ]

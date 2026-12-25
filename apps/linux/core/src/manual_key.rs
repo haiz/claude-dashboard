@@ -54,7 +54,7 @@ pub fn manual_key_decision(
     fetched_email: Option<&str>,
     memberships: &[OrgMembership],
 ) -> ManualKeyDecision {
-    let resolved = resolve_org_id(None, memberships);
+    let resolved = resolve_org_id(None, None, memberships);
 
     let Some(stored) = stored else {
         return match resolved {

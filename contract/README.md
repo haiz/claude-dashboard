@@ -1,9 +1,14 @@
 # contract/
 
 This directory is the source of truth for behaviour that must be identical
-between the macOS (Swift) app and the future Linux (Rust) app. If a rule
-lives here, both implementations must satisfy it. If a rule is *not* here,
-each platform is free to do it its own way.
+between the macOS (Swift) app and the Rust implementation (the Windows app and the
+Linux helper, over `apps/linux/core`). If a rule lives here, every implementation
+must satisfy it. If a rule is *not* here, Linux is free to do it its own way, but the
+Windows app still does what the macOS app does, except for the differences `windows.md`
+and `profiles.md` name.
+
+To change a rule: change it here first, with its case file, then change macOS and
+Windows in the same change.
 
 The executable form of this contract is the JSON case files under
 `contract/cases/`. Every case is self-contained — its input is inline in
@@ -351,8 +356,10 @@ hours; `cap(a, b) = hours(a, b) / 5 * X`; `back(t, n)` = the latest time with `n
    call has passed.
 5. In rules 3 and 4 a deadline before *now* + 60 s becomes *now* + 60 s.
 
-Cases: `cases/reset-plan.json`. Implemented on macOS (`ResetPlanner`), where the deadline replaces the weekly
-reset in the critical assessment and in Auto Switch's score; Windows and Linux do not plan resets yet.
+The deadline replaces the weekly reset in the critical assessment and in Auto Switch's score.
+
+Cases: `cases/reset-plan.json`. Implemented on macOS (`ResetPlanner`) and Windows (`core::reset_plan`); the
+Linux helper and the GNOME extension have neither Auto Switch nor critical accounts, so they plan no resets.
 
 ## Burn-rate levels
 
@@ -667,6 +674,14 @@ else. It is resolved as:
 3. otherwise none — the account is not configurable and must be reported to the
    user rather than persisted
 
+**Re-sync** has one more preference between rules 1 and 2: the `orgId` the record
+already has, if it is still a chat org in the memberships. A cookie that is missing,
+or names an org the account cannot chat in, says nothing against the org chosen
+earlier, while rule 2 could move an account with several chat orgs to another one
+(a personal org whose `/usage` is empty, say). An org switched on claude.ai still
+wins, because the cookie then names it. The cases of this preference carry
+`stored_org`; adding an account has no stored org.
+
 A "chat org" is one whose `capabilities` contain `"chat"`, compared with the
 same Unicode lowercasing the dedupe rule above uses, for the same reason
 (`isChatOrg`, `apps/macos/Shared/AccountIdentity.swift:10-12`; `is_chat_org`,
@@ -680,13 +695,13 @@ a company org and its own personal org, that selects the personal org, whose
 `/usage` returns every window as `null`. A personal org remains eligible on its
 own merits — for a personal Pro or Max account it is the correct answer.
 
-Implemented at `apps/macos/Shared/AccountIdentity.swift:49-56` (`resolveOrgId`) and
-`apps/linux/core/src/identity.rs:29-41` (`resolve_org_id`), driven by
+Implemented at `apps/macos/Shared/AccountIdentity.swift:51-59` (`resolveOrgId`) and
+`apps/linux/core/src/identity.rs:31-42` (`resolve_org_id`), driven by
 `cases/org-selection.json`.
 
 `resyncCore` obeys the same rule. It re-reads one stored account's browser
-cookies and resolves `orgId` through `resolveOrgId` against the memberships
-`/api/account` returns for that session, never from the cookie alone —
+cookies and resolves `orgId` through `resolveOrgId`, passing the stored `orgId`, against the
+memberships `/api/account` returns for that session, never from the cookie alone —
 `DashboardViewModel.resyncCore` in `apps/macos/ClaudeDashboard/ViewModels/DashboardViewModel.swift`. It is
 the single writer behind both re-sync entry points: `resyncAccount`, used by each
 account card's individual resync action
@@ -743,7 +758,8 @@ backfill semantics `accountUuid` has. Implemented at
 `apps/macos/Shared/ManualKey.swift` and `apps/linux/core/src/manual_key.rs`,
 driven by `cases/manual-key.json`.
 
-The Linux side has no resync. `sync` and `add-key` are its two writers, and
+Windows re-syncs by the same rules (`apps/windows/app/src/resync.rs`). The Linux side
+has no resync. `sync` and `add-key` are its two writers, and
 `add-key` obeys the pasted-key rule above rather than the resync one.
 
 ## Chart range label

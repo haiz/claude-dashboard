@@ -49,6 +49,7 @@ struct AccountDetailView: View {
                     isInteractionDisabled: measureToolActive,
                     liveTick: dashboardViewModel.lastLogsUpdatedAt,
                     autoFollowsLiveEdge: viewModel.selectedCycle == nil,
+                    rangeRequest: viewModel.rangeRequest,
                     rangeLabel: { range in
                         let now = Date()
                         return ChartWindowSummary.make(logs: viewModel.logs, range: range, now: now,
@@ -117,7 +118,7 @@ struct AccountDetailView: View {
             if viewModel.logs.isEmpty { Task { await viewModel.loadData() } }
         }
         .onChange(of: viewModel.selectedWindow) { _ in measureSelection = nil }
-        .onChange(of: viewModel.selectedCycle?.resetsAt) { _ in measureSelection = nil }
+        .onChange(of: viewModel.selectedCycle?.firstRecordedAt) { _ in measureSelection = nil }
     }
 
     private func axisMarkDates(for range: ClosedRange<Date>) -> [Date] {
@@ -547,7 +548,7 @@ struct AccountDetailView: View {
                                 .padding(.horizontal)
                                 .padding(.vertical, 6)
                             }
-                            .buttonStyle(HoverableRowStyle(selected: viewModel.selectedCycle?.resetsAt == cycle.resetsAt))
+                            .buttonStyle(HoverableRowStyle(selected: viewModel.selectedCycle?.firstRecordedAt == cycle.firstRecordedAt))
                             .help("Show only this cycle on the chart")
                         }
                     }

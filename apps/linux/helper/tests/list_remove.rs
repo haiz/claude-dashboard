@@ -36,6 +36,7 @@ impl Store {
         let out = Command::new(helper())
             .args(args)
             .env("XDG_CONFIG_HOME", &self.dir)
+            .env("APPDATA", &self.dir)
             .output()
             .unwrap();
         (

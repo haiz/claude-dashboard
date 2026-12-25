@@ -15,6 +15,10 @@ struct AccountUsageState: Identifiable {
 }
 
 extension AccountUsageState {
+    /// `usage` is from the last refresh, not kept across a failed one or an expired session. A
+    /// message a Re-sync left in `error` says nothing about the usage, so it does not count.
+    var isFresh: Bool { consecutiveFailures == 0 && account.status != .expired }
+
     /// The figure the sidebar row shows: the 5h window, unless the 7d window is
     /// exhausted, since then the account is out of tokens whatever 5h says.
     /// Nil until usage loads.
@@ -694,7 +698,8 @@ final class DashboardViewModel: ObservableObject {
         // orgId follows the org-selection rule (contract/cases/org-selection.json),
         // never the raw cookie: `lastActiveOrg` may name an api-only org, or one this
         // account is not a member of, and writing it blind overwrites an orgId that
-        // was resolved correctly. When /api/account is unreachable the stored orgId is
+        // was resolved correctly. Without a usable cookie org the stored one stays, as long
+        // as the account still chats in it. When /api/account is unreachable the stored orgId is
         // left untouched — the new key is still worth saving, and `.active` is what
         // lets `refreshAll` (which skips `.expired`) retry at all.
         var orgUnresolved = false
@@ -702,7 +707,7 @@ final class DashboardViewModel: ObservableObject {
             if updated.accountUuid == nil { updated.accountUuid = info.uuid }
             if updated.email == nil { updated.email = info.email }
             if let orgId = AccountIdentity.resolveOrgId(
-                lastActiveOrg: cookies.orgId, memberships: info.memberships) {
+                lastActiveOrg: cookies.orgId, storedOrgId: account.orgId, memberships: info.memberships) {
                 updated.orgId = orgId
             } else {
                 orgUnresolved = true
@@ -925,8 +930,8 @@ final class DashboardViewModel: ObservableObject {
     // MARK: - Active Claude Code Account
 
     func isActiveClaudeCodeAccount(_ state: AccountUsageState) -> Bool {
-        guard let active = activeClaudeCodeEmail else { return false }
-        return state.account.email == active
+        guard let active = activeClaudeCodeEmail, let email = state.account.email else { return false }
+        return email.caseInsensitiveCompare(active) == .orderedSame
     }
 
     // MARK: - Claude Code Switch
@@ -953,9 +958,12 @@ final class DashboardViewModel: ObservableObject {
 
     /// Every removal path (Settings, the account pane) goes through `AccountStore`, whose
     /// publisher lands in `syncStates`; the vault copies of removed accounts are dropped
-    /// there, in every profile.
-    private func forgetClaudeCodeLogins(of removed: Set<UUID>) {
-        for id in removed { profileCoordinator.forget(accountId: id) }
+    /// there, in every profile, and Claude Desktop's copy with them.
+    private func forgetLogins(of removed: Set<UUID>) {
+        for id in removed {
+            profileCoordinator.forget(accountId: id)
+            desktopSwitcher?.forget(accountId: id)
+        }
     }
 
     /// What every Switch button calls. While the account Claude Code uses now still has
@@ -1211,13 +1219,13 @@ final class DashboardViewModel: ObservableObject {
         } catch let error as DesktopSwitchError {
             noteDesktop(Self.desktopMessage(for: error, target: target, hasProfile: input != nil))
             await logDesktopSwitch(trigger: .manual, outcome: .failed, to: target, reason: "Manual switch",
-                             detail: "\(error)")
+                             detail: error.logName)
         } catch {
-            if let text = Self.provisionMessage(for: error, target: target) {
-                noteDesktop(text)
-            }
+            // No text: the user cancelled the browser wait, which is not logged.
+            guard let text = Self.provisionMessage(for: error, target: target) else { return }
+            noteDesktop(text)
             await logDesktopSwitch(trigger: .manual, outcome: .failed, to: target, reason: "Manual switch",
-                             detail: "\(error)")
+                             detail: text)
         }
     }
 
@@ -1296,7 +1304,7 @@ final class DashboardViewModel: ObservableObject {
                              reason: "Desktop look-ahead", detail: nil)
         } catch {
             await logDesktopSwitch(trigger: .auto, outcome: .failed, to: target,
-                             reason: "Desktop look-ahead", detail: "\(error)")
+                             reason: "Desktop look-ahead", detail: (error as? DesktopSwitchError)?.logName ?? "\(error)")
         }
         refreshDesktopDiffers()
     }
@@ -1415,6 +1423,8 @@ final class DashboardViewModel: ObservableObject {
     /// Alert text for a failed provision; nil when the user cancelled (no alert).
     static func provisionMessage(for error: Error, target: Account) -> String? {
         let name = target.email ?? target.name
+        // A Cancel after the redirect ends the code exchange instead of the wait.
+        if error is CancellationError || (error as? URLError)?.code == .cancelled { return nil }
         if let callback = error as? OAuthCallbackError {
             switch callback {
             case .cancelled: return nil
@@ -1575,7 +1585,7 @@ final class DashboardViewModel: ObservableObject {
 
     private func syncStates(with accounts: [Account]) {
         let existingMap = Dictionary(uniqueKeysWithValues: accountStates.map { ($0.id, $0) })
-        forgetClaudeCodeLogins(of: Set(existingMap.keys).subtracting(accounts.map(\.id)))
+        forgetLogins(of: Set(existingMap.keys).subtracting(accounts.map(\.id)))
         accountStates = accounts.map { account in
             if let existing = existingMap[account.id] {
                 return AccountUsageState(

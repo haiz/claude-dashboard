@@ -82,7 +82,8 @@ final class ResetReminderTests: XCTestCase {
         var usage = UsageData(fiveHour: UsageLimit(utilization: 0, resetsAt: nil),
                               sevenDay: UsageLimit(utilization: seven, resetsAt: Date() + 5 * 86_400))
         usage.resetGrants = [ResetGrant(kind: .full, resetsLeft: 1, endsAt: Date() + 3 * 86_400)]
-        return AccountUsageState(id: account.id, account: account, usage: usage, error: error)
+        return AccountUsageState(id: account.id, account: account, usage: usage, error: error,
+                                 consecutiveFailures: error == nil ? 0 : 1)
     }
 
     func testOnlyFreshActiveAccountsThatAreDueAreAnnounced() throws {
@@ -94,10 +95,10 @@ final class ResetReminderTests: XCTestCase {
         XCTAssertEqual(sent.map(\.name), ["due@x.com"])
 
         // A failed refresh keeps it; the press (7d back at 0) withdraws it.
-        vm.accountStates[0].error = "HTTP 500"
+        vm.accountStates[0].consecutiveFailures = 1
         vm.remindFreeResets()
         XCTAssertEqual(withdrawn, [])
-        vm.accountStates[0].error = nil
+        vm.accountStates[0].consecutiveFailures = 0
         vm.accountStates[0].usage?.resetGrants = []
         vm.remindFreeResets()
         XCTAssertEqual(withdrawn, [vm.accountStates[0].id])

@@ -98,9 +98,9 @@ fn new_account_id() -> String {
 }
 
 /// Validates a pasted key over the network, then adds or repairs the account
-/// under the store lock. An unaccepted key writes nothing. A new account joins
+/// under the store lock. `on_saved` gets the id of the added or repaired account. An unaccepted key writes nothing. A new account joins
 /// `profile_ids` (Default when empty); a repaired one stays in the profiles it is in.
-pub fn add_from_session_key(session_key: &str, profile_ids: &[String]) -> AddOutcome {
+pub fn add_from_session_key(session_key: &str, profile_ids: &[String], on_saved: impl FnOnce(String)) -> AddOutcome {
     let Some(key) = trimmed_key(session_key) else {
         return AddOutcome::EmptyKey;
     };
@@ -113,6 +113,7 @@ pub fn add_from_session_key(session_key: &str, profile_ids: &[String]) -> AddOut
         .unwrap_or_default();
 
     let mut outcome = AddOutcome::NotAccepted;
+    let mut saved_id = None;
     let saved = crate::profiles::get().add_accounts(profile_ids, || {
         let _lock = store::lock_store().map_err(|e| e.to_string())?;
         let (mut accounts, _) = store::load_accounts_for_write().map_err(|e| e.to_string())?;
@@ -120,6 +121,10 @@ pub fn add_from_session_key(session_key: &str, profile_ids: &[String]) -> AddOut
         if applied != IntakeOutcome::RejectNoChatOrg {
             store::save_accounts(&accounts).map_err(|e| e.to_string())?;
         }
+        saved_id = match &applied {
+            IntakeOutcome::Added { account_id, .. } | IntakeOutcome::Updated { account_id, .. } => Some(account_id.clone()),
+            IntakeOutcome::RejectNoChatOrg => None,
+        };
         let new = match &applied {
             IntakeOutcome::Added { account_id, .. } => vec![account_id.clone()],
             _ => Vec::new(),
@@ -128,7 +133,12 @@ pub fn add_from_session_key(session_key: &str, profile_ids: &[String]) -> AddOut
         Ok::<_, String>(new)
     });
     match saved {
-        Ok(_) => outcome,
+        Ok(_) => {
+            if let Some(id) = saved_id {
+                on_saved(id);
+            }
+            outcome
+        }
         Err(e) => AddOutcome::StoreError(e),
     }
 }
@@ -343,7 +353,7 @@ pub fn detect_accounts(
             }
         };
         // The org to poll; never an identity (contract/cases/org-selection.json).
-        let Some(org_id) = resolve_org_id(s.org_id.as_deref(), &info.memberships) else {
+        let Some(org_id) = resolve_org_id(s.org_id.as_deref(), None, &info.memberships) else {
             skipped.push(ScanOutcome::NoChatOrg { profile });
             continue;
         };
@@ -496,7 +506,7 @@ mod tests {
 
     #[test]
     fn empty_key_is_rejected() {
-        assert_eq!(add_from_session_key("   ", &[]), AddOutcome::EmptyKey);
+        assert_eq!(add_from_session_key("   ", &[], |_| panic!("nothing was saved")), AddOutcome::EmptyKey);
     }
 
     #[test]
@@ -509,7 +519,7 @@ mod tests {
         std::env::set_var("APPDATA", dir.path());
         std::env::set_var("LOCALAPPDATA", dir.path());
 
-        let out = add_from_session_key("sk-bad", &[]);
+        let out = add_from_session_key("sk-bad", &[], |_| panic!("nothing was saved"));
 
         assert_eq!(out, AddOutcome::NotAccepted);
         assert!(

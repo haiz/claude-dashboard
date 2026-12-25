@@ -34,6 +34,15 @@ enum TimeRangePreset: String, CaseIterable, Identifiable {
     }
 }
 
+/// A one-time order to an `InteractiveChartContainer` to move its window: to `range`, or, when it
+/// is nil, back to the last preset ending now.
+///
+///     ChartRangeRequest(range: cycle.chartRange)   // each request differs, even for one range
+struct ChartRangeRequest: Equatable {
+    let id = UUID()
+    let range: ClosedRange<Date>?
+}
+
 // MARK: - InteractiveChartContainer
 
 struct InteractiveChartContainer<ChartContent: View, ToolbarExtra: View>: View {
@@ -57,12 +66,16 @@ struct InteractiveChartContainer<ChartContent: View, ToolbarExtra: View>: View {
     /// Whether the window should auto-advance to `now` on each `liveTick`. Callers set
     /// this to false while showing a frozen/historical view (e.g. a selected cycle).
     let autoFollowsLiveEdge: Bool
+    /// A new request moves the window once; the user can pan, zoom or pick a preset from there.
+    let rangeRequest: ChartRangeRequest?
 
     // MARK: State
 
     @State private var visibleRange: ClosedRange<Date>
     @State private var mode: InteractionMode = .pan
     @State private var selectedPreset: TimeRangePreset?
+    /// The preset picked last, also while a pan, a zoom or a request holds another range.
+    @State private var lastPreset: TimeRangePreset
     @State private var dragStartRange: ClosedRange<Date>?
     @State private var zoomSelectionRange: (start: CGFloat, end: CGFloat)?
 
@@ -75,6 +88,7 @@ struct InteractiveChartContainer<ChartContent: View, ToolbarExtra: View>: View {
         isInteractionDisabled: Bool = false,
         liveTick: Date,
         autoFollowsLiveEdge: Bool,
+        rangeRequest: ChartRangeRequest? = nil,
         showsAverageRate: Bool = true,
         averageRateProvider: ((ClosedRange<Date>, [UsageLogEntry]) -> Double?)? = nil,
         rangeLabel: ((ClosedRange<Date>) -> (time: String, usage: String?))? = nil,
@@ -87,6 +101,7 @@ struct InteractiveChartContainer<ChartContent: View, ToolbarExtra: View>: View {
         self.isInteractionDisabled = isInteractionDisabled
         self.liveTick = liveTick
         self.autoFollowsLiveEdge = autoFollowsLiveEdge
+        self.rangeRequest = rangeRequest
         self.showsAverageRate = showsAverageRate
         self.averageRateProvider = averageRateProvider
         self.rangeLabel = rangeLabel
@@ -96,6 +111,7 @@ struct InteractiveChartContainer<ChartContent: View, ToolbarExtra: View>: View {
 
         _visibleRange = State(initialValue: initialPreset.range(endingAt: Date()))
         _selectedPreset = State(initialValue: initialPreset)
+        _lastPreset = State(initialValue: initialPreset)
     }
 
     // MARK: Body
@@ -106,6 +122,9 @@ struct InteractiveChartContainer<ChartContent: View, ToolbarExtra: View>: View {
             chartArea
         }
         .onChange(of: liveTick) { _ in handleLiveTick() }
+        .onChange(of: rangeRequest) { request in
+            if let request { follow(request) }
+        }
     }
 
     /// Reacts to a data refresh: slides the window to end at `now` while following the
@@ -366,9 +385,20 @@ struct InteractiveChartContainer<ChartContent: View, ToolbarExtra: View>: View {
 
     // MARK: - Helpers
 
+    private func follow(_ request: ChartRangeRequest) {
+        guard let range = request.range else {
+            applyPreset(lastPreset)
+            return
+        }
+        visibleRange = range
+        selectedPreset = nil
+        onRangeChanged(range)
+    }
+
     private func applyPreset(_ preset: TimeRangePreset) {
         visibleRange = preset.range(endingAt: Date())
         selectedPreset = preset
+        lastPreset = preset
         onRangeChanged(visibleRange)
     }
 }

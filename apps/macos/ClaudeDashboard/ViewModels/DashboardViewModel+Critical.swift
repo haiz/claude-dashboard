@@ -6,7 +6,7 @@ extension DashboardViewModel {
 
     /// A stale fetch or an account that is not active gets its weekly reset and no advice.
     func resetPlan(for state: AccountUsageState, now: Date = Date()) -> ResetPlan {
-        guard state.error == nil, state.account.status == .active else {
+        guard state.isFresh, state.account.status == .active else {
             return .week(state.usage?.sevenDay.resetsAt)
         }
         return ResetPlanner.plan(state.usage, params: criticalParameters, now: now)
@@ -14,7 +14,7 @@ extension DashboardViewModel {
 
     /// `.none` for a stale fetch or an account that is not active.
     func criticalAssessment(for state: AccountUsageState, now: Date = Date()) -> CriticalAssessment {
-        guard state.error == nil, state.account.status == .active else { return .none }
+        guard state.isFresh, state.account.status == .active else { return .none }
         return CriticalPlanner.assess(state.usage, deadline: resetPlan(for: state, now: now).deadline,
                                       params: criticalParameters, now: now)
     }
@@ -30,7 +30,7 @@ extension DashboardViewModel {
     func remindFreeResets(now: Date = Date()) {
         var due: [ResetReminder.Item] = []
         var notDue: [UUID] = []
-        for state in accountStates where state.usage != nil && state.error == nil && state.account.status == .active {
+        for state in accountStates where state.usage != nil && state.isFresh && state.account.status == .active {
             if case .useNow(let before)? = resetPlan(for: state, now: now).advice {
                 due.append(.init(accountId: state.id, name: state.account.shownEmail ?? state.account.shownName, before: before))
             } else {

@@ -33,7 +33,8 @@ pub struct ProfilesUi {
     /// `.claude-*` folders Settings > Profiles offers.
     pub folders: Vec<FolderCandidate>,
     pub folder_error: Option<String>,
-    pub importing: Option<String>,
+    /// The folders being added now.
+    pub importing: BTreeSet<String>,
     /// The launch line was just copied.
     pub copied: bool,
 }
@@ -57,8 +58,8 @@ impl Dash {
     }
 }
 
-/// After any change to the profiles: every profile re-reads its login state, then auto switch
-/// runs on the current rows and everything redraws.
+/// After any change to the profiles: every profile re-reads its login state and everything
+/// redraws. Auto switch waits for the next refresh, as on macOS.
 fn changed(cx: &mut App) {
     with(cx, |d, _| {
         let profiles = profiles::get().store().profiles();
@@ -226,14 +227,14 @@ pub fn decline_folder(path: &str) {
 
 pub fn import_folder(cx: &mut App, path: String) {
     with(cx, |d, _| {
-        d.profiles.importing = Some(path.clone());
+        d.profiles.importing.insert(path.clone());
         d.profiles.folder_error = None;
     });
     std::thread::spawn(move || {
         let error = profiles::get().import_folder(&path).err().map(|_| format!("Could not add {}.", profiles::short_folder(&path)));
         post(move |cx| {
             with(cx, |d, _| {
-                d.profiles.importing = None;
+                d.profiles.importing.remove(&path);
                 d.profiles.folder_error = error;
             });
             changed(cx);
@@ -323,7 +324,10 @@ pub fn remove_account(cx: &mut App, id: String, profile_id: String) {
             let result = profiles::get().confirm_removal(&id, &profile_id, &prompt, &accounts);
             post(move |cx| {
                 app::cc_set_switching(cx, false);
+                // Claude Code moved to the replacement: show it, as after a Switch.
+                let switched = matches!(result, Removal::Removed(Some(_)));
                 if let Removal::Removed(Some(m)) | Removal::Stopped(m) = result {
+                    with(cx, |d, _| d.flow.scroll_top = switched);
                     app::cc_message(cx, &m);
                 }
                 changed(cx);
@@ -343,7 +347,7 @@ fn edit(cx: &mut App, profile_id: &str, f: impl FnOnce(&mut ProfileAutoSwitchSet
 /// Turning it on near a limit acts now, not at the next refresh.
 pub fn set_auto_switch(cx: &mut App, profile_id: &str, on: bool) {
     edit(cx, profile_id, |s| s.is_enabled = on);
-    nudge(Nudge::Local);
+    nudge(if on { Nudge::Evaluate } else { Nudge::Local });
 }
 
 pub fn set_five_hour(cx: &mut App, profile_id: &str, v: i64) {
@@ -365,16 +369,18 @@ pub fn set_widget_toggle(cx: &mut App, profile_id: &str, on: bool) {
 /// The bolt (macOS `togglePriority`): a tick runs auto switch now, on the current rows.
 pub fn toggle_home(cx: &mut App, id: &str, profile_id: &str) {
     let Some(row) = dash().read(cx).rows.iter().find(|r| r.account_id == id).cloned() else { return };
-    profiles::get().toggle_home(&row, profile_id, unix_now());
+    let c = profiles::get();
+    c.toggle_home(&row, profile_id, unix_now());
     with(cx, |_, _| ());
-    nudge(Nudge::Local);
+    let home = c.store().profile(profile_id).and_then(|p| p.auto_switch.priority_account_id);
+    nudge(if home.as_deref() == Some(id) { Nudge::Evaluate } else { Nudge::Local });
 }
 
 /// "Exclude from Auto Switch": excluding also unticks the home account.
 pub fn set_excluded(cx: &mut App, id: &str, on: bool, profile_id: &str) {
     profiles::get().set_excluded(id, on, profile_id);
     with(cx, |_, _| ());
-    nudge(Nudge::Local);
+    nudge(Nudge::Evaluate);
 }
 
 /// The profile the Add Account wizard starts with ticked: the open profile page's, else the

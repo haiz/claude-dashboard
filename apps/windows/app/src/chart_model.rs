@@ -2,7 +2,7 @@
 //! rules, day bands), axis ticks and hover hit-testing. All geometry comes
 //! from `claude_dashboard_core::chart`.
 
-use claude_dashboard_core::chart::{segments, Entry, Range, Scale, WindowSummary, Y_TICKS};
+use claude_dashboard_core::chart::{instant_at, Entry, Offset, Range, Scale, WindowSummary, Y_TICKS};
 use claude_dashboard_core::store::SeriesPoint;
 
 /// (x ticks as (pixel, label), y gridlines as (value, pixel)).
@@ -75,19 +75,27 @@ pub fn format_stamp(ms: f64) -> String {
     format!("{day} {} {hour:02}:{minute:02}", MONTHS[month])
 }
 
+/// [`format_stamp`] of an instant, on the local clock of that day.
+pub fn local_stamp(ms: f64, offset: Offset) -> String {
+    format_stamp(ms + offset(ms))
+}
+
+/// The local calendar day (a day number) an instant falls on.
+pub fn local_day(ms: f64, offset: Offset) -> f64 {
+    ((ms + offset(ms)) / DAY_MS).floor()
+}
+
 /// The History toolbar's range label (macOS `ChartWindowSummary.label`), as two parts drawn
 /// in different styles: time ("14:02 → now", "7 Nov 09:00 → 7 Nov 14:00") and usage
 /// ("2% → 9%", empty when hidden). A time on another local day than `now_ms` gets its day
-/// and month. `local_offset_ms` shifts UTC ms to the wall clock.
-pub fn range_label(range: Range, summary: &WindowSummary, now_ms: f64, local_offset_ms: f64) -> (String, String) {
-    let today = ((now_ms + local_offset_ms) / DAY_MS).floor();
+/// and month.
+pub fn range_label(range: Range, summary: &WindowSummary, now_ms: f64, offset: Offset) -> (String, String) {
     let stamp = |ms: f64| {
-        let local = ms + local_offset_ms;
-        if (local / DAY_MS).floor() == today {
-            let (_, _, hour, minute) = civil(local);
+        if local_day(ms, offset) == local_day(now_ms, offset) {
+            let (_, _, hour, minute) = civil(ms + offset(ms));
             format!("{hour:02}:{minute:02}")
         } else {
-            format_stamp(local)
+            local_stamp(ms, offset)
         }
     };
     let end = if summary.end_is_now { "now".to_string() } else { stamp(range.to_ms) };
@@ -111,7 +119,7 @@ pub fn window_span_ms(window: i64) -> Option<f64> {
 
 /// macOS `axisLabel`: "3PM" for ranges up to 6 h, else "Oct 17" at midnight
 /// and "Oct 17 3PM" otherwise (`local_ms` = wall clock of the mark).
-fn axis_label(local_ms: f64, span_ms: f64) -> String {
+pub fn axis_label(local_ms: f64, span_ms: f64) -> String {
     let (day, month, hour, _) = civil(local_ms);
     let h12 = match hour % 12 {
         0 => 12,
@@ -130,29 +138,30 @@ fn axis_label(local_ms: f64, span_ms: f64) -> String {
 
 /// macOS `axisMarkDates`: hourly marks up to 6 h; else each local midnight,
 /// plus local noon when the range is at most 7 days. Returns (utc ms, label).
-pub fn axis_marks(range: Range, local_offset_ms: f64) -> Vec<(f64, String)> {
+pub fn axis_marks(range: Range, offset: Offset) -> Vec<(f64, String)> {
     let span = range.to_ms - range.from_ms;
     let mut out = Vec::new();
     if span <= 6.0 * HOUR_MS {
-        let mut t =
-            ((range.from_ms + local_offset_ms) / HOUR_MS).floor() * HOUR_MS - local_offset_ms;
+        let first = offset(range.from_ms);
+        let mut t = ((range.from_ms + first) / HOUR_MS).floor() * HOUR_MS - first;
         if t < range.from_ms {
             t += HOUR_MS;
         }
         while t <= range.to_ms {
-            out.push((t, axis_label(t + local_offset_ms, span)));
+            out.push((t, axis_label(t + offset(t), span)));
             t += HOUR_MS;
         }
     } else {
-        let mut day =
-            ((range.from_ms + local_offset_ms) / DAY_MS).floor() * DAY_MS - local_offset_ms;
-        while day <= range.to_ms {
-            if day >= range.from_ms {
-                out.push((day, axis_label(day + local_offset_ms, span)));
+        // `day` and `noon` are wall clocks; each has its own offset.
+        let mut day = local_day(range.from_ms, offset) * DAY_MS;
+        while instant_at(day, offset) <= range.to_ms {
+            let midnight = instant_at(day, offset);
+            if midnight >= range.from_ms {
+                out.push((midnight, axis_label(day, span)));
             }
-            let noon = day + 12.0 * HOUR_MS;
+            let noon = instant_at(day + 12.0 * HOUR_MS, offset);
             if span <= 7.0 * DAY_MS && noon >= range.from_ms && noon <= range.to_ms {
-                out.push((noon, axis_label(noon + local_offset_ms, span)));
+                out.push((noon, axis_label(day + 12.0 * HOUR_MS, span)));
             }
             day += DAY_MS;
         }
@@ -227,13 +236,13 @@ pub fn rects_path(spans: &[(f64, f64)], top: f64, bottom: f64) -> String {
 /// macOS `chartDayBands`: local days from the one holding the first sample
 /// up to the last sample, numbered from 0; only the odd ones are shaded, so
 /// those are returned as (start ms, end ms).
-pub fn day_bands(first_ms: f64, last_ms: f64, local_offset_ms: f64) -> Vec<(f64, f64)> {
+pub fn day_bands(first_ms: f64, last_ms: f64, offset: Offset) -> Vec<(f64, f64)> {
     let mut out = Vec::new();
-    let mut day = ((first_ms + local_offset_ms) / DAY_MS).floor() * DAY_MS - local_offset_ms;
+    let mut day = local_day(first_ms, offset) * DAY_MS;
     let mut index = 0;
-    while day < last_ms {
+    while instant_at(day, offset) < last_ms {
         if index % 2 == 1 {
-            out.push((day, day + DAY_MS));
+            out.push((instant_at(day, offset), instant_at(day + DAY_MS, offset)));
         }
         day += DAY_MS;
         index += 1;
@@ -327,31 +336,27 @@ fn push_monotone(out: &mut String, pts: &[(f64, f64)]) {
     }
 }
 
-/// Path commands for one series: one monotone-cubic subpath per
-/// `core::chart::segments` segment (it breaks at resets). Empty -> "".
+/// Path commands for one series: one monotone-cubic line through every entry,
+/// resets included, as macOS draws it. Empty -> "".
 pub fn series_path(entries: &[Entry], scale: &Scale) -> String {
     let mut out = String::new();
-    for seg in segments(entries) {
-        let pts: Vec<(f64, f64)> = seg
-            .iter()
-            .map(|p| (scale.x(p.ms), scale.y(p.value)))
-            .collect();
-        push_monotone(&mut out, &pts);
-    }
+    let pts: Vec<(f64, f64)> = entries
+        .iter()
+        .map(|p| (scale.x(p.ms), scale.y(p.value)))
+        .collect();
+    push_monotone(&mut out, &pts);
     out
 }
 
-/// X ticks `(pixel, label)` and Y gridlines `(value, pixel)`. Labels are
-/// rendered after shifting by `local_offset_ms` (a single offset, so a range
-/// crossing a DST change may be off by an hour on one side).
+/// X ticks `(pixel, label)` and Y gridlines `(value, pixel)`.
 pub fn axis_ticks(
     range: Range,
     scale: &Scale,
     max_ticks: usize,
-    local_offset_ms: f64,
+    offset: Offset,
 ) -> AxisTicks {
     // macOS marks, thinned evenly to what fits (SwiftUI Charts hides overlaps).
-    let marks = axis_marks(range, local_offset_ms);
+    let marks = axis_marks(range, offset);
     let stride = marks.len().div_ceil(max_ticks.max(1)).max(1);
     let xs = marks
         .into_iter()
@@ -378,6 +383,12 @@ pub fn points_to_entries(points: &[SeriesPoint]) -> Vec<Entry> {
         .collect()
 }
 
+/// The clock of the chart tests.
+#[cfg(test)]
+pub(crate) fn utc(_: f64) -> f64 {
+    0.0
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -387,13 +398,13 @@ mod tests {
         let now = 1_762_610_400_000.0;
         let live = Range { from_ms: now - 5.0 * HOUR_MS, to_ms: now };
         let up = WindowSummary { end_is_now: true, start_pct: Some(2), end_pct: Some(9) };
-        assert_eq!(range_label(live, &up, now, 0.0), ("09:00 \u{2192} now".into(), "2% \u{2192} 9%".into()));
+        assert_eq!(range_label(live, &up, now, utc), ("09:00 \u{2192} now".into(), "2% \u{2192} 9%".into()));
         let flat = WindowSummary { end_is_now: true, start_pct: None, end_pct: None };
-        assert_eq!(range_label(live, &flat, now, 0.0), ("09:00 \u{2192} now".into(), String::new()));
+        assert_eq!(range_label(live, &flat, now, utc), ("09:00 \u{2192} now".into(), String::new()));
         let past = Range { from_ms: now - 30.0 * HOUR_MS, to_ms: now - 25.0 * HOUR_MS };
         let old = WindowSummary { end_is_now: false, start_pct: None, end_pct: None };
-        assert_eq!(range_label(past, &old, now, 0.0).0, "7 Nov 08:00 \u{2192} 7 Nov 13:00");
-        assert_eq!(range_label(past, &old, now, 7.0 * HOUR_MS).0, "7 Nov 15:00 \u{2192} 7 Nov 20:00", "UTC+7 wall clock");
+        assert_eq!(range_label(past, &old, now, utc).0, "7 Nov 08:00 \u{2192} 7 Nov 13:00");
+        assert_eq!(range_label(past, &old, now, |_| 7.0 * HOUR_MS).0, "7 Nov 15:00 \u{2192} 7 Nov 20:00", "UTC+7 wall clock");
         assert_eq!((window_span_ms(0), window_span_ms(1), window_span_ms(3)), (Some(5.0 * HOUR_MS), Some(7.0 * DAY_MS), None));
     }
 
@@ -519,7 +530,7 @@ mod tests {
     fn day_bands_shade_every_other_local_day() {
         let day = 1_792_195_200_000.0; // 2026-10-17 00:00 UTC
                                        // 3.5 days of samples from 06:00: days 0..3, shaded 1 and 3.
-        let b = day_bands(day + 6.0 * HOUR_MS, day + 3.5 * DAY_MS, 0.0);
+        let b = day_bands(day + 6.0 * HOUR_MS, day + 3.5 * DAY_MS, utc);
         assert_eq!(
             b,
             vec![
@@ -528,11 +539,10 @@ mod tests {
             ]
         );
         // The local offset moves the day boundary (UTC+2: midnight at 22:00 UTC).
-        let off = 2.0 * HOUR_MS;
-        let b = day_bands(day, day + 2.0 * DAY_MS, off);
-        assert_eq!(b[0].0, day + DAY_MS - off);
+        let b = day_bands(day, day + 2.0 * DAY_MS, |_| 2.0 * HOUR_MS);
+        assert_eq!(b[0].0, day + DAY_MS - 2.0 * HOUR_MS);
         // Within one day nothing is shaded.
-        assert!(day_bands(day + HOUR_MS, day + 2.0 * HOUR_MS, 0.0).is_empty());
+        assert!(day_bands(day + HOUR_MS, day + 2.0 * HOUR_MS, utc).is_empty());
     }
 
     #[test]
@@ -556,10 +566,12 @@ mod tests {
     }
 
     #[test]
-    fn path_reset_breaks_line() {
+    fn path_reset_keeps_one_line() {
+        // As macOS: the line drops to the 0% reset point and climbs from it.
         let (_, s) = scale();
         let p = series_path(&[e(1.0, 50.0), e(2.0, 60.0), e(3.0, 0.0), e(4.0, 5.0)], &s);
-        assert_eq!(p.matches("M ").count(), 2, "{p}");
+        assert_eq!((p.matches("M ").count(), p.matches(" C ").count()), (1, 3), "{p}");
+        assert_eq!(cubics(&p)[1][5], s.y(0.0), "{p}");
     }
 
     #[test]
@@ -580,7 +592,7 @@ mod tests {
     #[test]
     fn ticks() {
         let (r, s) = scale();
-        let (xs, ys) = axis_ticks(r, &s, 5, 2.0 * HOUR_MS);
+        let (xs, ys) = axis_ticks(r, &s, 5, |_| 2.0 * HOUR_MS);
         assert_eq!(ys.len(), Y_TICKS.len());
         assert_eq!(ys[0], (0.0, s.y(0.0)));
         assert!(!xs.is_empty() && xs.len() <= 5);
@@ -595,25 +607,25 @@ mod tests {
             from_ms: day + 13.0 * HOUR_MS + 5.0 * 60_000.0,
             to_ms: day + 16.0 * HOUR_MS,
         };
-        assert_eq!(labels(axis_marks(r, 0.0)), ["2PM", "3PM", "4PM"]);
+        assert_eq!(labels(axis_marks(r, utc)), ["2PM", "3PM", "4PM"]);
         // 12AM wrap.
         let r = Range {
             from_ms: day - HOUR_MS / 2.0,
             to_ms: day + 3.0 * HOUR_MS,
         };
-        assert_eq!(axis_marks(r, 0.0)[0].1, "12AM");
+        assert_eq!(axis_marks(r, utc)[0].1, "12AM");
         // 24h: midnight "MMM d" + noon "MMM d hA".
         let r = Range {
             from_ms: day - 6.0 * HOUR_MS,
             to_ms: day + 18.0 * HOUR_MS,
         };
-        assert_eq!(labels(axis_marks(r, 0.0)), ["Oct 17", "Oct 17 12PM"]);
+        assert_eq!(labels(axis_marks(r, utc)), ["Oct 17", "Oct 17 12PM"]);
         // Over 7 days: midnights only.
         let r = Range {
             from_ms: day,
             to_ms: day + 10.0 * 86_400_000.0,
         };
-        let m = axis_marks(r, 0.0);
+        let m = axis_marks(r, utc);
         assert_eq!(m.len(), 11);
         assert_eq!(m[1].1, "Oct 18");
         // The local offset moves the day boundary (UTC+2).
@@ -621,9 +633,31 @@ mod tests {
             from_ms: day,
             to_ms: day + 86_400_000.0,
         };
-        let m = labels(axis_marks(r, 2.0 * HOUR_MS));
+        let m = labels(axis_marks(r, |_| 2.0 * HOUR_MS));
         assert_eq!(m[0], "Oct 17 12PM");
         assert_eq!(m[1], "Oct 18");
+    }
+
+    #[test]
+    fn each_time_uses_its_own_offset_across_a_clock_change() {
+        // Berlin, 2026-03-29: UTC+1 until 01:00 UTC, then UTC+2.
+        const DAY: f64 = 1_774_742_400_000.0; // 2026-03-29 00:00 UTC
+        let berlin: Offset = |ms| if ms < DAY + HOUR_MS { HOUR_MS } else { 2.0 * HOUR_MS };
+        let r = Range { from_ms: DAY - 12.0 * HOUR_MS, to_ms: DAY + 36.0 * HOUR_MS };
+        let marks: Vec<(f64, String)> =
+            axis_marks(r, berlin).into_iter().map(|(t, l)| ((t - DAY) / HOUR_MS, l)).collect();
+        let want = [(-1.0, "Mar 29"), (10.0, "Mar 29 12PM"), (22.0, "Mar 30"), (34.0, "Mar 30 12PM")];
+        assert_eq!(marks, want.map(|(t, l)| (t, l.to_string())));
+        // The day of the change lasts 23 hours.
+        assert_eq!(day_bands(r.from_ms, r.to_ms, berlin), [(DAY - HOUR_MS, DAY + 22.0 * HOUR_MS)]);
+        assert_eq!(local_stamp(DAY, berlin), "29 Mar 01:00");
+        assert_eq!(local_stamp(DAY + 2.0 * HOUR_MS, berlin), "29 Mar 04:00");
+        let summary = WindowSummary { end_is_now: false, start_pct: None, end_pct: None };
+        let now = DAY + 20.0 * HOUR_MS;
+        assert_eq!(
+            range_label(Range { from_ms: DAY, to_ms: DAY + 2.0 * HOUR_MS }, &summary, now, berlin).0,
+            "01:00 \u{2192} 04:00"
+        );
     }
 
     #[test]

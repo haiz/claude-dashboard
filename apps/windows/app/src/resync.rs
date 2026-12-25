@@ -67,9 +67,29 @@ pub fn open_login_page(browser: &Browser, profile_dir: &str) -> bool {
 /// The card's text once the login page is open (macOS `openLoginPage`).
 pub fn opened_message(browser: &Browser, profile: &str) -> String {
     format!(
-        "Opened {} profile \"{profile}\" on claude.ai. Log in there, then press Re-sync.",
+        "Opened {} Browser profile \"{profile}\" on claude.ai. Log in there, then press Re-sync.",
         browser.display_name()
     )
+}
+
+/// The card's text when claude.ai rejects the key a Re-sync read.
+fn rejected_message(browser: &Browser, profile: &str) -> String {
+    format!(
+        "Re-sync read a session key, but claude.ai rejected it. \
+         Log in to claude.ai again in {} Browser profile \"{profile}\", then re-sync.",
+        browser.display_name()
+    )
+}
+
+/// What the card of `account_id`, just re-synced, says if the refresh that follows still finds its
+/// session rejected (macOS `reportRejectedKeys`). `None` for an account no profile is read for.
+pub fn rejected_after_refresh(account_id: &str) -> Option<String> {
+    let account = store::load_accounts().ok()?.into_iter().find(|a| a.id == account_id)?;
+    let sources = extension_sources::load(&extension_sources::sources_path()).unwrap_or_default();
+    match kind_of(&account, &sources) {
+        AccountKind::Scanned { browser, profile, .. } => Some(rejected_message(&browser, &profile)),
+        AccountKind::Extension { .. } | AccountKind::PastedKey => None,
+    }
 }
 
 /// Why `/api/account` gave no identity for a freshly read key.
@@ -121,7 +141,7 @@ impl ResyncEnv for RealResyncEnv {
 /// `DashboardViewModel.differentAccountMessage`.
 ///
 /// `different_account_message("Google Chrome", "Work", Some("b@x.com"), Some("a@x.com"))` is
-/// "Re-sync stopped. Google Chrome profile \"Work\" is now signed in as b@x.com. Sign it back
+/// "Re-sync stopped. Google Chrome Browser profile \"Work\" is now signed in as b@x.com. Sign it back
 /// in as a@x.com, or remove this account and add b@x.com from Settings > Accounts."
 pub fn different_account_message(
     browser: &str,
@@ -135,7 +155,7 @@ pub fn different_account_message(
     });
     let add = signed_in.map_or("add that account".to_string(), |e| format!("add {e}"));
     format!(
-        "Re-sync stopped. {browser} profile \"{profile}\" is now signed in {who}. \
+        "Re-sync stopped. {browser} Browser profile \"{profile}\" is now signed in {who}. \
          {back}, or remove this account and {add} from Settings > Accounts."
     )
 }
@@ -178,7 +198,7 @@ pub fn resync(account_id: &str, env: &dyn ResyncEnv) -> ResyncOutcome {
             Err(ResyncReadError::NoSession) => {
                 return ResyncOutcome::NeedsLogin {
                     reason: format!(
-                        "Re-sync failed. Open {} profile \"{}\" and login to claude.ai first.",
+                        "Re-sync failed. Open {} Browser profile \"{}\" and login to claude.ai first.",
                         browser.display_name(),
                         profile
                     ),
@@ -197,12 +217,7 @@ pub fn resync(account_id: &str, env: &dyn ResyncEnv) -> ResyncOutcome {
         Ok(info) => Some(info),
         Err(AccountFetchError::Rejected) => {
             return ResyncOutcome::NeedsLogin {
-                reason: format!(
-                    "Re-sync read a session key, but claude.ai rejected it. \
-                     Log in to claude.ai again in {} profile \"{}\", then re-sync.",
-                    browser.display_name(),
-                    profile
-                ),
+                reason: rejected_message(&browser, &profile),
                 browser,
                 profile_dir: account.chrome_profile_path.clone(),
                 profile,
@@ -243,8 +258,8 @@ pub fn resync(account_id: &str, env: &dyn ResyncEnv) -> ResyncOutcome {
     target.session_key = Some(store::encrypt_session_key(&key));
     target.status = AccountStatus::Active;
 
-    // The org follows the org-selection rule, never a raw cookie. The stored org
-    // is the fallback preference when the profile has no `lastActiveOrg` cookie.
+    // The org follows the org-selection rule, never a raw cookie: without a usable
+    // one the stored org stays, as long as the account still chats in it.
     // When /api/account was unreachable the stored org is untouched.
     let mut org_unresolved = false;
     if let Some(info) = &info {
@@ -254,13 +269,7 @@ pub fn resync(account_id: &str, env: &dyn ResyncEnv) -> ResyncOutcome {
         if target.email.is_none() {
             target.email = info.email.clone();
         }
-        match resolve_org_id(
-            cookie_org
-                .as_deref()
-                .filter(|s| !s.is_empty())
-                .or(target.org_id.as_deref()),
-            &info.memberships,
-        ) {
+        match resolve_org_id(cookie_org.as_deref(), target.org_id.as_deref(), &info.memberships) {
             Some(org) => target.org_id = Some(org),
             None => org_unresolved = true,
         }
@@ -433,27 +442,29 @@ mod tests {
     }
 
     #[test]
-    fn empty_cookie_org_falls_back_to_stored_org() {
+    fn an_unusable_cookie_org_falls_back_to_the_stored_org() {
         let _g = crate::testenv::lock();
         let mut a = account("s", AccountSource::Browser);
         a.org_id = Some("org-stored".into());
         let _d = setup(&[a], &[]);
-        let mut env = fake(Ok("sk-new"), "uuid-1");
-        env.cookie_org = Some(String::new());
-        assert_eq!(resync("s", &env), ResyncOutcome::Updated);
-        assert_eq!(stored("s").org_id.as_deref(), Some("org-stored"));
+        for cookie_org in ["", "org-the-account-left"] {
+            let mut env = fake(Ok("sk-new"), "uuid-1");
+            env.cookie_org = Some(cookie_org.into());
+            assert_eq!(resync("s", &env), ResyncOutcome::Updated);
+            assert_eq!(stored("s").org_id.as_deref(), Some("org-stored"), "cookie {cookie_org:?}");
+        }
     }
 
     #[test]
     fn different_account_message_names_both_accounts_or_falls_back() {
         assert_eq!(
             different_account_message("Google Chrome", "Work", Some("b@x.com"), Some("a@x.com")),
-            "Re-sync stopped. Google Chrome profile \"Work\" is now signed in as b@x.com. \
+            "Re-sync stopped. Google Chrome Browser profile \"Work\" is now signed in as b@x.com. \
              Sign it back in as a@x.com, or remove this account and add b@x.com from Settings > Accounts."
         );
         assert_eq!(
             different_account_message("Google Chrome", "Work", None, None),
-            "Re-sync stopped. Google Chrome profile \"Work\" is now signed in to a different Claude account. \
+            "Re-sync stopped. Google Chrome Browser profile \"Work\" is now signed in to a different Claude account. \
              Sign it back in to this account, or remove this account and add that account from Settings > Accounts."
         );
     }
@@ -495,7 +506,7 @@ mod tests {
         assert_eq!(
             resync("s", &env),
             ResyncOutcome::NeedsLogin {
-                reason: "Re-sync read a session key, but claude.ai rejected it. Log in to claude.ai again in Microsoft Edge profile \"Work\", then re-sync.".into(),
+                reason: "Re-sync read a session key, but claude.ai rejected it. Log in to claude.ai again in Microsoft Edge Browser profile \"Work\", then re-sync.".into(),
                 browser: Browser::Edge,
                 profile_dir: "Profile 2".into(),
                 profile: "Work".into(),
@@ -530,7 +541,7 @@ mod tests {
         assert_eq!(
             resync("s", &env),
             ResyncOutcome::NeedsLogin {
-                reason: "Re-sync failed. Open Microsoft Edge profile \"Work\" and login to claude.ai first.".into(),
+                reason: "Re-sync failed. Open Microsoft Edge Browser profile \"Work\" and login to claude.ai first.".into(),
                 browser: Browser::Edge,
                 profile_dir: "Profile 2".into(),
                 profile: "Work".into(),
@@ -616,7 +627,7 @@ mod tests {
     fn opened_message_names_the_browser_and_profile() {
         assert_eq!(
             opened_message(&Browser::Chrome, "Shared.Engineer"),
-            "Opened Google Chrome profile \"Shared.Engineer\" on claude.ai. Log in there, then press Re-sync."
+            "Opened Google Chrome Browser profile \"Shared.Engineer\" on claude.ai. Log in there, then press Re-sync."
         );
     }
 

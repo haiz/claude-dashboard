@@ -18,6 +18,7 @@ use crate::cc_switch::switcher::{Availability, SwitchError};
 use crate::critical::{assess, CriticalAssessment, CriticalLevel, CriticalParameters};
 use crate::model::AccountStatus;
 use crate::profiles::ProfileAutoSwitchSettings;
+use crate::reset_plan::plan_for_row;
 use crate::rows::{DisplayRow, WindowView};
 use crate::store::SeriesPoint;
 
@@ -168,7 +169,12 @@ impl AutoSwitchController {
                     Reason::Critical(level) => {
                         let kind = if level == CriticalLevel::High { "High critical" } else { "Critical" };
                         let waste = percent(target.as_ref().map_or(0.0, |t| t.critical.waste));
-                        format!("{kind} account's 5h window is free, {waste} of 7d would go unused")
+                        let loss = if target.as_ref().is_some_and(|t| t.reset_plan.is_due_by_reset()) {
+                            "would be left before its free reset should be used"
+                        } else {
+                            "would go unused"
+                        };
+                        format!("{kind} account's 5h window is free, {waste} of 7d {loss}")
                     }
                     Reason::Threshold(tier) => format!("{}, tier {tier}", self.trigger_text(active, settings)),
                 };
@@ -340,15 +346,20 @@ pub fn planner_account(
     params: &CriticalParameters,
     now: f64,
 ) -> Account {
-    // macOS keeps `error = "expired"` on an expired account: its numbers are stale.
+    // An expired account keeps its last numbers but no error: they are stale all the same.
     let is_fresh = r.error.is_none() && r.status != AccountStatus::Expired;
     let is_usable = r.status == AccountStatus::Active;
-    let critical =
-        if is_fresh && is_usable { assess(r.seven_day.as_ref(), params, now) } else { CriticalAssessment::NONE };
+    let reset_plan = plan_for_row(r, params, now);
+    let critical = if is_fresh && is_usable {
+        assess(r.seven_day.as_ref(), reset_plan.deadline, params, now)
+    } else {
+        CriticalAssessment::NONE
+    };
     Account {
         id: r.account_id.clone(),
         display_name: r.email.clone().unwrap_or_else(|| r.name.clone()),
         usage: usage_of(r),
+        reset_plan,
         availability,
         is_usable,
         is_active,
@@ -358,9 +369,9 @@ pub fn planner_account(
     }
 }
 
-/// The newest `NEAR_RESET_LOG_ROWS` 5h log rows, oldest first, for the near-reset rule.
+/// `UsageLogStore::series_before(id, 0, now + 1, NEAR_RESET_LOG_ROWS)` for the near-reset rule.
 pub fn log_points(series: &[SeriesPoint]) -> Vec<LogPoint> {
-    series[series.len().saturating_sub(NEAR_RESET_LOG_ROWS)..]
+    series
         .iter()
         .map(|p| LogPoint { t: p.t_unix, utilization: p.utilization, resets_at: p.resets_at_unix })
         .collect()
@@ -369,12 +380,14 @@ pub fn log_points(series: &[SeriesPoint]) -> Vec<LogPoint> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::reset_plan::{ResetAdvice, ResetPlan};
 
     const NOW: f64 = 1_800_000_000.0;
     const HOUR: f64 = 3600.0;
 
     fn acct(id: &str, five: f64, seven: f64) -> Account {
         Account {
+            reset_plan: ResetPlan::week(Some(NOW + 48.0 * HOUR)),
             id: id.into(),
             display_name: format!("{id}@x.com"),
             usage: Some(Usage {
@@ -540,6 +553,21 @@ mod tests {
         assert!(r.log[0].entry.reason.starts_with("High critical account's 5h window is free, 12% of 7d"));
         assert_eq!(r.run(&[active("B", 96.0, 10.0), acct("A", 0.0, 0.0)], NOW + 60.0, Ok(())).as_deref(), Some("A"));
         assert_eq!(r.c.hold, None);
+    }
+
+    #[test]
+    fn a_critical_reason_names_a_free_reset_deadline() {
+        let reason = |plan: ResetPlan| {
+            let mut r = Rig::new();
+            r.run(&[active("A", 10.0, 10.0), Account { reset_plan: plan, ..high("B") }], NOW, Ok(()));
+            r.log[0].entry.reason.clone()
+        };
+        let head = "High critical account's 5h window is free, 12% of 7d";
+        assert_eq!(reason(ResetPlan::week(Some(NOW + HOUR))), format!("{head} would go unused"));
+        let due = ResetPlan { deadline: Some(NOW + HOUR), advice: Some(ResetAdvice::BurnFirst { by: None }) };
+        assert_eq!(reason(due), format!("{head} would be left before its free reset should be used"));
+        let keep = ResetPlan { deadline: Some(NOW + HOUR), advice: Some(ResetAdvice::Keep { until: NOW + HOUR }) };
+        assert_eq!(reason(keep), format!("{head} would go unused"));
     }
 
     #[test]

@@ -18,13 +18,13 @@ pub struct UiPingRow {
 }
 
 /// The rows for `entries` (newest first). `names` maps account ids to names; an id not in
-/// it reads "Removed account". Times are local, shifted by `local_offset_s`.
-pub fn rows(entries: &[PingLogEntry], names: &HashMap<String, String>, local_offset_s: f64) -> Vec<UiPingRow> {
+/// it reads "Removed account". `offset_at`: the local UTC offset (s) at a Unix time.
+pub fn rows(entries: &[PingLogEntry], names: &HashMap<String, String>, offset_at: fn(f64) -> f64) -> Vec<UiPingRow> {
     entries
         .iter()
         .map(|e| UiPingRow {
             account_id: e.account_id.clone(),
-            time: medium_date_time(e.started_unix + local_offset_s),
+            time: medium_date_time(e.started_unix + offset_at(e.started_unix)),
             trigger: e.trigger.label().into(),
             account: names.get(&e.account_id).map_or("Removed account", String::as_str).into(),
             outcome: e.outcome.label().into(),
@@ -113,7 +113,7 @@ mod tests {
     #[test]
     fn rows_format_time_name_and_duration() {
         let names = HashMap::from([("a".to_string(), "alice".to_string())]);
-        let r = &rows(&[e("a", PingOutcome::Ok, None)], &names, 7.0 * 3600.0)[0];
+        let r = &rows(&[e("a", PingOutcome::Ok, None)], &names, |_| 7.0 * 3600.0)[0];
         assert_eq!(r.time.as_str(), "Oct 17, 2026 at 10:44:03 AM");
         assert_eq!(r.trigger.as_str(), "Auto");
         assert_eq!(r.account.as_str(), "alice");
@@ -125,7 +125,7 @@ mod tests {
 
     #[test]
     fn removed_account_name_and_failure() {
-        let r = &rows(&[e("gone", PingOutcome::Failed, Some("HTTP 429"))], &HashMap::new(), 0.0)[0];
+        let r = &rows(&[e("gone", PingOutcome::Failed, Some("HTTP 429"))], &HashMap::new(), |_| 0.0)[0];
         assert_eq!(r.account.as_str(), "Removed account");
         assert_eq!(r.outcome.as_str(), "Failed");
         assert!(!r.ok);

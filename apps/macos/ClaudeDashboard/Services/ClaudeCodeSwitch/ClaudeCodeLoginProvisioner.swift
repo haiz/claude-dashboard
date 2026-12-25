@@ -86,6 +86,8 @@ final class ClaudeCodeLoginProvisioner {
             listener.cancel()
         }
         let entry = try await oauthClient.exchange(code: code, pkce: pkce, redirectURI: redirectURI)
+        // A Cancel that lands while the code is exchanged still wins: nothing is stored.
+        try Task.checkCancellation()
         try verify(entry, expected: input.email)
         return entry
     }

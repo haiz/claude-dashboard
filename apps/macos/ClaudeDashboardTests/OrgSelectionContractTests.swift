@@ -15,6 +15,7 @@ final class OrgSelectionContractTests: XCTestCase {
         for c in cases {
             let name = c["name"] as? String ?? "<unnamed>"
             let lastActiveOrg = c["last_active_org"] as? String   // absent or null → nil
+            let storedOrg = c["stored_org"] as? String            // Re-sync cases only
             let raw = c["memberships"] as? [[String: Any]] ?? []
             let memberships = raw.map {
                 OrgMembership(
@@ -26,7 +27,7 @@ final class OrgSelectionContractTests: XCTestCase {
             let expected = c["expect_org_id"] as? String          // absent or null → nil
 
             let actual = AccountIdentity.resolveOrgId(
-                lastActiveOrg: lastActiveOrg, memberships: memberships)
+                lastActiveOrg: lastActiveOrg, storedOrgId: storedOrg, memberships: memberships)
 
             XCTAssertEqual(actual, expected, "case: \(name)")
         }
